@@ -91,3 +91,40 @@ def test_runway_rejects_invalid_cash_and_lookback():
         calculate_runway("-1", [], as_of=date(2026, 11, 28))
     with pytest.raises(ValueError, match="positive"):
         calculate_runway("1", [], as_of=date(2026, 11, 28), lookback_days=0)
+
+
+def test_what_if_projects_life_events_and_is_seed_reproducible():
+    kwargs = {
+        "initial_value": 100.0,
+        "annualized_return": 0.0,
+        "annualized_volatility": 0.0,
+        "horizon_months": 12,
+        "num_paths": 8,
+        "seed": 42,
+        "currency": "usd",
+        "events": [{"label": "Education expense", "month": 6, "amount": -20.0}],
+    }
+
+    first = TwinService.simulate_what_if(**kwargs)
+    second = TwinService.simulate_what_if(**kwargs)
+
+    assert first == second
+    assert first["status"] == "SIMULATED"
+    assert first["currency"] == "USD"
+    assert first["baseline"]["mean_final_value"] == 100.0
+    assert first["scenario"]["mean_final_value"] == 80.0
+    assert first["events"][0]["present_value_adjustment"] == -20.0
+
+
+def test_what_if_rejects_events_that_exhaust_starting_value():
+    with pytest.raises(ValueError, match="zero or below"):
+        TwinService.simulate_what_if(
+            initial_value=100.0,
+            annualized_return=0.0,
+            annualized_volatility=0.1,
+            horizon_months=12,
+            num_paths=8,
+            seed=1,
+            currency="USD",
+            events=[{"label": "Large expense", "month": 2, "amount": -101.0}],
+        )

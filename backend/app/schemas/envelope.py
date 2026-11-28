@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 # TypeVar lets Meta/SuccessEnvelope wrap ANY data type (dict, list, a User, etc.)
 T = TypeVar("T")
 
-DataStatus = Literal["LIVE", "DELAYED", "END_OF_DAY", "CACHED", "UNAVAILABLE"]
+DataStatus = Literal["LIVE", "DELAYED", "END_OF_DAY", "CACHED", "SIMULATED", "UNAVAILABLE"]
 
 
 class Meta(BaseModel):
