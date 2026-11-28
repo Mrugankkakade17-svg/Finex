@@ -1,0 +1,397 @@
+{
+  "version": "1.0.0",
+  "as_of": "2026-11-28",
+  "description": "Authoritative dated scheme and regulatory parameters for FinEx retirement planning.",
+  "schemes": [
+    {
+      "scheme_id": "EPF",
+      "scheme_name": "Employees' Provident Fund",
+      "governing_body": "Employees' Provident Fund Organisation (EPFO), Ministry of Labour and Employment, Government of India",
+      "statutory_act": "Employees' Provident Funds and Miscellaneous Provisions Act, 1952",
+      "official_portal": "https://www.epfindia.gov.in",
+      "parameters": [
+        {
+          "parameter_name": "interest_rate_pct",
+          "value": 8.25,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2023-04-01",
+          "effective_to": null,
+          "source_name": "EPFO Central Board of Trustees Notification / Gazette of India",
+          "source_url": "https://www.epfindia.gov.in/site_docs/PDFs/Circulars/Y2023-2024/InterestRate_2023_24.pdf",
+          "access_date": "2026-11-28",
+          "notes": "Annual interest rate declared for FY 2023-24 and maintained for FY 2024-25 by CBT, compounded annually."
+        },
+        {
+          "parameter_name": "interest_rate_pct",
+          "value": 8.15,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2022-04-01",
+          "effective_to": "2023-03-31",
+          "source_name": "EPFO Central Board of Trustees Notification",
+          "source_url": "https://www.epfindia.gov.in/site_docs/PDFs/Circulars/Y2022-2023/InterestRate_2022_23.pdf",
+          "access_date": "2026-11-28",
+          "notes": "Historical interest rate for FY 2022-23."
+        },
+        {
+          "parameter_name": "interest_rate_pct",
+          "value": 8.10,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2021-04-01",
+          "effective_to": "2022-03-31",
+          "source_name": "EPFO Central Board of Trustees Notification",
+          "source_url": "https://www.epfindia.gov.in/site_docs/PDFs/Circulars/Y2021-2022/InterestRate_2021_22.pdf",
+          "access_date": "2026-11-28",
+          "notes": "Historical interest rate for FY 2021-22."
+        },
+        {
+          "parameter_name": "mandatory_employee_contribution_pct",
+          "value": 12.0,
+          "unit": "PERCENT_OF_BASIC_AND_DA",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "1997-09-22",
+          "effective_to": null,
+          "source_name": "EPF Scheme, 1952 Paragraph 29",
+          "source_url": "https://www.epfindia.gov.in",
+          "access_date": "2026-11-28",
+          "notes": "Statutory employee contribution rate of 12% on basic wage plus dearness allowance."
+        },
+        {
+          "parameter_name": "statutory_wage_ceiling_inr",
+          "value": 15000.0,
+          "unit": "INR_PER_MONTH",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2014-09-01",
+          "effective_to": null,
+          "source_name": "Ministry of Labour and Employment Notification G.S.R. 608(E)",
+          "source_url": "https://www.epfindia.gov.in",
+          "access_date": "2026-11-28",
+          "notes": "Statutory monthly wage threshold for mandatory coverage under EPF."
+        }
+      ]
+    },
+    {
+      "scheme_id": "PPF",
+      "scheme_name": "Public Provident Fund",
+      "governing_body": "Department of Economic Affairs, Ministry of Finance, Government of India",
+      "statutory_act": "Government Savings Promotion Act, 1873 / Public Provident Fund Scheme, 2019",
+      "official_portal": "https://dea.gov.in",
+      "parameters": [
+        {
+          "parameter_name": "interest_rate_pct",
+          "value": 7.1,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2020-04-01",
+          "effective_to": null,
+          "source_name": "Ministry of Finance Small Savings Interest Rate Notifications",
+          "source_url": "https://dea.gov.in/sites/default/files/SmallSavingsRates_Notification.pdf",
+          "access_date": "2026-11-28",
+          "notes": "Quarterly small savings interest rate fixed at 7.10% per annum, compounded annually."
+        },
+        {
+          "parameter_name": "interest_rate_pct",
+          "value": 7.9,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2019-07-01",
+          "effective_to": "2020-03-31",
+          "source_name": "Ministry of Finance Notification F.No.01/04/2019-NS",
+          "source_url": "https://dea.gov.in",
+          "access_date": "2026-11-28",
+          "notes": "Historical PPF interest rate for Q2-Q4 FY 2019-20."
+        },
+        {
+          "parameter_name": "minimum_annual_deposit_inr",
+          "value": 500.0,
+          "unit": "INR_PER_FINANCIAL_YEAR",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2019-12-12",
+          "effective_to": null,
+          "source_name": "Public Provident Fund Scheme, 2019 Paragraph 3(1)",
+          "source_url": "https://dea.gov.in",
+          "access_date": "2026-11-28",
+          "notes": "Minimum deposit required in a financial year to keep the PPF account active."
+        },
+        {
+          "parameter_name": "maximum_annual_deposit_inr",
+          "value": 150000.0,
+          "unit": "INR_PER_FINANCIAL_YEAR",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2014-08-13",
+          "effective_to": null,
+          "source_name": "Ministry of Finance Notification G.S.R. 588(E)",
+          "source_url": "https://dea.gov.in",
+          "access_date": "2026-11-28",
+          "notes": "Maximum permissible deposit limit per financial year under Section 80C."
+        },
+        {
+          "parameter_name": "lock_in_period_years",
+          "value": 15.0,
+          "unit": "YEARS",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2019-12-12",
+          "effective_to": null,
+          "source_name": "PPF Scheme, 2019 Paragraph 9",
+          "source_url": "https://dea.gov.in",
+          "access_date": "2026-11-28",
+          "notes": "15 financial years from the end of the year in which initial subscription was made."
+        }
+      ]
+    },
+    {
+      "scheme_id": "NPS",
+      "scheme_name": "National Pension System",
+      "governing_body": "Pension Fund Regulatory and Development Authority (PFRDA)",
+      "statutory_act": "PFRDA Act, 2013",
+      "official_portal": "https://www.pfrda.org.in",
+      "parameters": [
+        {
+          "parameter_name": "mandatory_annuity_percentage_at_superannuation",
+          "value": 40.0,
+          "unit": "PERCENT_OF_ACCUMULATED_CORPUS",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2015-05-11",
+          "effective_to": null,
+          "source_name": "PFRDA (Exits and Withdrawals under the National Pension System) Regulations, 2015",
+          "source_url": "https://www.pfrda.org.in/writereaddata/links/Exit%20Regulations2481fe15-728b-49e0-8260-2ffca12cefc3.pdf",
+          "access_date": "2026-11-28",
+          "notes": "Minimum 40% of accumulated pension wealth must be utilized for purchase of an annuity providing monthly pension."
+        },
+        {
+          "parameter_name": "maximum_lump_sum_percentage_at_superannuation",
+          "value": 60.0,
+          "unit": "PERCENT_OF_ACCUMULATED_CORPUS",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2015-05-11",
+          "effective_to": null,
+          "source_name": "PFRDA (Exits and Withdrawals) Regulations, 2015 Regulation 3(a)",
+          "source_url": "https://www.pfrda.org.in",
+          "access_date": "2026-11-28",
+          "notes": "Up to 60% of corpus can be withdrawn tax-free as lump sum at age 60 / superannuation."
+        },
+        {
+          "parameter_name": "auto_choice_lc75_max_equity_pct",
+          "value": 75.0,
+          "unit": "PERCENT_ASSET_ALLOCATION",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2016-10-20",
+          "effective_to": null,
+          "source_name": "PFRDA Circular PFRDA/2016/22/PF/1",
+          "source_url": "https://www.pfrda.org.in/writereaddata/links/Circular%20LC75005b4ee6-3485-455b-801c-d784a8385bb7.pdf",
+          "access_date": "2026-11-28",
+          "notes": "Aggressive Life Choice (LC-75) provides 75% equity up to age 35, tapering by 2.5% per year to 15% at age 55."
+        },
+        {
+          "parameter_name": "auto_choice_lc50_max_equity_pct",
+          "value": 50.0,
+          "unit": "PERCENT_ASSET_ALLOCATION",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2016-10-20",
+          "effective_to": null,
+          "source_name": "PFRDA Circular PFRDA/2016/22/PF/1",
+          "source_url": "https://www.pfrda.org.in",
+          "access_date": "2026-11-28",
+          "notes": "Moderate Life Choice (LC-50) default option provides 50% equity up to age 35, tapering by 2% per year to 10% at age 55."
+        },
+        {
+          "parameter_name": "auto_choice_lc25_max_equity_pct",
+          "value": 25.0,
+          "unit": "PERCENT_ASSET_ALLOCATION",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2016-10-20",
+          "effective_to": null,
+          "source_name": "PFRDA Circular PFRDA/2016/22/PF/1",
+          "source_url": "https://www.pfrda.org.in",
+          "access_date": "2026-11-28",
+          "notes": "Conservative Life Choice (LC-25) provides 25% equity up to age 35, tapering by 1% per year to 5% at age 55."
+        },
+        {
+          "parameter_name": "indicative_equity_cagr_pct",
+          "value": 10.5,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "ILLUSTRATIVE_ASSUMPTION",
+          "effective_from": "2020-01-01",
+          "effective_to": null,
+          "source_name": "NPS Trust Historical Scheme E Returns Analysis",
+          "source_url": "https://npstrust.org.in/return-calculator",
+          "access_date": "2026-11-28",
+          "notes": "Long-term illustrative compound return assumption for Tier-I Equity Scheme (Scheme E)."
+        },
+        {
+          "parameter_name": "indicative_debt_cagr_pct",
+          "value": 7.5,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "ILLUSTRATIVE_ASSUMPTION",
+          "effective_from": "2020-01-01",
+          "effective_to": null,
+          "source_name": "NPS Trust Historical Scheme C/G Returns Analysis",
+          "source_url": "https://npstrust.org.in/return-calculator",
+          "access_date": "2026-11-28",
+          "notes": "Long-term illustrative compound return assumption for Corporate & Government Debt Schemes."
+        }
+      ]
+    },
+    {
+      "scheme_id": "SCSS",
+      "scheme_name": "Senior Citizens Savings Scheme",
+      "governing_body": "Ministry of Finance, Government of India",
+      "statutory_act": "Senior Citizens Savings Scheme Rules, 2019",
+      "official_portal": "https://dea.gov.in",
+      "parameters": [
+        {
+          "parameter_name": "interest_rate_pct",
+          "value": 8.2,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2024-01-01",
+          "effective_to": null,
+          "source_name": "Ministry of Finance Notification F.No.1/4/2023-NS",
+          "source_url": "https://dea.gov.in",
+          "access_date": "2026-11-28",
+          "notes": "Quarterly interest rate fixed at 8.2% per annum payable quarterly for senior citizen post-retirement deposits."
+        },
+        {
+          "parameter_name": "interest_rate_pct",
+          "value": 8.0,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2023-01-01",
+          "effective_to": "2023-12-31",
+          "source_name": "Ministry of Finance Small Savings Rates",
+          "source_url": "https://dea.gov.in",
+          "access_date": "2026-11-28",
+          "notes": "Historical SCSS rate for calendar year 2023."
+        },
+        {
+          "parameter_name": "maximum_deposit_limit_inr",
+          "value": 3000000.0,
+          "unit": "INR",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2023-04-01",
+          "effective_to": null,
+          "source_name": "Union Budget 2023-24 / Notification G.S.R. 238(E)",
+          "source_url": "https://dea.gov.in",
+          "access_date": "2026-11-28",
+          "notes": "Deposit ceiling increased from Rs 15 lakh to Rs 30 lakh per individual."
+        },
+        {
+          "parameter_name": "minimum_entry_age",
+          "value": 60.0,
+          "unit": "YEARS",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2019-12-12",
+          "effective_to": null,
+          "source_name": "Senior Citizens Savings Scheme Rules, 2019 Rule 3",
+          "source_url": "https://dea.gov.in",
+          "access_date": "2026-11-28",
+          "notes": "Standard eligibility age; 55 years for retirees under VRS/superannuation subject to conditions."
+        }
+      ]
+    },
+    {
+      "scheme_id": "APY",
+      "scheme_name": "Atal Pension Yojana",
+      "governing_body": "Pension Fund Regulatory and Development Authority (PFRDA)",
+      "statutory_act": "Administered by PFRDA under National Pension System architecture",
+      "official_portal": "https://www.npscra.nsdl.co.in/scheme-details.php",
+      "parameters": [
+        {
+          "parameter_name": "pension_commencement_age",
+          "value": 60.0,
+          "unit": "YEARS",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2015-06-01",
+          "effective_to": null,
+          "source_name": "APY Scheme Notification, Ministry of Finance",
+          "source_url": "https://www.pfrda.org.in",
+          "access_date": "2026-11-28",
+          "notes": "Guaranteed monthly pension starts after attaining 60 years of age."
+        },
+        {
+          "parameter_name": "minimum_entry_age",
+          "value": 18.0,
+          "unit": "YEARS",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2015-06-01",
+          "effective_to": null,
+          "source_name": "APY Scheme Notification, Ministry of Finance",
+          "source_url": "https://www.pfrda.org.in",
+          "access_date": "2026-11-28",
+          "notes": "Minimum age of subscriber at enrollment."
+        },
+        {
+          "parameter_name": "maximum_entry_age",
+          "value": 40.0,
+          "unit": "YEARS",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2015-06-01",
+          "effective_to": null,
+          "source_name": "APY Scheme Notification, Ministry of Finance",
+          "source_url": "https://www.pfrda.org.in",
+          "access_date": "2026-11-28",
+          "notes": "Maximum permissible enrollment age."
+        },
+        {
+          "parameter_name": "maximum_monthly_pension_inr",
+          "value": 5000.0,
+          "unit": "INR_PER_MONTH",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2015-06-01",
+          "effective_to": null,
+          "source_name": "APY Scheme Document",
+          "source_url": "https://www.pfrda.org.in",
+          "access_date": "2026-11-28",
+          "notes": "Maximum guaranteed slab (slabs are 1000, 2000, 3000, 4000, 5000)."
+        }
+      ]
+    },
+    {
+      "scheme_id": "ECONOMIC_BENCHMARK",
+      "scheme_name": "Macroeconomic and Inflation Reference Indicators",
+      "governing_body": "Reserve Bank of India (RBI) / Ministry of Statistics and Programme Implementation (MOSPI)",
+      "statutory_act": "Reserve Bank of India Act, 1934 Section 45ZA",
+      "official_portal": "https://www.rbi.org.in",
+      "parameters": [
+        {
+          "parameter_name": "rbi_cpi_inflation_target_pct",
+          "value": 4.0,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "ECONOMIC_BENCHMARK",
+          "effective_from": "2021-04-01",
+          "effective_to": "2026-03-31",
+          "source_name": "Government of India Gazette Notification S.O. 1422(E) / RBI Act Section 45ZA",
+          "source_url": "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=51357",
+          "access_date": "2026-11-28",
+          "notes": "Statutory headline Consumer Price Index (CPI) inflation target of 4% with a tolerance band of +/- 2%."
+        },
+        {
+          "parameter_name": "long_term_retail_inflation_assumption_pct",
+          "value": 6.0,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "ILLUSTRATIVE_ASSUMPTION",
+          "effective_from": "2020-01-01",
+          "effective_to": null,
+          "source_name": "FinEx Financial Planning Research Baseline",
+          "source_url": "https://www.rbi.org.in",
+          "access_date": "2026-11-28",
+          "notes": "Historical average long-term planning assumption for consumer price inflation in financial planning models."
+        },
+        {
+          "parameter_name": "standard_safe_withdrawal_rate_pct",
+          "value": 4.0,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "ILLUSTRATIVE_ASSUMPTION",
+          "effective_from": "2020-01-01",
+          "effective_to": null,
+          "source_name": "Bengen / Trinity Study Financial Planning Benchmark",
+          "source_url": "https://www.finra.org",
+          "access_date": "2026-11-28",
+          "notes": "Standard initial withdrawal benchmark for balanced retirement portfolio planning."
+        }
+      ]
+    }
+  ]
+}
