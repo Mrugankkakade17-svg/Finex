@@ -318,9 +318,7 @@ def get_progress(user_id: str) -> dict[str, Any]:
         "user_id": user_id,
         "completed_lessons": completed_count,
         "total_lessons": total_lessons,
-        "progress_percent": (
-            round(100 * completed_count / total_lessons) if total_lessons else 0
-        ),
+        "progress_percent": (round(100 * completed_count / total_lessons) if total_lessons else 0),
         "passed_quizzes": passed,
         "attempt_count": len(attempts),
     }
@@ -334,17 +332,13 @@ class LearningService:
     def get_module(self, user_id: str, module_id: str) -> dict[str, Any] | None:
         return get_module(user_id, module_id)
 
-    def list_lessons(
-        self, user_id: str, module_id: str | None = None
-    ) -> list[dict[str, Any]]:
+    def list_lessons(self, user_id: str, module_id: str | None = None) -> list[dict[str, Any]]:
         return list_lessons(user_id, module_id)
 
     def get_lesson(self, user_id: str, lesson_id: str) -> dict[str, Any] | None:
         return get_lesson(user_id, lesson_id)
 
-    def mark_lesson_complete(
-        self, user_id: str, lesson_id: str
-    ) -> dict[str, Any] | None:
+    def mark_lesson_complete(self, user_id: str, lesson_id: str) -> dict[str, Any] | None:
         return mark_lesson_complete(user_id, lesson_id)
 
     def get_quiz(self, quiz_id: str) -> dict[str, Any] | None:

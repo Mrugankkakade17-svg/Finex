@@ -73,10 +73,7 @@ def list_module_lessons(
 
 @router.get("/lessons")
 def list_lessons(request: Request, principal: Principal = Depends(get_current_principal)):
-    items = [
-        LessonSummary(**item)
-        for item in learning_service.list_lessons(principal.user_id)
-    ]
+    items = [LessonSummary(**item) for item in learning_service.list_lessons(principal.user_id)]
     return APIResponse.success(
         message="Lessons retrieved",
         data=[item.model_dump() for item in items],

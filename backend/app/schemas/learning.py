@@ -79,4 +79,3 @@ class LearningProgress(BaseModel):
     progress_percent: int
     passed_quizzes: int
     attempt_count: int
-
