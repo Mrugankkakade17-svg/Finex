@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Iterable
+
+from ai.simulation.monte_carlo import MonteCarloConfig, run_monte_carlo
 
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -67,6 +70,124 @@ class TwinService:
         self.portfolio_source = portfolio_source
         self.paper_source = paper_source
         self.spending_source = spending_source
+
+    @staticmethod
+    def simulate_what_if(
+        *,
+        initial_value: float,
+        annualized_return: float,
+        annualized_volatility: float,
+        horizon_months: int,
+        num_paths: int,
+        seed: int,
+        currency: str,
+        events: Iterable[dict[str, object]],
+    ) -> dict[str, object]:
+        """Compare baseline and event-adjusted Monte Carlo projections.
+
+        Future one-time event cash flows are converted to present-value
+        equivalents using the assumed continuous return, then included in the
+        scenario principal. The result is an educational approximation, not a
+        pathwise cash-flow forecast.
+        """
+        if not isinstance(currency, str) or len(currency) != 3 or not currency.isalpha():
+            raise ValueError("currency must be a three-letter code.")
+        if horizon_months < 1:
+            raise ValueError("horizon_months must be positive.")
+        if seed < 0:
+            raise ValueError("seed must be non-negative.")
+        if num_paths < 1 or num_paths * (horizon_months + 1) > 10_000_000:
+            raise ValueError("simulation workload is outside the supported limit.")
+        if not math.isfinite(initial_value) or initial_value <= 0:
+            raise ValueError("initial_value must be finite and positive.")
+        if not math.isfinite(annualized_return) or not math.isfinite(annualized_volatility):
+            raise ValueError("return and volatility must be finite.")
+        if abs(annualized_return) > 20 or annualized_volatility > 20:
+            raise ValueError("return or volatility exceeds the supported model bounds.")
+        if annualized_volatility < 0:
+            raise ValueError("annualized_volatility must be non-negative.")
+
+        years = horizon_months / 12
+        normalized_events: list[dict[str, object]] = []
+        adjustment = 0.0
+        for event in events:
+            month = event.get("month")
+            amount = event.get("amount")
+            label = event.get("label")
+            if (
+                isinstance(month, bool)
+                or not isinstance(month, int)
+                or not 1 <= month <= horizon_months
+            ):
+                raise ValueError("each event month must be within the simulation horizon.")
+            if isinstance(amount, bool) or not isinstance(amount, (float, int)):
+                raise ValueError("each event amount must be numeric.")
+            amount_value = float(amount)
+            if not math.isfinite(amount_value):
+                raise ValueError("each event amount must be finite.")
+            try:
+                present_value = amount_value * math.exp(-annualized_return * month / 12)
+            except OverflowError as exc:
+                raise ValueError("life event amount exceeds supported numerical bounds.") from exc
+            if not math.isfinite(present_value):
+                raise ValueError("life event amount exceeds supported numerical bounds.")
+            adjustment += present_value
+            if not math.isfinite(adjustment):
+                raise ValueError("combined life event adjustments exceed supported bounds.")
+            normalized_events.append(
+                {
+                    "label": str(label),
+                    "month": month,
+                    "amount": round(amount_value, 2),
+                    "currency": currency.upper(),
+                    "present_value_adjustment": round(present_value, 2),
+                }
+            )
+
+        scenario_initial = initial_value + adjustment
+        if not math.isfinite(scenario_initial) or scenario_initial <= 0:
+            raise ValueError("life events reduce the scenario starting value to zero or below.")
+
+        common = {
+            "annualized_return": annualized_return,
+            "annualized_volatility": annualized_volatility,
+            "time_horizon_years": years,
+            "num_paths": num_paths,
+            "steps_per_year": 12,
+            "seed": seed,
+        }
+        baseline = run_monte_carlo(MonteCarloConfig(initial_value=initial_value, **common))
+        scenario = run_monte_carlo(MonteCarloConfig(initial_value=scenario_initial, **common))
+
+        def summarize(result: Any) -> dict[str, object]:
+            return {
+                "initial_value": result.config.initial_value,
+                "mean_final_value": result.mean_final_value,
+                "median_final_value": result.median_final_value,
+                "percentiles": result.percentiles,
+                "probability_of_loss": result.probability_of_loss,
+                "percentile_trajectories": result.percentile_trajectories,
+            }
+
+        return {
+            "status": "SIMULATED",
+            "currency": currency.upper(),
+            "seed": seed,
+            "horizon_months": horizon_months,
+            "baseline": summarize(baseline),
+            "scenario": summarize(scenario),
+            "scenario_minus_baseline_mean": scenario.mean_final_value - baseline.mean_final_value,
+            "events": normalized_events,
+            "assumptions": [
+                "Monte Carlo paths use the seeded GBM engine with constant return and volatility.",
+                "Each future one-time event is represented by a present-value adjustment "
+                "to initial value.",
+                "This approximation does not model event-specific cash-flow timing "
+                "along each simulated path.",
+                "Outputs are hypothetical and do not constitute financial advice or a guarantee.",
+            ],
+            "disclaimer": scenario.disclaimer,
+        }
 
     async def snapshot(self, user_id: str, *, as_of: date | None = None) -> dict[str, object]:
         if not isinstance(user_id, str) or not user_id.strip():

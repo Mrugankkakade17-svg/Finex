@@ -121,3 +121,67 @@ def test_twin_route_does_not_return_another_users_figures():
             "kind": "simulated_assets",
         }
     ]
+
+
+def test_what_if_route_requires_authentication():
+    application = create_app()
+    application.dependency_overrides[get_twin_service] = _test_twin_service
+
+    with TestClient(application) as client:
+        response = client.post("/api/v1/twin/what-if", json={})
+
+    assert response.status_code == 401
+
+
+def test_what_if_route_returns_simulated_seeded_response():
+    application = create_app()
+    application.dependency_overrides[get_current_principal] = _test_principal
+    application.dependency_overrides[get_twin_service] = _test_twin_service
+    payload = {
+        "initial_value": 1000.0,
+        "annualized_return": 0.0,
+        "annualized_volatility": 0.0,
+        "horizon_months": 12,
+        "num_paths": 8,
+        "seed": 42,
+        "currency": "USD",
+        "events": [{"label": "Moving costs", "month": 6, "amount": -100.0}],
+    }
+
+    with TestClient(application) as client:
+        first = client.post(
+            "/api/v1/twin/what-if", json=payload, headers={"X-Test-User": "twin-user-a"}
+        )
+        second = client.post(
+            "/api/v1/twin/what-if", json=payload, headers={"X-Test-User": "twin-user-b"}
+        )
+
+    assert first.status_code == 200, first.text
+    assert first.json()["data"] == second.json()["data"]
+    assert first.json()["data"]["status"] == "SIMULATED"
+    assert first.json()["meta"]["dataStatus"] == "SIMULATED"
+    assert first.json()["data"]["baseline"]["mean_final_value"] == 1000.0
+    assert first.json()["data"]["scenario"]["mean_final_value"] == 900.0
+
+
+def test_what_if_route_rejects_event_after_horizon():
+    application = create_app()
+    application.dependency_overrides[get_current_principal] = _test_principal
+    application.dependency_overrides[get_twin_service] = _test_twin_service
+    payload = {
+        "initial_value": 1000.0,
+        "annualized_return": 0.02,
+        "annualized_volatility": 0.1,
+        "horizon_months": 6,
+        "num_paths": 8,
+        "seed": 42,
+        "currency": "USD",
+        "events": [{"label": "Tuition", "month": 8, "amount": -50.0}],
+    }
+
+    with TestClient(application) as client:
+        response = client.post(
+            "/api/v1/twin/what-if", json=payload, headers={"X-Test-User": "twin-user-a"}
+        )
+
+    assert response.status_code == 422
