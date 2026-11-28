@@ -249,6 +249,81 @@ def test_non_finite_price_raises_invalid_observation_error(non_finite: float) ->
         normalize_observations([(date(2026, 1, 1), non_finite)])
 
 
+# --- Regression Tests for S4-MI02 Decimal Validation & Reviewer Feedback ---
+
+
+@pytest.mark.parametrize(
+    "invalid_decimal,expected_match",
+    [
+        (Decimal("NaN"), "finite"),
+        (Decimal("sNaN"), "finite"),
+        (Decimal("Infinity"), "finite"),
+        (Decimal("-Infinity"), "finite"),
+        (Decimal("0"), "strictly positive"),
+        (Decimal("-0.01"), "strictly positive"),
+        (Decimal("-100"), "strictly positive"),
+    ],
+)
+def test_price_observation_direct_construction_invalid_decimal_raises_invalid_observation_error(
+    invalid_decimal: Decimal, expected_match: str
+) -> None:
+    """Validate that direct PriceObservation construction rejects invalid Decimals.
+
+    Specifically verifies that Decimal('NaN') and Decimal('sNaN') raise the documented
+    InvalidObservationError rather than leaking decimal.InvalidOperation from a <= 0 check.
+    """
+    with pytest.raises(InvalidObservationError, match=expected_match):
+        PriceObservation(date=date(2026, 1, 1), price=invalid_decimal)
+
+
+def test_price_observation_construction_nan_does_not_leak_decimal_invalid_operation() -> None:
+    """Ensure Decimal('NaN') through public constructor never leaks InvalidOperation."""
+    import decimal
+
+    try:
+        PriceObservation(date=date(2026, 1, 1), price=Decimal("NaN"))
+    except InvalidObservationError:
+        pass  # Expected contract
+    except decimal.InvalidOperation as exc:
+        pytest.fail(f"Leaked decimal.InvalidOperation instead of InvalidObservationError: {exc}")
+    else:
+        pytest.fail("PriceObservation(price=NaN) should have raised InvalidObservationError")
+
+
+def test_price_observation_construction_snan_does_not_leak_decimal_invalid_operation() -> None:
+    """Ensure Decimal('sNaN') through public constructor never leaks InvalidOperation."""
+    import decimal
+
+    try:
+        PriceObservation(date=date(2026, 1, 1), price=Decimal("sNaN"))
+    except InvalidObservationError:
+        pass  # Expected contract
+    except decimal.InvalidOperation as exc:
+        pytest.fail(f"Leaked decimal.InvalidOperation instead of InvalidObservationError: {exc}")
+    else:
+        pytest.fail("PriceObservation(price=sNaN) should have raised InvalidObservationError")
+
+
+@pytest.mark.parametrize(
+    "valid_price",
+    [
+        Decimal("100.50"),
+        Decimal("0.0001"),
+        Decimal("99999999.99999999"),
+        Decimal("42"),
+    ],
+)
+def test_price_observation_direct_construction_valid_finite_positive(valid_price: Decimal) -> None:
+    """Ensure valid finite positive Decimals are accepted and precision is preserved exactly."""
+    obs = PriceObservation(date=date(2026, 1, 1), price=valid_price, symbol="TEST", volume=1000)
+    assert obs.price == valid_price
+    assert isinstance(obs.price, Decimal)
+    assert obs.price.is_finite()
+    assert obs.date == date(2026, 1, 1)
+    assert obs.symbol == "TEST"
+    assert obs.volume == 1000
+
+
 def test_duplicate_differing_price_on_same_date_raises_duplicate_error() -> None:
     data = [
         {"date": "2026-01-01", "close": 100},

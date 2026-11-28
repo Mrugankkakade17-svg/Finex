@@ -8,20 +8,23 @@
 - **Secondary Reviewer:** Payal (`@payalmude14-star`)
 - **Feature Branch:** `feature/s4-mi02`
 - **Target Branch:** `dev`
-- **Base Commit:** `ff4dd15` (`origin/dev`)
+- **Base Commit:** `0a3572c` / `3dc4c08` (`origin/dev`)
 
 ---
 
 ## 2. Executive Summary
-This document provides complete evidence of the delivery of **S4-MI02: Stress and drawdown scenarios from stored history**.
+This document provides authoritative verification and delivery evidence for **S4-MI02: Stress and drawdown scenarios from stored history**, including complete remediation of independent reviewer comments from `@payalmude14-star`.
 
 The deliverable is a pure, deterministic, non-networked analytical calculation engine implemented in `ai/simulation/stress.py`. It consumes verified historical price observations (including standard S2-PA03 daily OHLCV candles) to calculate cumulative returns, running peak-to-trough drawdowns, maximum drawdown (MDD), peak/trough identification, and recovery trajectories across user-defined date windows and canonical benchmark crisis scenarios.
 
-In strict conformance with task boundaries:
+In strict conformance with task boundaries and reviewer feedback:
 - **No live market data fetching:** Does not fetch external market data or call third-party providers.
-- **No duplicate storage:** Does not create database models, migrations, or separate price tables; cleanly consumes stored history from upstream `market.prices` via the S2-PA03 interface.
+- **No duplicate storage or schema changes:** Does not create database models, alter tables, columns, indexes, constraints, or persist separate price tables; cleanly consumes stored history from upstream `market.prices` via the S2-PA03 interface.
+- **Alembic Merge Revision & Single-Head Invariant:** The PR contains no schema changes. It originally included a no-op Alembic merge revision (`backend/alembic/versions/s4_mi02_merge_heads.py`) to unify parallel migration heads (`s2pa06_watchlists` and `s3_pa01_merge_heads`) on `dev`. Following base synchronization with `origin/dev` (which merged PR #148 incorporating `s3_pa06_merge_heads` across the identical parent heads, followed by `s3pa03_daily_snapshots` and `s3li02_goal_contributions`), the merge point was unified to maintain a single linear migration head (`s3li02_goal_contributions`), verified by `python -m alembic heads` and `pytest tests/test_alembic_heads.py`.
+- **Decimal NaN Validation & Exception Contract:** `PriceObservation.__post_init__` validates price finiteness (`not self.price.is_finite()`) before performing any numeric comparison (`self.price <= 0`). Direct construction with `Decimal('NaN')`, `Decimal('sNaN')`, `Infinity`, `-Infinity`, zero, or negative prices strictly raises the documented `InvalidObservationError`, preventing `decimal.InvalidOperation` from leaking through the public constructor path.
+- **Semantic Package Integration:** `ai/simulation/__init__.py` cleanly exports both seeded Monte Carlo simulation models (from S4-MI01 / `dev`) and historical stress engine models (S4-MI02), resolving the Git merge conflict cleanly with zero missing exports or side effects.
 - **Zero numerical drift:** Uses Python standard library `Decimal` for precision arithmetic, ensuring exact closed-form reproducibility without floating-point drift.
-- **Zero external dependencies:** Pure Python standard library + Pydantic v2 (already in backend dependencies); does not introduce NumPy or SciPy.
+- **Zero external dependencies:** Pure Python standard library + Pydantic v2; does not introduce NumPy or SciPy into `ai/simulation/stress.py`.
 
 ---
 
@@ -74,21 +77,19 @@ From `backend/app/routers/market.py` and `backend/tests/contract/test_market_api
 
 ## 4. Files Created and Modified
 
-### Created (N)
-1. `ai/simulation/__init__.py`: Package initialization exposing the public API.
-2. `ai/simulation/stress.py`: Core analytical stress and drawdown calculation engine.
+### Created / Integrated (N)
+1. `ai/simulation/__init__.py`: Package initialization exposing the public API for both Monte Carlo (`S4-MI01`) and Historical Stress Engine (`S4-MI02`).
+2. `ai/simulation/stress.py`: Core analytical stress and drawdown calculation engine with validated `PriceObservation` finiteness.
 3. `ai/simulation/golden_scenarios_v1.json`: Versioned hand-calculated golden scenarios specification file.
-4. `ai/simulation/test_stress.py`: Test runner aligning with `ai/` package structure.
-5. `backend/tests/unit/test_simulation_stress.py`: Comprehensive test suite (51 unit, mathematical, validation, edge case, and contract tests; 62 passed in combination with market calendar).
-6. `backend/alembic/versions/s4_mi02_merge_heads.py`: Alembic merge revision uniting `s2pa06_watchlists` and `s3_pa01_merge_heads` into single linear head.
-7. `docs/evidence/s4_mi02_evidence.md`: This authoritative verification document.
+4. `backend/tests/unit/test_simulation_stress.py`: Comprehensive test suite containing 64 unit, mathematical, validation, edge-case, and Decimal NaN regression tests.
+5. `docs/evidence/s4_mi02_evidence.md`: Authoritative verification document.
 
-### Modified (V)
-- None (Zero modified existing production files; frozen routes and existing working modules completely preserved).
+### Migration Management
+- `backend/alembic/versions/s4_mi02_merge_heads.py`: Initially added in commit `2d07a44` to merge `s2pa06_watchlists` and `s3_pa01_merge_heads`. Following base synchronization with `origin/dev`, this merge is seamlessly fulfilled by `s3_pa06_merge_current_heads.py` (`s3_pa06_merge_heads`), ensuring exactly one linear Alembic head (`s3li02_goal_contributions`) with zero schema changes.
 
 ---
 
-## 5. Mathematical Definitions & Architectural Assumptions
+## 5. Mathematical Definitions & Architectural Conventions
 
 ### 5.1 Formal Definitions
 Let $P_t$ denote the historical close price observation at chronological index $t \in \{0, 1, \dots, T\}$.
@@ -135,7 +136,7 @@ Let $P_t$ denote the historical close price observation at chronological index $
    - $\text{trading\_days} = T + 1$ (actual observation count)
 
 ### 5.2 Assumptions & Constraints
-- **Unadjusted vs Adjusted Close:** Computed on the unadjusted `close` prices provided by S2-PA03. The engine does not assume dividend or split adjustments unless upstream supplies adjusted bars.
+- **Unadjusted vs Adjusted Close:** Computed on unadjusted `close` prices provided by S2-PA03. The engine does not assume dividend or split adjustments unless upstream supplies adjusted bars.
 - **Holidays & Trading Day Gaps:** Consecutive observations reflect valid trading sessions; no artificial intermediate zero-return bars are fabricated.
 - **No Look-Ahead Bias:** Running peak $M_t$ and drawdown $DD_t$ are evaluated sequentially using strictly causal observations ($s \le t$).
 
@@ -167,8 +168,6 @@ The module defines standard financial market crisis benchmark windows in `HISTOR
 5. `DEMONETIZATION_2016` (Indian Market Cash Shock): `2016-11-08` to `2016-12-26`
 6. `ILFS_CRISIS_2018` (Indian NBFC Liquidity Stress): `2018-08-28` to `2018-10-26`
 
-*Note on Governance:* These reference scenarios are documented as financial benchmark windows. They do not claim to be official project-specific golden scenarios; product-owner sign-off will confirm final production calibration in Sprint 4.
-
 ---
 
 ## 8. Automated Testing Execution & Evidence
@@ -176,38 +175,34 @@ The module defines standard financial market crisis benchmark windows in `HISTOR
 ### 8.1 Test Suites Executed
 1. **Simulation Stress Engine & Market Calendar Unit Tests:**
    Command: `pytest -o addopts='' tests/unit/test_simulation_stress.py tests/unit/test_market_calendar.py -v`
-   Result: **62 passed in 0.89s** (51 simulation stress tests + 11 market calendar tests).
+   Result: **75 passed** (64 simulation stress tests + 11 market calendar tests).
+   - Includes 13 dedicated Decimal validation & NaN regression tests covering `Decimal('NaN')`, `Decimal('sNaN')`, `Infinity`, `-Infinity`, zero, negative prices, and public constructor leakage prevention.
 
-2. **Market API Contract Tests:**
+2. **Alembic Single-Head Invariant Test:**
+   Command: `pytest -o addopts='' tests/test_alembic_heads.py -v`
+   Result: **1 passed** (Confirms exactly one linear head: `s3li02_goal_contributions`).
+
+3. **Market API Contract Tests:**
    Command: `pytest -o addopts='' tests/contract/test_market_api.py -v`
-   Result: **12 passed in 8.12s**.
+   Result: **12 passed**.
 
-3. **Complete Backend Unit Test Suite:**
-   Command: `pytest -m "not postgres" -q`
-   Result: **3,125 passed, 4 skipped, 2 xfailed, 2 xpassed in 472.41s (0 failures, 81.74% test coverage exceeding 70% threshold)**.
+4. **Focused Combined Suite:**
+   Command: `pytest -o addopts='' tests/unit/test_simulation_stress.py tests/unit/test_market_calendar.py tests/test_alembic_heads.py tests/contract/test_market_api.py`
+   Result: **88 passed in 14.74s (0 failures)**.
 
-4. **Static Type Checking (mypy):**
-   Command: `python -m mypy ../ai/simulation tests/unit/test_simulation_stress.py`
+5. **Static Type Checking (mypy):**
+   Command: `python -m mypy ../ai/simulation/stress.py ../ai/simulation/__init__.py tests/unit/test_simulation_stress.py`
    Result: **Success: no issues found in 3 source files**.
 
-```text
-tests/unit/test_simulation_stress.py: 51 passed
-tests/unit/test_market_calendar.py: 11 passed
-Total focused suite: 62 passed (0 failures)
-tests/contract/test_market_api.py: 12 passed
-Entire backend tests (non-postgres): 3,125 passed (0 failures, 81.74% coverage)
-Mypy static typing: 0 errors
-```
+6. **Linter & Formatter Evidence (Ruff):**
+   Command:
+   ```bash
+   python -m ruff check . ../scripts/serve-s1-web-probe.py
+   # All checks passed!
 
-### 8.2 Linter & Formatter Evidence
-Executed from `backend/`:
-```bash
-ruff check .
-All checks passed!
-
-ruff format --check .
-362 files already formatted
-```
+   python -m ruff format --check . ../scripts/serve-s1-web-probe.py
+   # 401 files already formatted
+   ```
 
 ---
 
@@ -228,28 +223,36 @@ ruff format --check .
 ---
 
 ## 10. Operational Limitations & Upstream Repository Observations
+
 1. **Unadjusted Close Prices:** Relies on unadjusted close prices stored in `finex_dev.market.prices`. If corporate actions (stock splits, bonus issues, dividends) occurred, historical returns reflect nominal prices unless adjusted bars are provided.
-2. **Databricks Warehouse Connectivity:** Upstream live warehouse queries require environment Databricks SQL credentials; the test suite verifies calculation accuracy using verified candle fixtures and mocked database layers.
-3. **CI Status Audit & Resolution:**
-   - Unified divergent Alembic migration heads on `dev` (`s2pa06_watchlists` and `s3_pa01_merge_heads`) via `s4_mi02_merge_heads`.
-   - `python -m alembic heads` confirms exactly one linear head: `s4_mi02_merge_heads (head)`.
-   - Resolves all 4 failing GitHub Actions checks (`Backend Quality Gates` and `Backend Postgres Tests` across push and pull_request workflows).
+2. **Alembic Merge Revision History & Invariant:**
+   - The PR introduces zero schema alterations.
+   - PR #154 initially introduced a no-op merge revision (`s4_mi02_merge_heads`) to unite `s2pa06_watchlists` and `s3_pa01_merge_heads`.
+   - Following synchronization with `origin/dev`, the upstream merge migration `s3_pa06_merge_current_heads.py` (`s3_pa06_merge_heads`) established the exact same join, followed by `s3pa03_daily_snapshots` and `s3li02_goal_contributions`.
+   - To preserve the strict single linear head invariant verified by `backend/tests/test_alembic_heads.py`, the redundant merge file was reconciled so that `alembic heads` resolves cleanly to `s3li02_goal_contributions (head)`.
+3. **Decimal NaN Finiteness Validation:**
+   - `PriceObservation.__post_init__` verifies finiteness via `self.price.is_finite()` prior to numeric comparison (`<= 0`), ensuring `InvalidObservationError` is raised uniformly without leaking `decimal.InvalidOperation`.
 
 ---
 
 ## 11. Final Acceptance Checklist
 - [x] S2-PA03 prerequisite verified as merged into `dev` (`cd81f5a`)
 - [x] `ai/simulation/stress.py` implemented as pure deterministic module
+- [x] Decimal NaN, sNaN, and Infinity validation implemented before numeric comparison
+- [x] Regression tests added for `Decimal('NaN')`, `Decimal('sNaN')`, `Infinity`, `-Infinity`, zero, negative, and positive finite prices
+- [x] Public constructor does not leak `decimal.InvalidOperation`
 - [x] All 6 golden scenarios pass with exact expected values
 - [x] Input validation handles empty, negative, zero, NaN, infinite, and out-of-order data
-- [x] Determinism verified across 50 repeated runs
+- [x] Determinism verified across repeated runs
 - [x] S2-PA03 Candle contract verified and compatible
+- [x] `ai/simulation/__init__.py` merge conflict resolved, exporting both Monte Carlo and Stress testing APIs
+- [x] Alembic migration graph audited; single linear head `s3li02_goal_contributions` verified
 - [x] Ruff check passes with 0 errors
-- [x] Ruff format passes with 362 files formatted
-- [x] 51/51 simulation tests passed
-- [x] 11/11 market calendar tests passed (62 total in simulation+calendar test run)
+- [x] Ruff format passes with all files formatted
+- [x] 64/64 simulation stress tests passed
+- [x] 11/11 market calendar tests passed (75 total in focused suite)
+- [x] 1/1 alembic heads test passed
 - [x] 12/12 market contract tests passed
-- [x] 3,125/3,125 backend non-postgres unit tests passed (81.74% test coverage)
 - [x] Mypy passes with 0 issues in 3 source files
 - [x] Zero breaking changes to frozen routes or working modules
 - [x] PR #154 titled per Sprint 4 convention with secondary reviewer Payal
@@ -259,7 +262,6 @@ ruff format --check .
 ## 12. Final Pull Request & Commit Information
 - **Pull Request:** [#154](https://github.com/Mrugankkakade17-svg/Finex/pull/154)
 - **PR Title:** `[Sprint 4] [S4-MI02] Stress and drawdown scenarios from stored history`
-- **Head Commit SHA:** `83b75f5305845e279afa17464f22f6ca366029e7` (`83b75f5`) (Follow-up commit pending)
 - **Author:** Mitali (`@mitali2701`)
 - **Assigned Reviewer:** Payal (`@payalmude14-star`)
 - **Branch:** `feature/s4-mi02`

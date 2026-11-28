@@ -99,13 +99,18 @@ class PriceObservation:
                 f"Observation date must be a datetime.date, got {type(self.date)}"
             )
         if not isinstance(self.price, Decimal):
-            object.__setattr__(self, "price", Decimal(str(self.price)))
-        if self.price <= 0:
+            try:
+                object.__setattr__(self, "price", Decimal(str(self.price)))
+            except (InvalidOperation, ValueError, TypeError) as exc:
+                raise InvalidObservationError(
+                    f"Observation price must be convertible to Decimal, got {self.price}"
+                ) from exc
+        if not self.price.is_finite():
+            raise InvalidObservationError(f"Observation price must be finite, got {self.price}")
+        if self.price <= _ZERO:
             raise InvalidObservationError(
                 f"Observation price must be strictly positive, got {self.price}"
             )
-        if self.price.is_nan() or self.price.is_infinite():
-            raise InvalidObservationError("Observation price must be finite")
 
 
 class DrawdownPoint(BaseModel):
