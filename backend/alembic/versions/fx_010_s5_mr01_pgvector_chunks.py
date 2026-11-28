@@ -1,7 +1,7 @@
 """S5-MR01: store document chunks and MiniLM embeddings in pgvector.
 
 Revision ID: s5mr01_fx010
-Revises: s3li02_goal_contributions
+Revises: s4pa01_simulation_runs
 """
 
 from typing import Sequence, Union
@@ -9,7 +9,7 @@ from typing import Sequence, Union
 from alembic import op
 
 revision: str = "s5mr01_fx010"
-down_revision: Union[str, Sequence[str], None] = "s3li02_goal_contributions"
+down_revision: Union[str, Sequence[str], None] = "s4pa01_simulation_runs"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

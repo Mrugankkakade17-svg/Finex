@@ -28,7 +28,7 @@ def test_vector_migration_follows_current_head_and_creates_hnsw(
     migration, recorder = load_migration("fx_010_s5_mr01_pgvector_chunks.py", monkeypatch)
 
     assert migration.revision == "s5mr01_fx010"
-    assert migration.down_revision == "s3li02_goal_contributions"
+    assert migration.down_revision == "s4pa01_simulation_runs"
     migration.upgrade()
 
     sql = "\n".join(call.args[0] for call in recorder.execute.call_args_list)
