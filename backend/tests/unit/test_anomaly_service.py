@@ -58,6 +58,7 @@ def test_typical_spend_is_not_flagged_and_credits_are_excluded(monthly_fixture) 
 
 def test_zero_mad_flags_any_change_with_undefined_score() -> None:
     transactions = [
+        transaction("history-start", "2026-01-01", "0"),
         transaction("current", "2026-04-01", "25"),
     ]
 
@@ -75,6 +76,19 @@ def test_empty_input_and_month_without_spend_return_no_anomalies() -> None:
         detect_spending_anomalies([transaction("old", "2026-01-01", "15")], period_month="2026-02")
         == ()
     )
+
+
+def test_insufficient_user_history_does_not_invent_zero_baseline_months() -> None:
+    result = detect_spending_anomalies(
+        [transaction("current", "2026-04-01", "25")],
+        period_month="2026-04",
+        lookback_months=6,
+        min_baseline_months=3,
+    )
+
+    assert result[0].baseline_months == 0
+    assert result[0].is_anomaly is False
+    assert result[0].robust_z_score is None
 
 
 @pytest.mark.parametrize(

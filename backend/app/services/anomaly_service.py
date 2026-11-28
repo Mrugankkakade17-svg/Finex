@@ -103,6 +103,7 @@ def detect_spending_anomalies(
 
     monthly: dict[tuple[str, str], Decimal] = {}
     latest: tuple[int, int] | None = None
+    earliest: tuple[int, int] | None = None
     for transaction in transactions:
         try:
             day = date.fromisoformat(transaction.date)
@@ -110,6 +111,7 @@ def detect_spending_anomalies(
             raise ValueError("transaction date must be an ISO date (YYYY-MM-DD)") from exc
         key_month = (day.year, day.month)
         latest = max(latest, key_month) if latest is not None else key_month
+        earliest = min(earliest, key_month) if earliest is not None else key_month
         amount = _money(transaction.amount)
         if amount <= 0:
             continue
@@ -129,6 +131,8 @@ def detect_spending_anomalies(
     history_months = [
         _shift_month(target_year, target_month, -offset) for offset in range(lookback_months, 0, -1)
     ]
+    if earliest is not None:
+        history_months = [month for month in history_months if month >= earliest]
     categories = sorted(
         {
             category
@@ -143,9 +147,9 @@ def detect_spending_anomalies(
             monthly.get((f"{year:04d}-{month:02d}", category), Decimal("0.00"))
             for year, month in history_months
         ]
-        median = _median(history)
+        median = _median(history) if history else Decimal("0.00")
         deviations = [abs(value - median) for value in history]
-        mad = _median(deviations)
+        mad = _median(deviations) if deviations else Decimal("0.00")
         observed = monthly[(period, category)].quantize(_CENT)
         if len(history) < min_baseline_months:
             score = None
@@ -155,7 +159,7 @@ def detect_spending_anomalies(
             is_anomaly = observed != median
         else:
             score = (_ROBUST_Z_MULTIPLIER * (observed - median) / mad).quantize(Decimal("0.0001"))
-            is_anomaly = abs(score) >= threshold_value
+            is_anomaly = abs(score) > threshold_value
         anomalies.append(
             SpendingAnomaly(
                 category=category,
