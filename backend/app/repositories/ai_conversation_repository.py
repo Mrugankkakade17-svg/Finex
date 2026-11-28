@@ -87,8 +87,8 @@ class AIConversationRepository:
 
             engine = self._postgres_engine()
             try:
-                with engine.begin() as connection:
-                    connection.execute(
+                with engine.begin() as pg_connection:
+                    pg_connection.execute(
                         text("""INSERT INTO finex.ai_conversations
                             (user_id, conversation_id, title, created_at, updated_at)
                             VALUES (:user_id, :conversation_id, :title, :now, :now)
@@ -100,7 +100,7 @@ class AIConversationRepository:
                             "now": now,
                         },
                     )
-                    connection.execute(
+                    pg_connection.execute(
                         text("""INSERT INTO finex.ai_conversation_messages
                             (user_id, conversation_id, message_id, role, content,
                              metadata_json, created_at)
@@ -120,7 +120,7 @@ class AIConversationRepository:
                             "assistant_now": assistant_at,
                         },
                     )
-                    connection.execute(
+                    pg_connection.execute(
                         text("""UPDATE finex.ai_conversations SET updated_at=:now
                             WHERE user_id=:user_id AND conversation_id=:conversation_id"""),
                         {
@@ -132,14 +132,14 @@ class AIConversationRepository:
             finally:
                 engine.dispose()
             return
-        with self._connection() as connection, connection:
+        with self._connection() as sqlite_connection, sqlite_connection:
             now_iso = now.isoformat()
             assistant_at_iso = assistant_at.isoformat()
-            connection.execute(
+            sqlite_connection.execute(
                 "INSERT OR IGNORE INTO ai_conversations VALUES (?, ?, ?, ?, ?)",
                 (user_id, response.conversation_id, title, now_iso, now_iso),
             )
-            connection.executemany(
+            sqlite_connection.executemany(
                 """INSERT INTO ai_conversation_messages
                    (user_id, conversation_id, message_id, role, content, metadata_json, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
@@ -164,7 +164,7 @@ class AIConversationRepository:
                     ),
                 ],
             )
-            connection.execute(
+            sqlite_connection.execute(
                 "UPDATE ai_conversations SET updated_at=? WHERE user_id=? AND conversation_id=?",
                 (assistant_at_iso, user_id, response.conversation_id),
             )
