@@ -138,12 +138,45 @@ SECTION_PATTERN = re.compile(
 )
 
 
+def _split_oversized_text(text: str, max_chars: int) -> list[str]:
+    """Break oversized text without sentence punctuation into pieces <= max_chars."""
+    words = text.split()
+    if not words:
+        return []
+    parts: list[str] = []
+    current_words: list[str] = []
+    current_len = 0
+    for w in words:
+        add_len = len(w) + (1 if current_words else 0)
+        if current_len + add_len > max_chars and current_words:
+            parts.append(" ".join(current_words))
+            current_words = [w]
+            current_len = len(w)
+        else:
+            current_words.append(w)
+            current_len += add_len
+    if current_words:
+        parts.append(" ".join(current_words))
+
+    # Guard against single words/tokens that individually exceed max_chars
+    final_parts: list[str] = []
+    for p in parts:
+        if len(p) <= max_chars:
+            final_parts.append(p)
+        else:
+            for i in range(0, len(p), max_chars):
+                slice_part = p[i : i + max_chars].strip()
+                if slice_part:
+                    final_parts.append(slice_part)
+    return final_parts
+
+
 def chunk_document_text(
     text: str,
     doc_id: str,
     *,
     max_chunk_chars: int = 1200,
-    min_chunk_chars: int = 40,
+    min_chunk_chars: int = 10,
     base_metadata: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Segment document text into semantically cohesive, section-aware chunks.
@@ -197,10 +230,11 @@ def chunk_document_text(
 
     for section_title, s_lines in raw_sections:
         section_text = " ".join(s_lines).strip()
-        if not section_text or len(section_text) < min_chunk_chars and not chunks:
-            # Very short initial line or single metadata block
-            if len(section_text) < min_chunk_chars and chunks:
-                continue
+        if not section_text:
+            continue
+        if len(section_text) < min_chunk_chars and chunks:
+            # Skip negligible trailing fragments if preceding chunks already exist
+            continue
 
         # If section fits within max_chunk_chars, keep as a single chunk
         if len(section_text) <= max_chunk_chars:
@@ -215,15 +249,24 @@ def chunk_document_text(
             global_index += 1
         else:
             # Split long sections into paragraph/sentence blocks
-            sentences = re.split(r"(?<=[.!?])\s+", section_text)
+            raw_sentences = re.split(r"(?<=[.!?])\s+", section_text)
+            # Expand any sentence that by itself exceeds max_chunk_chars
+            sentences: list[str] = []
+            for s in raw_sentences:
+                s_trimmed = s.strip()
+                if not s_trimmed:
+                    continue
+                if len(s_trimmed) > max_chunk_chars:
+                    sentences.extend(_split_oversized_text(s_trimmed, max_chunk_chars))
+                else:
+                    sentences.append(s_trimmed)
+
             current_chunk_words: list[str] = []
             current_len = 0
 
             for sent in sentences:
-                sent = sent.strip()
-                if not sent:
-                    continue
-                if current_len + len(sent) + 1 > max_chunk_chars and current_chunk_words:
+                add_len = len(sent) + (1 if current_chunk_words else 0)
+                if current_len + add_len > max_chunk_chars and current_chunk_words:
                     part_content = " ".join(current_chunk_words)
                     chunk_dict = {
                         "chunk_index": global_index,
@@ -238,7 +281,7 @@ def chunk_document_text(
                     current_len = len(sent)
                 else:
                     current_chunk_words.append(sent)
-                    current_len += len(sent) + 1
+                    current_len += add_len
 
             if current_chunk_words:
                 part_content = " ".join(current_chunk_words)
@@ -267,7 +310,9 @@ def write_chunks_to_postgres(
     """Atomically upsert document chunks into finex.document_chunks.
 
     Uses `ON CONFLICT (document_id, chunk_index, model_version) DO UPDATE` to guarantee
-    idempotent re-runs without duplicate row generation or constraint violations.
+    idempotent re-runs without duplicate row generation or constraint violations,
+    and removes any stale chunks for each processed document and model version
+    within the same atomic transaction.
     """
     if not chunks:
         return 0
@@ -292,6 +337,19 @@ def write_chunks_to_postgres(
             embedding = EXCLUDED.embedding,
             metadata = EXCLUDED.metadata;
     """
+    stale_cleanup_sql = """
+        DELETE FROM finex.document_chunks
+        WHERE document_id = %s
+          AND model_version = %s
+          AND chunk_index > %s;
+    """
+
+    # Track maximum chunk index per (document_id, model_version) for stale pruning
+    doc_model_max_index: dict[tuple[str, str], int] = {}
+    for c in chunks:
+        key = (c.document_id, c.model_version)
+        if key not in doc_model_max_index or c.chunk_index > doc_model_max_index[key]:
+            doc_model_max_index[key] = c.chunk_index
 
     with psycopg.connect(dsn) as conn:
         with conn.cursor() as cur:
@@ -314,6 +372,11 @@ def write_chunks_to_postgres(
                         metadata_json,
                     ),
                 )
+
+            # Atomic stale chunk deletion for modified/shortened documents
+            for (doc_id, mv), max_idx in doc_model_max_index.items():
+                cur.execute(stale_cleanup_sql, (doc_id, mv, max_idx))
+
         conn.commit()
 
     return len(chunks)
@@ -367,13 +430,20 @@ class CorpusEmbeddingJob:
         if resolved_path is None and entry.filepath:
             resolved_path = resolve_corpus_file_path(entry.filepath, repo_root=self._repo_root)
 
-        # Fallback check for direct file paths within repo_root
+        # Fallback check for direct file paths strictly contained within repo_root
         if resolved_path is None:
-            direct = Path(entry.filename)
-            if direct.is_file():
-                resolved_path = direct
-            elif entry.filepath and Path(entry.filepath).is_file():
-                resolved_path = Path(entry.filepath)
+            for cand_path_str in (entry.filename, entry.filepath):
+                if not cand_path_str:
+                    continue
+                cand_path = Path(cand_path_str)
+                if cand_path.is_file():
+                    try:
+                        resolved_cand = cand_path.resolve()
+                        resolved_cand.relative_to(self._repo_root.resolve())
+                        resolved_path = resolved_cand
+                        break
+                    except ValueError:
+                        continue
 
         if resolved_path is None or not resolved_path.is_file():
             return False, f"File not found on disk: {entry.filename}", None

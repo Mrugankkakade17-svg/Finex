@@ -567,3 +567,94 @@ def test_job_runs_cleanly_on_actual_project_registry():
     assert len(result.failed_documents) == 0
     assert result.dimension == 384
     assert result.model_name == DEFAULT_MODEL_NAME
+
+
+def test_chunking_oversized_sentence_without_punctuation_splits_safely():
+    """Ensure that a single sentence longer than max_chunk_chars is safely subdivided."""
+    # Create 3500-char continuous text with words but no punctuation
+    words = ["asset", "allocation", "equity", "debt", "risk", "diversification"] * 300
+    long_text = " ".join(words)
+    assert len(long_text) > 3000
+
+    chunks = chunk_document_text(long_text, "oversized_doc", max_chunk_chars=500)
+    assert len(chunks) > 1
+    for c in chunks:
+        assert len(c["content"]) <= 500
+        assert c["content"].strip() != ""
+    # Verify all words were preserved across chunks
+    recombined = " ".join(c["content"] for c in chunks)
+    assert len(recombined.split()) == len(words)
+
+
+def test_chunking_skips_negligible_trailing_fragments():
+    """Ensure that tiny trailing fragments (< min_chunk_chars) are dropped if prior chunks exist."""
+    text = (
+        "[Section: Overview]\n"
+        "This is a complete and substantial paragraph about mutual fund regulations.\n\n"
+        "[Section: Footer]\n"
+        "Page 1"
+    )
+    chunks = chunk_document_text(text, "doc_frag", min_chunk_chars=40)
+    # The 'Page 1' snippet (6 chars) should be dropped because prior chunks exist
+    assert len(chunks) == 1
+    assert chunks[0]["section_title"] == "Overview"
+
+
+def test_path_traversal_rejection_for_direct_paths(tmp_path: Path):
+    """Ensure validate_document rejects files residing outside self._repo_root."""
+    outside_dir = tmp_path.parent / "outside_jail"
+    outside_dir.mkdir(exist_ok=True)
+    outside_file = outside_dir / "secret.txt"
+    outside_file.write_text("Confidential data", encoding="utf-8")
+
+    entry = DocumentEntry(
+        doc_id=999,
+        title="Jailbreak Doc",
+        filename=str(outside_file),
+        source="External",
+        doc_type="policy",
+        document_date="2026-01-01",
+        version="1.0",
+        licence="Apache-2.0",
+        is_active=True,
+    )
+
+    job = CorpusEmbeddingJob(repo_root=tmp_path)
+    is_valid, reason, resolved = job.validate_document(entry)
+    assert not is_valid
+    assert "File not found" in reason
+    assert resolved is None
+
+
+def test_write_chunks_to_postgres_prunes_stale_chunks_mock():
+    """Verify write_chunks_to_postgres issues deletion for chunk_index > max_idx."""
+    from unittest.mock import MagicMock, patch
+
+    from app.jobs.embed_corpus import write_chunks_to_postgres
+
+    vec = [0.05] * 384
+    # Chunks 0 and 1 for doc 10
+    chunks = [
+        DocumentChunk("c0", "10", 0, "Chunk zero", vec, "v1", {}),
+        DocumentChunk("c1", "10", 1, "Chunk one", vec, "v1", {}),
+    ]
+
+    mock_cursor = MagicMock()
+    mock_conn = MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+    mock_conn.__enter__.return_value = mock_conn
+
+    with patch("psycopg.connect", return_value=mock_conn):
+        count = write_chunks_to_postgres("postgresql://mock/db", chunks)
+        assert count == 2
+
+    # Verify that DELETE was called with (doc_id, model_version, max_index=1)
+    delete_calls = [
+        call
+        for call in mock_cursor.execute.call_args_list
+        if "DELETE FROM finex.document_chunks" in call[0][0]
+    ]
+    assert len(delete_calls) == 1
+    sql, params = delete_calls[0][0]
+    assert "chunk_index > %s" in sql
+    assert params == ("10", "v1", 1)

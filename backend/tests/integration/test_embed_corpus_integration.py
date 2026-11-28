@@ -94,7 +94,7 @@ def test_postgres_pgvector_chunks_upsert_and_idempotency():
                 # Row count must NOT increase on identical re-run!
                 assert row_count_2 == 2
 
-        # Third re-run with modified content (testing UPDATE without duplicate row)
+        # Third re-run with document shortened from 2 chunks to 1 (testing STALE CHUNK PRUNING)
         updated_chunks = [
             DocumentChunk(
                 chunk_id=f"chunk_{test_doc_id}_0_{model_version}",
@@ -111,6 +111,13 @@ def test_postgres_pgvector_chunks_upsert_and_idempotency():
 
         with psycopg.connect(dsn) as conn:
             with conn.cursor() as cur:
+                # Row count must now be exactly 1: stale chunk 1 was pruned!
+                cur.execute(
+                    "SELECT COUNT(*) FROM finex.document_chunks WHERE document_id = %s;",
+                    (test_doc_id,),
+                )
+                assert cur.fetchone()[0] == 1
+
                 cur.execute(
                     "SELECT content FROM finex.document_chunks WHERE document_id = %s "
                     "AND chunk_index = 0;",
@@ -118,6 +125,47 @@ def test_postgres_pgvector_chunks_upsert_and_idempotency():
                 )
                 updated_content = cur.fetchone()[0]
                 assert updated_content == "Updated content for asset allocation principles."
+
+        # Fourth re-run with document growing from 1 chunk to 3 chunks (testing EXPANSION)
+        expanded_chunks = [
+            DocumentChunk(
+                chunk_id=f"chunk_{test_doc_id}_0_{model_version}",
+                document_id=test_doc_id,
+                chunk_index=0,
+                content="Chunk 0 expanded.",
+                embedding=vec,
+                model_version=model_version,
+                metadata={"doc_id": 999},
+            ),
+            DocumentChunk(
+                chunk_id=f"chunk_{test_doc_id}_1_{model_version}",
+                document_id=test_doc_id,
+                chunk_index=1,
+                content="Chunk 1 expanded.",
+                embedding=vec,
+                model_version=model_version,
+                metadata={"doc_id": 999},
+            ),
+            DocumentChunk(
+                chunk_id=f"chunk_{test_doc_id}_2_{model_version}",
+                document_id=test_doc_id,
+                chunk_index=2,
+                content="Chunk 2 expanded.",
+                embedding=vec,
+                model_version=model_version,
+                metadata={"doc_id": 999},
+            ),
+        ]
+        count4 = write_chunks_to_postgres(db_url, expanded_chunks)
+        assert count4 == 3
+
+        with psycopg.connect(dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT COUNT(*) FROM finex.document_chunks WHERE document_id = %s;",
+                    (test_doc_id,),
+                )
+                assert cur.fetchone()[0] == 3
 
     finally:
         # Cleanup test records
