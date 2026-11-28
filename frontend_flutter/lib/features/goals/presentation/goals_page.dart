@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../../../core/local_application/local_session.dart';
 import '../../../shared/widgets/app_button.dart';
@@ -12,8 +13,9 @@ import '../services/goal_service.dart';
 class GoalsPage extends StatefulWidget {
   final LocalSession? session;
   final GoalService? service;
+  final http.Client? client;
 
-  const GoalsPage({super.key, this.session, this.service});
+  const GoalsPage({super.key, this.session, this.service, this.client});
 
   @override
   State<GoalsPage> createState() => _GoalsPageState();
@@ -53,6 +55,7 @@ class _GoalsPageState extends State<GoalsPage> {
       _service = widget.service!;
     } else {
       _service = GoalService(
+        client: widget.client,
         tokenProvider: () async => widget.session?.getBearerToken(),
       );
     }

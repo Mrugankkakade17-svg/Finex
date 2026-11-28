@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../../../core/local_application/local_session.dart';
 import '../../../shared/widgets/app_button.dart';
@@ -14,8 +15,9 @@ import '../services/paper_trading_service.dart';
 class PaperTradingPage extends StatefulWidget {
   final LocalSession? session;
   final PaperTradingService? service;
+  final http.Client? client;
 
-  const PaperTradingPage({super.key, this.session, this.service});
+  const PaperTradingPage({super.key, this.session, this.service, this.client});
 
   @override
   State<PaperTradingPage> createState() => _PaperTradingPageState();
@@ -55,6 +57,7 @@ class _PaperTradingPageState extends State<PaperTradingPage> {
       _service = widget.service!;
     } else {
       _service = PaperTradingService(
+        client: widget.client,
         tokenProvider: () async => widget.session?.getBearerToken(),
       );
     }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 
 import '../local_application/local_app_widgets.dart';
 import '../local_application/local_session.dart';
@@ -30,6 +31,7 @@ class AppRouter {
   static GoRouter create(
     LocalSession session, {
     String initialLocation = '/',
+    http.Client? httpClient,
   }) => GoRouter(
     initialLocation: initialLocation,
     overridePlatformDefaultLocation: initialLocation != '/',
@@ -145,6 +147,7 @@ class AppRouter {
                   : PaperTradingPage(
                       key: ValueKey('paper-${session.generation}'),
                       session: session,
+                      client: httpClient,
                     ),
             ),
           ),
@@ -161,6 +164,7 @@ class AppRouter {
                   : GoalsPage(
                       key: ValueKey('goals-${session.generation}'),
                       session: session,
+                      client: httpClient,
                     ),
             ),
           ),
