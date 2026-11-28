@@ -34,7 +34,7 @@ Before creating the S3-MI01 deliverables, the prerequisite S3-LI01 implementatio
 | **Issue #53 Status** | Closed / Merged | State: `closed` | **PASS** |
 | **PR #160 Status** | Merged into `dev` | State: `closed`, `merged: True` | **PASS** |
 | **PR #160 Merge SHA** | Merge commit on `dev` | Commit `f3aff3db0ad122ceaee735252a990c31a1c12251` | **PASS** |
-| **Prerequisite in `origin/dev`** | `f3aff3d` is an ancestor of `origin/dev` | Verified `f3aff3d` is a direct ancestor of current `origin/dev` HEAD (`3dc4c08`, verified 2026-11-28; previously audited at `0a3572c` and `f544676`) | **PASS** |
+| **Prerequisite in `origin/dev`** | `f3aff3d` is an ancestor of `origin/dev` | Pinned audited reference commit `f3aff3d` verified as an ancestor of `origin/dev` via `git merge-base --is-ancestor` (exit code 0) | **PASS** |
 | **Implementation Files** | In `origin/dev` tree | `backend/app/services/suitability_service.py` present (blob `d9709e7`) | **PASS** |
 | **Reviewer Findings** | Addressed in PR #160 | Commit `6f296ba` (threshold alignment) and `512c514` (exact normalization) verified | **PASS** |
 | **Evidence Consistency** | `s3_li01_evidence.md` present | Present in `docs/evidence/s3_li01_evidence.md` | **PASS** |
@@ -220,9 +220,8 @@ cd backend; .\.venv\Scripts\pytest.exe -m "not postgres" -q
 ## 10. Delivery & Reviewer Hand-Off
 
 - **Feature Branch:** `feature/s3-mi01`
-- **Audited Prerequisite Commit (S3-LI01 / PR #160):** `f3aff3d` (`f3aff3db0ad122ceaee735252a990c31a1c12251`, PR #160 merge commit)
-- **Current `origin/dev` HEAD (verified 2026-11-28):** `3dc4c08` (`3dc4c0858f8812e6e646491e85e33140f8883efa`)
-- **Relationship:** Direct lineage verified via `git merge-base --is-ancestor f3aff3d origin/dev` (exit code 0); S3-LI01 suitability services and contracts remain completely intact on current `origin/dev`.
+- **Pinned Audited Prerequisite Commit (S3-LI01 / PR #160):** `f3aff3d` (`f3aff3db0ad122ceaee735252a990c31a1c12251`, PR #160 merge commit)
+- **Lineage Verification:** Verified as an ancestor of `origin/dev` via `git merge-base --is-ancestor f3aff3d origin/dev` (exit code 0); serves as the stable audited reference snapshot for this S3-MI01 documentation audit.
 - **Deliverables:**
   1. `docs/ai/suitability-model-card.md`
   2. `docs/evidence/s3_mi01_evidence.md`
