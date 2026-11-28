@@ -368,6 +368,18 @@
           "notes": "Statutory headline Consumer Price Index (CPI) inflation target of 4% with a tolerance band of +/- 2%."
         },
         {
+          "parameter_name": "rbi_cpi_inflation_target_pct",
+          "value": 4.0,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "ECONOMIC_BENCHMARK",
+          "effective_from": "2026-04-01",
+          "effective_to": "2031-03-31",
+          "source_name": "Government of India Gazette Notification S.O. 1580(E) / RBI Act Section 45ZA",
+          "source_url": "https://egazette.gov.in/WriteReadData/2026/271285.pdf",
+          "access_date": "2026-11-29",
+          "notes": "Statutory headline Consumer Price Index (CPI) inflation target of 4% with a tolerance band of +/- 2% (2% to 6%) renewed for the 2026-2031 quinquennium."
+        },
+        {
           "parameter_name": "long_term_retail_inflation_assumption_pct",
           "value": 6.0,
           "unit": "PERCENT_PER_ANNUM",

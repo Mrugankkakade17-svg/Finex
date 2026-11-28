@@ -48,14 +48,15 @@ FIXTURE_ACCUM_ZERO_YEARS = 10
 FIXTURE_ACCUM_ZERO_EXPECTED = Decimal("170000.00")
 
 # Fixture 3: Accumulation Pure Lump-Sum Compounding
-# PV_0 = 100,000, PMT = 0, Years = 5 (60 months), Return = 12.0% p.a. (1.0% per month)
-# (1.01)^60 = 1.8166966985597956...
-# Expected = 100,000 * 1.8166966985597956... = 181,669.67
+# PV_0 = 100,000, PMT = 0, Years = 5 (60 months), Return = 12.0% p.a.
+# Under EAR (effective_rate=True, default): (1.12)^5 = 1.7623416832... -> 176,234.17
+# Under Nominal APR (effective_rate=False): (1.01)^60 = 1.8166966985... -> 181,669.67
 FIXTURE_ACCUM_LUMP_PV = Decimal("100000.00")
 FIXTURE_ACCUM_LUMP_PMT = Decimal("0.00")
 FIXTURE_ACCUM_LUMP_RETURN = Decimal("12.00")
 FIXTURE_ACCUM_LUMP_YEARS = 5
-FIXTURE_ACCUM_LUMP_EXPECTED = Decimal("181669.67")
+FIXTURE_ACCUM_LUMP_EXPECTED = Decimal("176234.17")
+FIXTURE_ACCUM_LUMP_EXPECTED_NOMINAL = Decimal("181669.67")
 
 # Fixture 4: Inflation Escalated Expenses & SWR Required Corpus
 # Current monthly expense = 20,000, Inflation = 5.0%, Years = 20, SWR = 4.0%
@@ -71,15 +72,21 @@ FIXTURE_EXPENSE_SWR_RATE = Decimal("4.00")
 FIXTURE_EXPENSE_EXPECTED_REQUIRED_CORPUS = Decimal("15919785.00")
 
 # Fixture 5: Annuity-Due Accumulation (Both Initial Corpus and Monthly Savings)
-# PV_0 = 10,000, PMT = 1,000, Years = 1 (12 months), Nominal Return = 12.0% p.a.
-# Lump-sum FV: 10,000 * (1.01)^12 = 10,000 * 1.1268250301319697 = 11,268.2503
-# Annuity-due FV: 1,000 * 1.01 * ((1.01)^12 - 1) / 0.01 = 12,809.3280
-# Total FV = 11,268.2503 + 12,809.3280 = 24,077.58
+# PV_0 = 10,000, PMT = 1,000, Years = 1 (12 months), Return = 12.0% p.a.
+# Under EAR (effective_rate=True, default):
+#   Lump-sum FV: 10,000 * 1.12 = 11,200.00
+#   Annuity-due FV: 1,000 * (1 + r_m) * (0.12) / r_m = 12,766.50
+#   Total FV = 11,200.00 + 12,766.50 = 23,966.50
+# Under Nominal APR (effective_rate=False):
+#   Lump-sum FV: 10,000 * (1.01)^12 = 11,268.2503
+#   Annuity-due FV: 1,000 * 1.01 * ((1.01)^12 - 1) / 0.01 = 12,809.3280
+#   Total FV = 11,268.2503 + 12,809.3280 = 24,077.58
 FIXTURE_ANNUITY_PV = Decimal("10000.00")
 FIXTURE_ANNUITY_PMT = Decimal("1000.00")
 FIXTURE_ANNUITY_RETURN = Decimal("12.00")
 FIXTURE_ANNUITY_YEARS = 1
-FIXTURE_ANNUITY_EXPECTED = Decimal("24077.58")
+FIXTURE_ANNUITY_EXPECTED = Decimal("23966.50")
+FIXTURE_ANNUITY_EXPECTED_NOMINAL = Decimal("24077.58")
 
 
 @pytest.fixture
@@ -142,23 +149,45 @@ def test_accumulation_corpus_zero_return_matches_hand_computed_fixture():
 
 
 def test_accumulation_corpus_lump_sum_matches_hand_computed_fixture():
-    corpus = RetirementService.project_accumulation_corpus(
+    # Test default Effective Annual Rate (EAR) mode
+    corpus_ear = RetirementService.project_accumulation_corpus(
         current_corpus=FIXTURE_ACCUM_LUMP_PV,
         monthly_contribution=FIXTURE_ACCUM_LUMP_PMT,
         annual_return_pct=FIXTURE_ACCUM_LUMP_RETURN,
         years=FIXTURE_ACCUM_LUMP_YEARS,
     )
-    assert corpus == FIXTURE_ACCUM_LUMP_EXPECTED
+    assert corpus_ear == FIXTURE_ACCUM_LUMP_EXPECTED
+
+    # Test optional Nominal APR mode
+    corpus_nom = RetirementService.project_accumulation_corpus(
+        current_corpus=FIXTURE_ACCUM_LUMP_PV,
+        monthly_contribution=FIXTURE_ACCUM_LUMP_PMT,
+        annual_return_pct=FIXTURE_ACCUM_LUMP_RETURN,
+        years=FIXTURE_ACCUM_LUMP_YEARS,
+        effective_rate=False,
+    )
+    assert corpus_nom == FIXTURE_ACCUM_LUMP_EXPECTED_NOMINAL
 
 
 def test_accumulation_corpus_annuity_due_with_both_pv_and_pmt():
-    corpus = RetirementService.project_accumulation_corpus(
+    # Test default Effective Annual Rate (EAR) mode
+    corpus_ear = RetirementService.project_accumulation_corpus(
         current_corpus=FIXTURE_ANNUITY_PV,
         monthly_contribution=FIXTURE_ANNUITY_PMT,
         annual_return_pct=FIXTURE_ANNUITY_RETURN,
         years=FIXTURE_ANNUITY_YEARS,
     )
-    assert corpus == FIXTURE_ANNUITY_EXPECTED
+    assert corpus_ear == FIXTURE_ANNUITY_EXPECTED
+
+    # Test optional Nominal APR mode
+    corpus_nom = RetirementService.project_accumulation_corpus(
+        current_corpus=FIXTURE_ANNUITY_PV,
+        monthly_contribution=FIXTURE_ANNUITY_PMT,
+        annual_return_pct=FIXTURE_ANNUITY_RETURN,
+        years=FIXTURE_ANNUITY_YEARS,
+        effective_rate=False,
+    )
+    assert corpus_nom == FIXTURE_ANNUITY_EXPECTED_NOMINAL
 
 
 def test_accumulation_corpus_effective_annual_rate_mode():
@@ -696,3 +725,200 @@ def test_repository_user_isolation(service: RetirementService):
     # user-a deletes their plan
     assert service.delete("user-a", plan_a.plan_id) is True
     assert service.get("user-a", plan_a.plan_id) is None
+
+
+# ---------------------------------------------------------------------------
+# S4-LI01 PR #179 Review Findings Regression Tests
+# ---------------------------------------------------------------------------
+
+
+def test_monte_carlo_depletion_vs_loss_metric():
+    """Verify that depletion probability reflects actual exhaustion rather than capital reduction.
+
+    A portfolio that ends below starting corpus (S_T < S_0) but funds all withdrawals
+    is a capital loss, NOT a depletion (ruin).
+    """
+    # Case 1: Large corpus funding modest living expenses.
+    # Starting with 1 Cr (10,000,000), monthly expense 10,000 for 10 years (total 120 mo).
+    # Expenses sum to ~1.2M. The portfolio easily sustains all withdrawals across all paths.
+    # Depletion probability must be 0.0.
+    mc_safe = RetirementService.simulate_retirement_monte_carlo(
+        initial_corpus=10_000_000.0,
+        monthly_expenses_at_retirement=10_000.0,
+        annual_nominal_return=0.06,
+        annual_volatility=0.10,
+        annual_inflation=0.03,
+        retirement_years=10,
+        num_paths=500,
+        seed=42,
+    )
+    assert mc_safe.probability_of_depletion == 0.0
+    assert mc_safe.median_terminal_corpus > 0.0
+
+    # Case 2: Inadequate corpus that exhausts early.
+    # Starting with 100,000, monthly expense 50,000.
+    # Depletes within 3 months across 100% of paths.
+    mc_ruin = RetirementService.simulate_retirement_monte_carlo(
+        initial_corpus=100_000.0,
+        monthly_expenses_at_retirement=50_000.0,
+        annual_nominal_return=0.06,
+        annual_volatility=0.10,
+        annual_inflation=0.03,
+        retirement_years=5,
+        num_paths=500,
+        seed=42,
+    )
+    assert mc_ruin.probability_of_depletion == 1.0
+    assert mc_ruin.mean_terminal_corpus == 0.0
+    assert mc_ruin.median_terminal_corpus == 0.0
+    assert all(v == 0.0 for v in mc_ruin.percentiles.values())
+
+
+def test_monte_carlo_depletion_zero_volatility_matches_deterministic():
+    """When volatility is 0, Monte Carlo depletion must match deterministic decumulation."""
+    # Deterministic decumulation: 1,000,000 corpus, 15,000/mo expense, 6% return, 4% inflation, 10y
+    is_exh, _, _, _ = RetirementService.simulate_decumulation_trajectory(
+        initial_corpus=Decimal("1000000.00"),
+        monthly_expenses_at_retirement=Decimal("15000.00"),
+        annual_nominal_return_pct=Decimal("6.00"),
+        annual_inflation_pct=Decimal("4.00"),
+        retirement_years=10,
+        start_age=60,
+    )
+
+    mc_zero_vol = RetirementService.simulate_retirement_monte_carlo(
+        initial_corpus=1_000_000.0,
+        monthly_expenses_at_retirement=15_000.0,
+        annual_nominal_return=0.06,
+        annual_volatility=0.0,
+        annual_inflation=0.04,
+        retirement_years=10,
+        num_paths=200,
+        seed=42,
+    )
+    expected_depletion = 1.0 if is_exh else 0.0
+    assert mc_zero_vol.probability_of_depletion == expected_depletion
+
+    # Under zero volatility, all percentiles must collapse to the exact same value
+    p05 = mc_zero_vol.percentiles["p05"]
+    p95 = mc_zero_vol.percentiles["p95"]
+    assert abs(p05 - p95) < 1e-4
+
+
+def test_zero_volatility_not_replaced_by_twelve_percent(service: RetirementService):
+    """Input volatility 0.00% must be preserved as 0.0 and not replaced with default 12%."""
+    req_zero_vol = RetirementPlanCreateRequest(
+        title="Zero Volatility Plan",
+        current_age=30,
+        retirement_age=60,
+        life_expectancy=85,
+        current_corpus=Decimal("2000000.00"),
+        monthly_contribution=Decimal("25000.00"),
+        monthly_expenses=Decimal("20000.00"),
+        expected_annual_return_pct=Decimal("10.00"),
+        inflation_pct=Decimal("4.00"),
+        withdrawal_rate_pct=Decimal("4.00"),
+        run_monte_carlo=True,
+        monte_carlo_volatility_pct=Decimal("0.00"),  # Explicit zero volatility!
+        monte_carlo_seed=42,
+    )
+    res_zero = service.calculate(req_zero_vol)
+    assert res_zero.monte_carlo is not None
+    # All percentiles collapse to identical terminal value when volatility is 0
+    p05 = res_zero.monte_carlo.percentiles["p05"]
+    p50 = res_zero.monte_carlo.percentiles["p50"]
+    p95 = res_zero.monte_carlo.percentiles["p95"]
+    assert p50 > 0.0
+    assert abs(p05 - p50) < 1e-3
+    assert abs(p50 - p95) < 1e-3
+
+    # Conversely, when volatility is None, default 12% applies and percentiles diverge
+    req_default_vol = RetirementPlanCreateRequest(
+        title="Default Volatility Plan",
+        current_age=30,
+        retirement_age=60,
+        life_expectancy=85,
+        current_corpus=Decimal("2000000.00"),
+        monthly_contribution=Decimal("25000.00"),
+        monthly_expenses=Decimal("20000.00"),
+        expected_annual_return_pct=Decimal("10.00"),
+        inflation_pct=Decimal("4.00"),
+        withdrawal_rate_pct=Decimal("4.00"),
+        run_monte_carlo=True,
+        monte_carlo_volatility_pct=None,  # Should use default 12%
+        monte_carlo_seed=42,
+    )
+    res_default = service.calculate(req_default_vol)
+    assert res_default.monte_carlo is not None
+    p05_def = res_default.monte_carlo.percentiles["p05"]
+    p95_def = res_default.monte_carlo.percentiles["p95"]
+    assert p95_def > p05_def  # Non-zero dispersion!
+
+
+def test_rbi_inflation_target_resolves_renewed_and_historical_records(service: RetirementService):
+    """Verify RBI inflation target resolves the 2026-2031 renewed record and historical record."""
+    # Historical date: 2026-03-31 must resolve to 2021-2026 record (S.O. 1422(E))
+    hist_params = service.list_scheme_parameters(as_of=date(2026, 3, 31))
+    rbi_hist = next(p for p in hist_params if p.parameter_name == "rbi_cpi_inflation_target_pct")
+    assert rbi_hist.effective_from == "2021-04-01"
+    assert rbi_hist.effective_to == "2026-03-31"
+    assert rbi_hist.value == Decimal("4.0")
+    assert "1422(E)" in rbi_hist.source_name
+
+    # Transition date: 2026-04-01 must resolve to 2026-2031 renewed record (S.O. 1580(E))
+    trans_params = service.list_scheme_parameters(as_of=date(2026, 4, 1))
+    rbi_trans = next(p for p in trans_params if p.parameter_name == "rbi_cpi_inflation_target_pct")
+    assert rbi_trans.effective_from == "2026-04-01"
+    assert rbi_trans.effective_to == "2031-03-31"
+    assert rbi_trans.value == Decimal("4.0")
+    assert "1580(E)" in rbi_trans.source_name
+
+    # Current PR date: 2026-11-28 must resolve to renewed record
+    curr_params = service.list_scheme_parameters(as_of=date(2026, 11, 28))
+    rbi_curr = next(p for p in curr_params if p.parameter_name == "rbi_cpi_inflation_target_pct")
+    assert rbi_curr.effective_from == "2026-04-01"
+    assert rbi_curr.effective_to == "2031-03-31"
+    assert rbi_curr.value == Decimal("4.0")
+    assert "1580(E)" in rbi_curr.source_name
+
+    # Horizon date: 2031-03-31 must resolve to renewed record
+    end_params = service.list_scheme_parameters(as_of=date(2031, 3, 31))
+    rbi_end = next(p for p in end_params if p.parameter_name == "rbi_cpi_inflation_target_pct")
+    assert rbi_end.effective_from == "2026-04-01"
+    assert rbi_end.effective_to == "2031-03-31"
+    assert rbi_end.value == Decimal("4.0")
+
+
+def test_accumulation_and_decumulation_effective_rate_consistency():
+    """Verify accumulation and decumulation use consistent Effective Annual Rate conventions.
+
+    At 12% effective annual return:
+    - 1-year accumulation of 100,000 principal (PMT=0) yields exactly 112,000.00.
+    - 1-year decumulation of 112,000 principal with 0 withdrawal yields exactly 112,000 * 1.12.
+    - Monthly rate r_m = (1 + r)^(1/12) - 1 satisfies (1 + r_m)^12 = 1 + r.
+    """
+    principal = Decimal("100000.00")
+    annual_return = Decimal("12.00")
+
+    # Accumulation for 1 year
+    accum = RetirementService.project_accumulation_corpus(
+        current_corpus=principal,
+        monthly_contribution=Decimal("0.00"),
+        annual_return_pct=annual_return,
+        years=1,
+        effective_rate=True,
+    )
+    assert accum == Decimal("112000.00")
+
+    # Decumulation for 1 year with 0 expenses
+    _, _, _, trajectory = RetirementService.simulate_decumulation_trajectory(
+        initial_corpus=accum,
+        monthly_expenses_at_retirement=Decimal("0.00"),
+        annual_nominal_return_pct=annual_return,
+        annual_inflation_pct=Decimal("0.00"),
+        retirement_years=1,
+        start_age=60,
+    )
+    final_balance = trajectory[-1].ending_balance
+    # 112,000 * 1.12 = 125,440.00
+    assert final_balance == Decimal("125440.00")

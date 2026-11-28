@@ -15,13 +15,18 @@ Implements:
 from __future__ import annotations
 
 import json
+import math
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Tuple
 from uuid import uuid4
 
-from ai.simulation.monte_carlo import MonteCarloConfig, run_monte_carlo
+import numpy as np
+from ai.simulation.monte_carlo import (
+    PERCENTILE_KEYS,
+    PERCENTILE_LEVELS,
+)
 
 from app.schemas.retirement import (
     DatedParameterInfo,
@@ -302,7 +307,7 @@ class RetirementService:
         monthly_contribution: Decimal,
         annual_return_pct: Decimal,
         years: int,
-        effective_rate: bool = False,
+        effective_rate: bool = True,
     ) -> Decimal:
         """Compute accumulated wealth at retirement with monthly compounding and contributions.
 
@@ -310,10 +315,10 @@ class RetirementService:
             Contributions occur at the beginning of each monthly period (annuity-due compounding).
 
         Rate conventions:
-            - Default (effective_rate=False): Nominal APR compounded monthly:
-              r_m = (annual_return_pct / 100) / 12
-            - Effective (effective_rate=True): Effective annual rate converted to monthly rate:
+            - Default (effective_rate=True): Effective annual rate converted to monthly rate:
               r_m = (1 + annual_return_pct / 100)^(1/12) - 1
+            - Nominal APR (effective_rate=False): Nominal APR compounded monthly:
+              r_m = (annual_return_pct / 100) / 12
 
         Compound interest formula:
             balance = current_corpus * (1 + r_m)^N + PMT * (1 + r_m) * ((1 + r_m)^N - 1) / r_m
@@ -526,6 +531,152 @@ class RetirementService:
             return False, None, None, trajectory
 
     # -----------------------------------------------------------------------
+    # Stochastic Monte Carlo Retirement Decumulation Simulation
+    # -----------------------------------------------------------------------
+
+    @staticmethod
+    def simulate_retirement_monte_carlo(
+        initial_corpus: float,
+        monthly_expenses_at_retirement: float,
+        annual_nominal_return: float,
+        annual_volatility: float,
+        annual_inflation: float,
+        retirement_years: int,
+        num_paths: int = 1000,
+        seed: int = 42,
+    ) -> RetirementSimulationSummary:
+        """Simulate month-by-month stochastic retirement decumulation and depletion probability.
+
+        Financial and Stochastic Model:
+        - Simulates portfolio paths starting at initial_corpus over retirement_years.
+        - At each monthly step, expenses are withdrawn at beginning-of-period (annuity-due).
+        - Withdrawals escalate monthly by inflation: (1 + annual_inflation)^(1/12) - 1.
+        - Remaining balance after withdrawal compounds by Geometric Brownian Motion (GBM):
+          If volatility > 0:
+            growth = exp((mu_cont - 0.5 * sigma^2) * dt + sigma * sqrt(dt) * Z)
+          If volatility == 0:
+            growth = exp(mu_cont * dt) = (1 + annual_nominal_return)^(1/12)
+        - True Depletion Condition:
+          A path is marked depleted if at any month its balance is insufficient to fund
+          the full required monthly withdrawal or hits 0. Depleted paths remain at 0 balance.
+        - probability_of_depletion: Proportion of simulated paths that experience depletion.
+        - Deterministic reproducibility is strictly guaranteed via isolated numpy PRNG seed.
+        """
+        if retirement_years <= 0:
+            raise ValueError("Retirement years must be strictly positive.")
+        if num_paths <= 0:
+            raise ValueError("Number of paths must be strictly positive.")
+
+        total_months = retirement_years * 12
+        dt = 1.0 / 12.0
+
+        # Compounding convention: Effective Annual Rate (EAR)
+        if annual_nominal_return <= -1.0:
+            raise ValueError("Annual nominal return cannot be -100% or below.")
+        mu_continuous = math.log(1.0 + annual_nominal_return)
+
+        if annual_inflation <= -1.0:
+            raise ValueError("Annual inflation cannot be -100% or below.")
+        i_m = ((1.0 + annual_inflation) ** (1.0 / 12.0)) - 1.0
+
+        sigma = max(0.0, float(annual_volatility))
+
+        disclaimer = (
+            "For educational and illustrative purposes only. Stochastic Monte Carlo simulations "
+            "model lognormal portfolio dispersion and retirement withdrawal depletion under "
+            "constant volatility and drift assumptions, without performance guarantees."
+        )
+
+        # Boundary: initial corpus <= 0 immediately depletes
+        if initial_corpus <= 0.0:
+            zero_percentiles = {k: 0.0 for k in PERCENTILE_KEYS}
+            return RetirementSimulationSummary(
+                initial_corpus=float(initial_corpus),
+                time_horizon_years=float(retirement_years),
+                num_paths=num_paths,
+                seed=seed,
+                mean_terminal_corpus=0.0,
+                median_terminal_corpus=0.0,
+                probability_of_depletion=1.0,
+                percentiles=zero_percentiles,
+                disclaimer=disclaimer,
+            )
+
+        rng = np.random.default_rng(seed)
+
+        balances = np.full(num_paths, float(initial_corpus), dtype=np.float64)
+        is_depleted = np.zeros(num_paths, dtype=bool)
+
+        monthly_withdrawal = float(monthly_expenses_at_retirement)
+
+        drift_step = (mu_continuous - 0.5 * (sigma**2)) * dt
+        diffusion_step = sigma * math.sqrt(dt)
+        growth_factor_zero_vol = math.exp(mu_continuous * dt)
+
+        for _ in range(1, total_months + 1):
+            active_mask = ~is_depleted
+            if not np.any(active_mask):
+                break
+
+            # 1. Check if starting balance can fund full monthly withdrawal
+            cant_fund = active_mask & (balances < monthly_withdrawal)
+            if np.any(cant_fund):
+                is_depleted[cant_fund] = True
+                balances[cant_fund] = 0.0
+
+            active_mask = ~is_depleted
+            if not np.any(active_mask):
+                break
+
+            # 2. Deduct beginning-of-period withdrawal (annuity-due)
+            remaining = balances[active_mask] - monthly_withdrawal
+
+            # 3. Check if deduction leaves zero or negative balance
+            zero_remaining = remaining <= 0.0
+            if np.any(zero_remaining):
+                active_indices = np.where(active_mask)[0]
+                depleted_indices = active_indices[zero_remaining]
+                is_depleted[depleted_indices] = True
+                balances[depleted_indices] = 0.0
+
+            # 4. Apply investment growth to surviving positive balances
+            surviving_mask = ~is_depleted
+            if np.any(surviving_mask):
+                surviving_remaining = balances[surviving_mask] - monthly_withdrawal
+                if sigma == 0.0:
+                    balances[surviving_mask] = surviving_remaining * growth_factor_zero_vol
+                else:
+                    num_surviving = int(np.sum(surviving_mask))
+                    z_shocks = rng.standard_normal(size=num_surviving, dtype=np.float64)
+                    step_growth = np.exp(drift_step + diffusion_step * z_shocks)
+                    balances[surviving_mask] = surviving_remaining * step_growth
+
+            # 5. Escalate living expenses by monthly inflation for next month
+            monthly_withdrawal *= 1.0 + i_m
+
+        # Final statistics
+        prob_depletion = float(np.mean(is_depleted))
+        mean_terminal = float(np.mean(balances))
+        median_terminal = float(np.median(balances))
+
+        percentile_values = np.percentile(balances, PERCENTILE_LEVELS)
+        percentiles_dict: Dict[str, float] = {
+            k: float(v) for k, v in zip(PERCENTILE_KEYS, percentile_values)
+        }
+
+        return RetirementSimulationSummary(
+            initial_corpus=float(initial_corpus),
+            time_horizon_years=float(retirement_years),
+            num_paths=num_paths,
+            seed=seed,
+            mean_terminal_corpus=mean_terminal,
+            median_terminal_corpus=median_terminal,
+            probability_of_depletion=prob_depletion,
+            percentiles=percentiles_dict,
+            disclaimer=disclaimer,
+        )
+
+    # -----------------------------------------------------------------------
     # Glidepath Asset Allocation (Integrating S3-LI01 Suitability)
     # -----------------------------------------------------------------------
 
@@ -599,12 +750,13 @@ class RetirementService:
             inputs.expected_annual_return_pct, inputs.inflation_pct
         )
 
-        # 2. Accumulated corpus
+        # 2. Accumulated corpus (consistent Effective Annual Rate convention)
         projected_corpus = self.project_accumulation_corpus(
             current_corpus=inputs.current_corpus,
             monthly_contribution=inputs.monthly_contribution,
             annual_return_pct=inputs.expected_annual_return_pct,
             years=years,
+            effective_rate=True,
         )
 
         # 3. Inflation adjusted expenses
@@ -653,32 +805,26 @@ class RetirementService:
         as_of = inputs.as_of_date or date.today()
         dated_params: List[DatedParameterInfo] = self.list_scheme_parameters(as_of=as_of)
 
-        # 9. Monte Carlo Stochastic Simulation (S4-MI01)
+        # 9. Monte Carlo Stochastic Simulation (S4-MI01 / S4-LI01)
         mc_summary: Optional[RetirementSimulationSummary] = None
         if inputs.run_monte_carlo and projected_corpus > ZERO:
             annual_ret_float = float(inputs.expected_annual_return_pct / HUNDRED)
-            vol_float = float((inputs.monte_carlo_volatility_pct or Decimal("12.00")) / HUNDRED)
-            effective_seed = 42 if inputs.monte_carlo_seed is None else inputs.monte_carlo_seed
-            mc_config = MonteCarloConfig(
-                initial_value=float(projected_corpus),
-                annualized_return=annual_ret_float,
-                annualized_volatility=vol_float,
-                time_horizon_years=float(retirement_years),
-                num_paths=1000,
-                steps_per_year=12,
-                seed=effective_seed,
+            effective_vol = (
+                Decimal("12.00")
+                if inputs.monte_carlo_volatility_pct is None
+                else inputs.monte_carlo_volatility_pct
             )
-            mc_result = run_monte_carlo(mc_config)
-            mc_summary = RetirementSimulationSummary(
+            vol_float = float(effective_vol / HUNDRED)
+            effective_seed = 42 if inputs.monte_carlo_seed is None else inputs.monte_carlo_seed
+            mc_summary = self.simulate_retirement_monte_carlo(
                 initial_corpus=float(projected_corpus),
-                time_horizon_years=float(retirement_years),
-                num_paths=mc_config.num_paths,
-                seed=mc_config.seed if mc_config.seed is not None else 42,
-                mean_terminal_corpus=mc_result.mean_final_value,
-                median_terminal_corpus=mc_result.median_final_value,
-                probability_of_depletion=mc_result.probability_of_loss,
-                percentiles=mc_result.percentiles,
-                disclaimer=mc_result.disclaimer,
+                monthly_expenses_at_retirement=float(monthly_exp_ret),
+                annual_nominal_return=annual_ret_float,
+                annual_volatility=vol_float,
+                annual_inflation=float(inputs.inflation_pct / HUNDRED),
+                retirement_years=retirement_years,
+                num_paths=1000,
+                seed=effective_seed,
             )
 
         assumptions = [
@@ -688,7 +834,7 @@ class RetirementService:
             ),
             (
                 f"Nominal investment return is assumed at {inputs.expected_annual_return_pct}% "
-                "p.a. compounded monthly."
+                "p.a. effective rate compounded monthly (r_m = (1 + r)^(1/12) - 1)."
             ),
             (
                 f"Annual inflation is assumed at {inputs.inflation_pct}% p.a., yielding an "
