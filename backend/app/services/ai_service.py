@@ -10,6 +10,10 @@ import re
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
+from app.repositories.ai_conversation_repository import (
+    AIConversationRepository,
+    ai_conversation_repository,
+)
 from app.repositories.ai_feedback_repository import (
     AIFeedbackRepository,
     ai_feedback_repository,
@@ -73,8 +77,13 @@ COMPILED_PROHIBITED_PATTERNS: List[re.Pattern] = [
 class AIService:
     """Business logic for grounded AI responses, safety refusal guardrails, and feedback."""
 
-    def __init__(self, feedback_repo: Optional[AIFeedbackRepository] = None) -> None:
+    def __init__(
+        self,
+        feedback_repo: Optional[AIFeedbackRepository] = None,
+        conversation_repo: Optional[AIConversationRepository] = None,
+    ) -> None:
         self.feedback_repo = feedback_repo or ai_feedback_repository
+        self.conversation_repo = conversation_repo or ai_conversation_repository
         self.grounded_corpus = GROUNDED_CORPUS
         self.prohibited_patterns = COMPILED_PROHIBITED_PATTERNS
 
@@ -89,8 +98,8 @@ class AIService:
         Process chat query through safety refusal guardrails and educational retriever.
         Refuses direct buy/sell/predict/guarantee advice.
         """
-        conv_id = conversation_id or f"conv-{uuid4().hex[:8]}"
-        msg_id = f"msg-{uuid4().hex[:8]}"
+        conv_id = conversation_id or f"conv-{uuid4().hex}"
+        msg_id = f"msg-{uuid4().hex}"
         lower_query = query.lower()
 
         # Guardrail: Check prohibited financial advice patterns (case-insensitive)
@@ -165,6 +174,15 @@ class AIService:
     ) -> List[Dict[str, Any]]:
         """Retrieve feedback records for the authenticated user."""
         return self.feedback_repo.list_feedback_by_user(user_id=user_id, limit=limit)
+
+    def persist_chat_turn(self, user_id: str, user_message: str, response: AIChatResponse) -> None:
+        self.conversation_repo.save_turn(user_id, user_message, response)
+
+    def list_conversations(self, user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+        return self.conversation_repo.list_conversations(user_id, limit)
+
+    def get_conversation(self, user_id: str, conversation_id: str) -> Optional[Dict[str, Any]]:
+        return self.conversation_repo.get_conversation(user_id, conversation_id)
 
     def get_feedback(
         self,

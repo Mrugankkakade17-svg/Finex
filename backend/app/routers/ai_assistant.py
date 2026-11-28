@@ -7,7 +7,7 @@ All endpoints are strictly authenticated behind the current_principal dependency
 from typing import Any, Dict
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.auth.principal import Principal, get_current_principal
 from app.core.responses import APIResponse
@@ -46,6 +46,7 @@ def chat_ai(
         conversation_id=req.conversation_id,
         portfolio_context_id=req.portfolio_context_id,
     )
+    ai_service.persist_chat_turn(principal.user_id, req.message, response)
 
     if response.intent == "REFUSAL_FINANCIAL_ADVICE":
         return APIResponse.success(
@@ -58,6 +59,36 @@ def chat_ai(
         message="Grounded AI response generated",
         data=response.model_dump(),
         correlation_id=correlation_id,
+    )
+
+
+@router.get("/conversations", summary="List the current user's AI conversations")
+def list_conversations(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=100),
+    principal: Principal = Depends(get_current_principal),
+) -> Dict[str, Any]:
+    records = ai_service.list_conversations(principal.user_id, limit)
+    return APIResponse.success(
+        message="AI conversations retrieved successfully",
+        data=records,
+        correlation_id=getattr(request.state, "correlation_id", str(uuid4())),
+    )
+
+
+@router.get("/conversations/{conversation_id}", summary="Retrieve an AI conversation")
+def get_conversation(
+    conversation_id: str,
+    request: Request,
+    principal: Principal = Depends(get_current_principal),
+) -> Dict[str, Any]:
+    record = ai_service.get_conversation(principal.user_id, conversation_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="AI conversation not found.")
+    return APIResponse.success(
+        message="AI conversation retrieved successfully",
+        data=record,
+        correlation_id=getattr(request.state, "correlation_id", str(uuid4())),
     )
 
 
