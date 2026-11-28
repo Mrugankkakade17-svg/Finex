@@ -48,9 +48,9 @@ from app.routers.portfolio import router as portfolio_router
 from app.routers.privacy import router as privacy_router
 from app.routers.profile import router as profile_router
 from app.routers.release_handover import router as release_handover_router
+from app.routers.retirement import router as retirement_router
 from app.routers.risk import router as risk_router
 from app.routers.risk_contract import router as risk_contract_router
-from app.routers.simulations import router as simulations_router
 from app.routers.spending import router as spending_router
 from app.routers.suitability import router as suitability_router
 from app.routers.twin import router as twin_router
@@ -146,6 +146,7 @@ def create_app(
     application.include_router(portfolio_router)
     application.include_router(paper_router)
     application.include_router(goals_router)
+    application.include_router(retirement_router)
     application.include_router(privacy_router)
     application.include_router(spending_router)
     application.include_router(ai_assistant_router)
@@ -153,7 +154,6 @@ def create_app(
     application.include_router(ops_hardening_router)
     application.include_router(release_handover_router)
     application.include_router(suitability_router)
-    application.include_router(simulations_router)
     application.include_router(twin_router)
 
     @application.get("/", include_in_schema=False)
