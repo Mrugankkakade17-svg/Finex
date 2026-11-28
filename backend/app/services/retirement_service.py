@@ -18,7 +18,7 @@ import json
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 from uuid import uuid4
 
 from ai.simulation.monte_carlo import MonteCarloConfig, run_monte_carlo
@@ -435,7 +435,9 @@ class RetirementService:
 
         steps: List[GlidepathStep] = []
         for age in range(current_age, retirement_age + 6):
-            phase = "ACCUMULATION" if age < retirement_age else "RETIREMENT"
+            phase: Literal["ACCUMULATION", "RETIREMENT"] = (
+                "ACCUMULATION" if age < retirement_age else "RETIREMENT"
+            )
             if age <= taper_start_age:
                 eq = initial_equity
             elif age >= retirement_age:

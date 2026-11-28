@@ -106,7 +106,14 @@ python -m ruff format --check .
 ```
 **Result:** `All checks passed! 411 files already formatted.` (0 errors).
 
-### B. Unit & Contract Test Suite
+### B. Mypy Strict Static Type Verification
+Executed from `backend/`:
+```bash
+python -m mypy app
+```
+**Result:** `Success: no issues found in 202 source files` (0 errors).
+
+### C. Unit & Contract Test Suite
 Executed from `backend/`:
 ```bash
 python -m pytest tests/unit/test_retirement_service.py tests/contract/test_retirement_contract.py -v --no-cov
