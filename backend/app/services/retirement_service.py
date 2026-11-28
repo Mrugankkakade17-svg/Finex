@@ -1,14 +1,14 @@
 """Authoritative Retirement Planning and Quantitative Calculation Service (S4-LI01).
 
 Implements:
-1. Deterministic accumulation corpus projection with monthly compounding
+1. Deterministic accumulation corpus projection with monthly compounding (annuity-due)
 2. Fisher equation inflation and exact real return conversion
 3. Inflation-adjusted retirement expense and withdrawal modeling
 4. Safe withdrawal rate (SWR) and exact depletion-based required corpus
-5. Month-by-month decumulation trajectory with exhaustion detection
+5. Month-by-month decumulation trajectory with exact exhaustion detection
 6. Age-based and risk-based glidepath asset allocation integrating S3-LI01
-7. Date-aware regulatory parameter resolution from data/reference/retirement_schemes.json
-8. Seeded S4-MI01 Monte Carlo stochastic trajectory integration
+7. Date-aware regulatory parameter resolution with interval and overlap validation
+8. Seeded S4-MI01 Monte Carlo stochastic trajectory integration (preserving seed 0)
 9. High-precision Decimal arithmetic with CENT rounding and educational boundaries
 """
 
@@ -44,9 +44,8 @@ TWELVE = Decimal("12")
 
 
 def _find_reference_file() -> Path:
-    """Locate retirement_schemes.json across root and backend directory hierarchies."""
+    """Locate the canonical retirement schemes reference dataset."""
     candidates = [
-        Path(__file__).resolve().parents[3] / "data" / "reference" / "retirement_schemes.json",
         Path(__file__).resolve().parents[1] / "data" / "reference" / "retirement_schemes.json",
         Path.cwd() / "data" / "reference" / "retirement_schemes.json",
         Path.cwd().parent / "data" / "reference" / "retirement_schemes.json",
@@ -106,8 +105,57 @@ class RetirementService:
                     "Ensure data/reference/retirement_schemes.json exists."
                 )
             with open(self._reference_path, "r", encoding="utf-8") as f:
-                self._schemes_cache = json.load(f)
+                data = json.load(f)
+            if not isinstance(data, dict) or "schemes" not in data:
+                raise ValueError(
+                    f"Invalid reference dataset schema at {self._reference_path}: "
+                    "top-level object must contain 'schemes' list."
+                )
+            self._schemes_cache = data
         return self._schemes_cache
+
+    @staticmethod
+    def _validate_parameter_intervals(
+        scheme_id: str,
+        parameter_name: str,
+        parameters: List[Dict[str, Any]],
+    ) -> None:
+        """Validate date interval consistency and reject overlapping windows."""
+        matching = [p for p in parameters if p.get("parameter_name") == parameter_name]
+        for i, p1 in enumerate(matching):
+            f1 = p1.get("effective_from")
+            t1 = p1.get("effective_to")
+            if not f1 or not isinstance(f1, str):
+                raise ValueError(
+                    f"Parameter '{parameter_name}' in scheme '{scheme_id}' has missing "
+                    "or invalid 'effective_from'."
+                )
+            if t1 is not None:
+                if not isinstance(t1, str):
+                    raise ValueError(
+                        f"Parameter '{parameter_name}' in scheme '{scheme_id}' has invalid "
+                        "'effective_to'."
+                    )
+                if f1 > t1:
+                    raise ValueError(
+                        f"Invalid effective date range: effective_from '{f1}' is after "
+                        f"effective_to '{t1}' for parameter '{parameter_name}' "
+                        f"in scheme '{scheme_id}'."
+                    )
+            # Compare with other records for the same parameter
+            for j in range(i + 1, len(matching)):
+                p2 = matching[j]
+                f2 = p2.get("effective_from")
+                t2 = p2.get("effective_to")
+                # Interval overlap test: max(f1, f2) <= min(t1, t2)
+                start = max(f1, str(f2))
+                end = min(t1 or "9999-12-31", t2 or "9999-12-31")
+                if start <= end:
+                    raise ValueError(
+                        "Overlapping or duplicate effective date windows detected for parameter "
+                        f"'{parameter_name}' in scheme '{scheme_id}': "
+                        f"[{f1}, {t1}] and [{f2}, {t2}]."
+                    )
 
     def resolve_dated_parameter(
         self,
@@ -118,20 +166,24 @@ class RetirementService:
         """Resolve a scheme parameter effective as of a specific date with provenance.
 
         Deterministic date matching:
-        - effective_from <= as_of
-        - effective_to is None OR as_of <= effective_to
+        - Rejects overlapping date records for the same scheme and parameter.
+        - Validates effective dates and interval consistency.
+        - Exactly one record must match: effective_from <= as_of <= effective_to.
         """
         data = self._load_reference_data()
         as_of_date = as_of or date.today()
         as_of_str = as_of_date.isoformat()
 
-        scheme = next((s for s in data.get("schemes", []) if s["scheme_id"] == scheme_id), None)
+        scheme = next((s for s in data.get("schemes", []) if s.get("scheme_id") == scheme_id), None)
         if not scheme:
             raise ValueError(f"Unknown retirement scheme '{scheme_id}'.")
 
+        # Validate intervals and reject overlapping records
+        self._validate_parameter_intervals(scheme_id, parameter_name, scheme.get("parameters", []))
+
         matching: List[Dict[str, Any]] = []
         for param in scheme.get("parameters", []):
-            if param["parameter_name"] != parameter_name:
+            if param.get("parameter_name") != parameter_name:
                 continue
             eff_from = param["effective_from"]
             eff_to = param.get("effective_to")
@@ -143,10 +195,14 @@ class RetirementService:
                 f"No effective parameter record found for '{parameter_name}' in scheme "
                 f"'{scheme_id}' as of {as_of_str}."
             )
+        if len(matching) > 1:
+            raise ValueError(
+                f"Ambiguous parameter records: multiple overlapping records ({len(matching)}) "
+                f"match as_of date {as_of_str} for parameter '{parameter_name}' "
+                f"in scheme '{scheme_id}'."
+            )
 
-        matching.sort(key=lambda p: p["effective_from"], reverse=True)
         chosen = matching[0]
-
         return DatedParameterInfo(
             scheme_id=scheme_id,
             parameter_name=parameter_name,
@@ -165,34 +221,54 @@ class RetirementService:
         scheme_id: Optional[str] = None,
         as_of: Optional[date] = None,
     ) -> List[DatedParameterInfo]:
-        """List all active parameters for one or all schemes as of the requested date."""
+        """List all active parameters for one or all schemes as of the requested date.
+
+        Performs interval validation to ensure no ambiguous or overlapping records exist.
+        """
         data = self._load_reference_data()
         as_of_date = as_of or date.today()
         as_of_str = as_of_date.isoformat()
 
         results: List[DatedParameterInfo] = []
         for scheme in data.get("schemes", []):
-            if scheme_id and scheme["scheme_id"] != scheme_id:
+            if scheme_id and scheme.get("scheme_id") != scheme_id:
                 continue
             s_id = scheme["scheme_id"]
-            for param in scheme.get("parameters", []):
+            parameters = scheme.get("parameters", [])
+
+            # Group parameters by name and validate intervals
+            param_names = {p["parameter_name"] for p in parameters if "parameter_name" in p}
+            for p_name in param_names:
+                self._validate_parameter_intervals(s_id, p_name, parameters)
+
+            matched_for_scheme: Dict[str, Dict[str, Any]] = {}
+            for param in parameters:
+                p_name = param["parameter_name"]
                 eff_from = param["effective_from"]
                 eff_to = param.get("effective_to")
                 if eff_from <= as_of_str and (eff_to is None or as_of_str <= eff_to):
-                    results.append(
-                        DatedParameterInfo(
-                            scheme_id=s_id,
-                            parameter_name=param["parameter_name"],
-                            value=Decimal(str(param["value"])),
-                            unit=param["unit"],
-                            category=param["category"],
-                            effective_from=param["effective_from"],
-                            effective_to=param.get("effective_to"),
-                            source_name=param["source_name"],
-                            source_url=param["source_url"],
-                            notes=param.get("notes"),
+                    if p_name in matched_for_scheme:
+                        raise ValueError(
+                            f"Ambiguous parameter records: multiple records match as_of date "
+                            f"{as_of_str} for parameter '{p_name}' in scheme '{s_id}'."
                         )
+                    matched_for_scheme[p_name] = param
+
+            for p_name, chosen in matched_for_scheme.items():
+                results.append(
+                    DatedParameterInfo(
+                        scheme_id=s_id,
+                        parameter_name=p_name,
+                        value=Decimal(str(chosen["value"])),
+                        unit=chosen["unit"],
+                        category=chosen["category"],
+                        effective_from=chosen["effective_from"],
+                        effective_to=chosen.get("effective_to"),
+                        source_name=chosen["source_name"],
+                        source_url=chosen["source_url"],
+                        notes=chosen.get("notes"),
                     )
+                )
         return results
 
     # -----------------------------------------------------------------------
@@ -204,7 +280,7 @@ class RetirementService:
         nominal_return_pct: Decimal,
         inflation_pct: Decimal,
     ) -> Decimal:
-        """Compute the exact annualized real return using the Fisher equation.
+        """Compute the exact annualized real return using the non-linear Fisher equation.
 
         Formula:
             (1 + r_nominal) = (1 + r_real) * (1 + inflation)
@@ -226,11 +302,20 @@ class RetirementService:
         monthly_contribution: Decimal,
         annual_return_pct: Decimal,
         years: int,
+        effective_rate: bool = False,
     ) -> Decimal:
         """Compute accumulated wealth at retirement with monthly compounding and contributions.
 
-        Contributions occur at the beginning of each monthly period (annuity due compounding).
-        Formula:
+        Cash-flow timing:
+            Contributions occur at the beginning of each monthly period (annuity-due compounding).
+
+        Rate conventions:
+            - Default (effective_rate=False): Nominal APR compounded monthly:
+              r_m = (annual_return_pct / 100) / 12
+            - Effective (effective_rate=True): Effective annual rate converted to monthly rate:
+              r_m = (1 + annual_return_pct / 100)^(1/12) - 1
+
+        Compound interest formula:
             balance = current_corpus * (1 + r_m)^N + PMT * (1 + r_m) * ((1 + r_m)^N - 1) / r_m
             when r_m == 0:
             balance = current_corpus + PMT * N
@@ -243,7 +328,14 @@ class RetirementService:
         months = years * 12
         with localcontext() as ctx:
             ctx.prec = 34
-            monthly_rate = (annual_return_pct / HUNDRED) / TWELVE
+            rate_dec = annual_return_pct / HUNDRED
+            if effective_rate:
+                if rate_dec <= -ONE:
+                    raise ValueError("Annual return cannot be -100% or below.")
+                monthly_rate = ((ONE + rate_dec) ** (ONE / TWELVE)) - ONE
+            else:
+                monthly_rate = rate_dec / TWELVE
+
             if monthly_rate == Decimal("0"):
                 final_val = current_corpus + (monthly_contribution * Decimal(months))
             else:
@@ -332,11 +424,17 @@ class RetirementService:
         retirement_years: int,
         start_age: int,
     ) -> Tuple[bool, Optional[int], Optional[int], List[MonthlyCashflowEntry]]:
-        """Simulate month-by-month decumulation with inflation-adjusted withdrawals.
+        """Simulate month-by-month decumulation with exact exhaustion boundary detection.
 
         Expenses increase monthly by monthly inflation: (1 + i)^(1/12) - 1.
         Remaining balance compounds monthly: (1 + r_nom)^(1/12) - 1.
-        Returns: (is_exhausted, exhaustion_age, exhaustion_month, monthly_trajectory)
+
+        Boundary semantics:
+        - If initial_corpus <= 0, immediate exhaustion occurs at month 1.
+        - If balance is smaller than monthly withdrawal, partial withdrawal exhausts at month m.
+        - If balance exactly covers withdrawal leaving 0 balance, exhaustion is reported at month m.
+        - Never reports an extra month of available funds after depletion.
+        - Returns: (is_exhausted, exhaustion_age, exhaustion_month, monthly_trajectory)
         """
         with localcontext() as ctx:
             ctx.prec = 34
@@ -346,25 +444,36 @@ class RetirementService:
             balance = initial_corpus
             monthly_withdrawal = monthly_expenses_at_retirement
             trajectory: List[MonthlyCashflowEntry] = []
-            is_exhausted = False
-            exhaustion_age: Optional[int] = None
-            exhaustion_month: Optional[int] = None
-
             total_months = retirement_years * 12
+
+            # Boundary: initial corpus is zero or non-positive
+            if balance <= ZERO:
+                trajectory.append(
+                    MonthlyCashflowEntry(
+                        month=1,
+                        age=start_age,
+                        starting_balance=ZERO,
+                        contribution_or_withdrawal=ZERO,
+                        investment_growth=ZERO,
+                        ending_balance=ZERO,
+                        phase="RETIREMENT",
+                    )
+                )
+                return True, start_age, 1, trajectory
+
             for m in range(1, total_months + 1):
                 current_age = start_age + ((m - 1) // 12)
                 start_bal = balance
 
-                if balance < monthly_withdrawal:
-                    is_exhausted = True
-                    exhaustion_month = m
-                    exhaustion_age = current_age
+                # Case A: starting balance cannot cover full monthly withdrawal
+                if start_bal < monthly_withdrawal:
+                    actual_withdrawal = start_bal
                     trajectory.append(
                         MonthlyCashflowEntry(
                             month=m,
                             age=current_age,
                             starting_balance=start_bal.quantize(CENT, rounding=ROUND_HALF_UP),
-                            contribution_or_withdrawal=-start_bal.quantize(
+                            contribution_or_withdrawal=-actual_withdrawal.quantize(
                                 CENT, rounding=ROUND_HALF_UP
                             ),
                             investment_growth=ZERO,
@@ -372,11 +481,30 @@ class RetirementService:
                             phase="RETIREMENT",
                         )
                     )
-                    break
+                    return True, current_age, m, trajectory
 
-                after_withdrawal = balance - monthly_withdrawal
+                # Case B: starting balance covers monthly withdrawal
+                after_withdrawal = start_bal - monthly_withdrawal
                 growth = (after_withdrawal * r_m).quantize(CENT, rounding=ROUND_HALF_UP)
                 end_bal = (after_withdrawal + growth).quantize(CENT, rounding=ROUND_HALF_UP)
+
+                # Check if this period exactly exhausted the remaining capital
+                if end_bal <= ZERO:
+                    end_bal = ZERO
+                    trajectory.append(
+                        MonthlyCashflowEntry(
+                            month=m,
+                            age=current_age,
+                            starting_balance=start_bal.quantize(CENT, rounding=ROUND_HALF_UP),
+                            contribution_or_withdrawal=-monthly_withdrawal.quantize(
+                                CENT, rounding=ROUND_HALF_UP
+                            ),
+                            investment_growth=growth,
+                            ending_balance=ZERO,
+                            phase="RETIREMENT",
+                        )
+                    )
+                    return True, current_age, m, trajectory
 
                 trajectory.append(
                     MonthlyCashflowEntry(
@@ -395,7 +523,7 @@ class RetirementService:
                 balance = end_bal
                 monthly_withdrawal = monthly_withdrawal * (ONE + i_m)
 
-            return is_exhausted, exhaustion_age, exhaustion_month, trajectory
+            return False, None, None, trajectory
 
     # -----------------------------------------------------------------------
     # Glidepath Asset Allocation (Integrating S3-LI01 Suitability)
@@ -409,17 +537,12 @@ class RetirementService:
     ) -> List[GlidepathStep]:
         """Generate deterministic lifecycle glidepath asset allocation weights by age.
 
-        Aligns with S3-LI01 Suitability models and PFRDA Auto Choice standards:
-        - Baseline equity up to age 35:
-            AGGRESSIVE: 80% Equity, 10% Debt, 10% Cash
-            MODERATE:   50% Equity, 40% Debt, 10% Cash
-            CONSERVATIVE: 20% Equity, 70% Debt, 10% Cash
-        - Tapering phase (age 35 to retirement_age):
-            Equity linearly glides down to conservative terminal floor (20% Equity).
-            Debt absorbs the shift. Cash remains at 10% liquidity buffer.
-        - Invariant: equity + debt + cash == 1.0 at every age step.
+        Asset weight invariants:
+        - sum(weights) == 1.0000 at every step.
+        - Equity tapers linearly from age 35 to retirement age down to the conservative floor (20%).
         """
         category = risk_category or RetirementRiskCategory.MODERATE
+
         if category == RetirementRiskCategory.AGGRESSIVE:
             initial_equity = Decimal("0.80")
         elif category == RetirementRiskCategory.CONSERVATIVE:
@@ -526,19 +649,16 @@ class RetirementService:
             risk_category=inputs.risk_category,
         )
 
-        # 8. Dated Scheme Parameters
+        # 8. Dated Scheme Parameters (unmasked exceptions so missing/corrupt data raises explicitly)
         as_of = inputs.as_of_date or date.today()
-        dated_params: List[DatedParameterInfo] = []
-        try:
-            dated_params = self.list_scheme_parameters(as_of=as_of)
-        except Exception:
-            dated_params = []
+        dated_params: List[DatedParameterInfo] = self.list_scheme_parameters(as_of=as_of)
 
         # 9. Monte Carlo Stochastic Simulation (S4-MI01)
         mc_summary: Optional[RetirementSimulationSummary] = None
         if inputs.run_monte_carlo and projected_corpus > ZERO:
             annual_ret_float = float(inputs.expected_annual_return_pct / HUNDRED)
             vol_float = float((inputs.monte_carlo_volatility_pct or Decimal("12.00")) / HUNDRED)
+            effective_seed = 42 if inputs.monte_carlo_seed is None else inputs.monte_carlo_seed
             mc_config = MonteCarloConfig(
                 initial_value=float(projected_corpus),
                 annualized_return=annual_ret_float,
@@ -546,14 +666,14 @@ class RetirementService:
                 time_horizon_years=float(retirement_years),
                 num_paths=1000,
                 steps_per_year=12,
-                seed=inputs.monte_carlo_seed or 42,
+                seed=effective_seed,
             )
             mc_result = run_monte_carlo(mc_config)
             mc_summary = RetirementSimulationSummary(
                 initial_corpus=float(projected_corpus),
                 time_horizon_years=float(retirement_years),
                 num_paths=mc_config.num_paths,
-                seed=mc_config.seed or 42,
+                seed=mc_config.seed if mc_config.seed is not None else 42,
                 mean_terminal_corpus=mc_result.mean_final_value,
                 median_terminal_corpus=mc_result.median_final_value,
                 probability_of_depletion=mc_result.probability_of_loss,
@@ -562,7 +682,10 @@ class RetirementService:
             )
 
         assumptions = [
-            "Monthly contributions are invested at the beginning of each monthly period.",
+            (
+                "Monthly contributions are invested at the beginning of each monthly period "
+                "(annuity-due)."
+            ),
             (
                 f"Nominal investment return is assumed at {inputs.expected_annual_return_pct}% "
                 "p.a. compounded monthly."

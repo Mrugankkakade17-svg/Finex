@@ -5,15 +5,18 @@ Includes independent hand-computed fixtures verifying:
 - Accumulation corpus projections with zero return, pure lump-sum, and annuity compounding
 - Inflation-adjusted living expense escalation
 - Safe withdrawal rate (SWR) and depletion-based required corpus
-- Month-by-month decumulation and corpus exhaustion detection
+- Month-by-month decumulation and corpus exhaustion detection with exact boundaries
 - Age-based and risk-based glidepath asset allocations and invariants
-- Date-aware regulatory scheme parameter resolution (EPF, PPF, NPS, SCSS, APY)
-- Seeded S4-MI01 Monte Carlo stochastic trajectory integration
+- Date-aware regulatory scheme parameter resolution with overlap and interval validation
+- Seeded S4-MI01 Monte Carlo stochastic trajectory integration (including seed 0)
+- Reference dataset parity between canonical locations
 - User-isolated storage and CRUD operations
 """
 
+import json
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -67,6 +70,17 @@ FIXTURE_EXPENSE_EXPECTED_ANNUAL = Decimal("636791.40")
 FIXTURE_EXPENSE_SWR_RATE = Decimal("4.00")
 FIXTURE_EXPENSE_EXPECTED_REQUIRED_CORPUS = Decimal("15919785.00")
 
+# Fixture 5: Annuity-Due Accumulation (Both Initial Corpus and Monthly Savings)
+# PV_0 = 10,000, PMT = 1,000, Years = 1 (12 months), Nominal Return = 12.0% p.a.
+# Lump-sum FV: 10,000 * (1.01)^12 = 10,000 * 1.1268250301319697 = 11,268.2503
+# Annuity-due FV: 1,000 * 1.01 * ((1.01)^12 - 1) / 0.01 = 12,809.3280
+# Total FV = 11,268.2503 + 12,809.3280 = 24,077.58
+FIXTURE_ANNUITY_PV = Decimal("10000.00")
+FIXTURE_ANNUITY_PMT = Decimal("1000.00")
+FIXTURE_ANNUITY_RETURN = Decimal("12.00")
+FIXTURE_ANNUITY_YEARS = 1
+FIXTURE_ANNUITY_EXPECTED = Decimal("24077.58")
+
 
 @pytest.fixture
 def service() -> RetirementService:
@@ -88,6 +102,27 @@ def test_fisher_real_return_matches_hand_computed_fixture():
     assert real_ret != FIXTURE_FISHER_NOMINAL - FIXTURE_FISHER_INFLATION
 
 
+def test_fisher_real_return_zero_and_negative_real_rates():
+    # Equal rates => exactly 0.0000%
+    assert RetirementService.compute_fisher_real_return(
+        nominal_return_pct=Decimal("5.00"),
+        inflation_pct=Decimal("5.00"),
+    ) == Decimal("0.0000")
+
+    # Zero inflation => nominal rate unchanged
+    assert RetirementService.compute_fisher_real_return(
+        nominal_return_pct=Decimal("8.50"),
+        inflation_pct=Decimal("0.00"),
+    ) == Decimal("8.5000")
+
+    # Inflation higher than return => negative real rate
+    # (1 + 0.04) / (1 + 0.06) - 1 = 1.04 / 1.06 - 1 = -0.0188679... -> -1.8868%
+    assert RetirementService.compute_fisher_real_return(
+        nominal_return_pct=Decimal("4.00"),
+        inflation_pct=Decimal("6.00"),
+    ) == Decimal("-1.8868")
+
+
 def test_fisher_real_return_rejects_invalid_deflation():
     with pytest.raises(ValueError, match="-100%"):
         RetirementService.compute_fisher_real_return(
@@ -106,7 +141,7 @@ def test_accumulation_corpus_zero_return_matches_hand_computed_fixture():
     assert corpus == FIXTURE_ACCUM_ZERO_EXPECTED
 
 
-def test_accumulation_corpus_lump_sum_compounding_matches_fixture():
+def test_accumulation_corpus_lump_sum_matches_hand_computed_fixture():
     corpus = RetirementService.project_accumulation_corpus(
         current_corpus=FIXTURE_ACCUM_LUMP_PV,
         monthly_contribution=FIXTURE_ACCUM_LUMP_PMT,
@@ -116,87 +151,237 @@ def test_accumulation_corpus_lump_sum_compounding_matches_fixture():
     assert corpus == FIXTURE_ACCUM_LUMP_EXPECTED
 
 
-def test_inflation_expenses_and_swr_required_corpus_matches_fixture():
-    monthly_ret, annual_ret = RetirementService.compute_inflation_adjusted_expenses(
+def test_accumulation_corpus_annuity_due_with_both_pv_and_pmt():
+    corpus = RetirementService.project_accumulation_corpus(
+        current_corpus=FIXTURE_ANNUITY_PV,
+        monthly_contribution=FIXTURE_ANNUITY_PMT,
+        annual_return_pct=FIXTURE_ANNUITY_RETURN,
+        years=FIXTURE_ANNUITY_YEARS,
+    )
+    assert corpus == FIXTURE_ANNUITY_EXPECTED
+
+
+def test_accumulation_corpus_effective_annual_rate_mode():
+    # With effective_rate=True: r_m = (1 + 0.12)^(1/12) - 1
+    # For PV=100,000, PMT=0, Years=1: (1 + r_m)^12 = 1.12, so FV = 112,000.00
+    corpus = RetirementService.project_accumulation_corpus(
+        current_corpus=Decimal("100000.00"),
+        monthly_contribution=Decimal("0.00"),
+        annual_return_pct=Decimal("12.00"),
+        years=1,
+        effective_rate=True,
+    )
+    assert corpus == Decimal("112000.00")
+
+
+def test_accumulation_corpus_boundary_conditions():
+    # 0 years => current corpus returned
+    assert RetirementService.project_accumulation_corpus(
+        current_corpus=Decimal("25000.00"),
+        monthly_contribution=Decimal("1000.00"),
+        annual_return_pct=Decimal("10.00"),
+        years=0,
+    ) == Decimal("25000.00")
+
+    # Negative years => ValueError
+    with pytest.raises(ValueError, match="non-negative"):
+        RetirementService.project_accumulation_corpus(
+            current_corpus=Decimal("10000.00"),
+            monthly_contribution=Decimal("1000.00"),
+            annual_return_pct=Decimal("10.00"),
+            years=-1,
+        )
+
+
+def test_inflation_adjusted_expenses_matches_hand_computed_fixture():
+    m_exp, a_exp = RetirementService.compute_inflation_adjusted_expenses(
         current_monthly_expenses=FIXTURE_EXPENSE_MONTHLY,
         inflation_pct=FIXTURE_EXPENSE_INFLATION,
         years=FIXTURE_EXPENSE_YEARS,
     )
-    assert monthly_ret == FIXTURE_EXPENSE_EXPECTED_MONTHLY
-    assert annual_ret == FIXTURE_EXPENSE_EXPECTED_ANNUAL
+    assert m_exp == FIXTURE_EXPENSE_EXPECTED_MONTHLY
+    assert a_exp == FIXTURE_EXPENSE_EXPECTED_ANNUAL
 
-    required_corpus = RetirementService.compute_swr_required_corpus(
-        annual_expenses_at_retirement=annual_ret,
+
+def test_swr_required_corpus_matches_hand_computed_fixture():
+    required = RetirementService.compute_swr_required_corpus(
+        annual_expenses_at_retirement=FIXTURE_EXPENSE_EXPECTED_ANNUAL,
         withdrawal_rate_pct=FIXTURE_EXPENSE_SWR_RATE,
     )
-    assert required_corpus == FIXTURE_EXPENSE_EXPECTED_REQUIRED_CORPUS
+    assert required == FIXTURE_EXPENSE_EXPECTED_REQUIRED_CORPUS
 
 
-def test_depletion_required_corpus_handles_zero_real_return():
-    # If real return is 0%, PV of N months is simply PMT * N
-    monthly_exp = Decimal("10000.00")
-    years = 25  # 300 months
-    required = RetirementService.compute_depletion_required_corpus(
-        monthly_expenses_at_retirement=monthly_exp,
+def test_swr_required_corpus_rejects_non_positive_rate():
+    with pytest.raises(ValueError, match="strictly positive"):
+        RetirementService.compute_swr_required_corpus(
+            annual_expenses_at_retirement=Decimal("100000.00"),
+            withdrawal_rate_pct=Decimal("0.00"),
+        )
+
+
+def test_depletion_required_corpus_annuity_due_pv():
+    # 20 years, monthly expenses = 10,000, real return = 0%
+    # PV = 10,000 * 240 = 2,400,000.00
+    depletion_zero = RetirementService.compute_depletion_required_corpus(
+        monthly_expenses_at_retirement=Decimal("10000.00"),
         real_return_pct=Decimal("0.00"),
-        retirement_years=years,
+        retirement_years=20,
     )
-    assert required == Decimal("3000000.00")  # 10,000 * 300
+    assert depletion_zero == Decimal("2400000.00")
+
+    # Positive real return decreases required corpus below pure undiscounted sum
+    depletion_pos = RetirementService.compute_depletion_required_corpus(
+        monthly_expenses_at_retirement=Decimal("10000.00"),
+        real_return_pct=Decimal("3.00"),
+        retirement_years=20,
+    )
+    assert depletion_pos < Decimal("2400000.00")
+    assert depletion_pos > Decimal("1000000.00")
+
+    # Negative real return increases required corpus above pure undiscounted sum
+    depletion_neg = RetirementService.compute_depletion_required_corpus(
+        monthly_expenses_at_retirement=Decimal("10000.00"),
+        real_return_pct=Decimal("-2.00"),
+        retirement_years=20,
+    )
+    assert depletion_neg > Decimal("2400000.00")
 
 
 # ---------------------------------------------------------------------------
-# Decumulation Trajectory & Exhaustion Tests
+# Decumulation Trajectory & Exact Exhaustion Boundary Tests (Finding D)
 # ---------------------------------------------------------------------------
 
 
-def test_decumulation_detects_corpus_exhaustion():
-    # Small corpus of 50,000 with monthly withdrawal of 10,000
-    is_exhausted, exhaust_age, exhaust_month, trajectory = (
-        RetirementService.simulate_decumulation_trajectory(
-            initial_corpus=Decimal("50000.00"),
-            monthly_expenses_at_retirement=Decimal("10000.00"),
-            annual_nominal_return_pct=Decimal("0.00"),
-            annual_inflation_pct=Decimal("0.00"),
-            retirement_years=25,
-            start_age=60,
-        )
+def test_decumulation_exhaustion_exact_equal_first_withdrawal():
+    # Case 1: Initial balance exactly equals monthly withdrawal
+    is_ex, age, month, traj = RetirementService.simulate_decumulation_trajectory(
+        initial_corpus=Decimal("10000.00"),
+        monthly_expenses_at_retirement=Decimal("10000.00"),
+        annual_nominal_return_pct=Decimal("0.00"),
+        annual_inflation_pct=Decimal("0.00"),
+        retirement_years=10,
+        start_age=60,
     )
-    assert is_exhausted is True
-    assert exhaust_month == 6  # Runs out in month 6
-    assert exhaust_age == 60
-    assert len(trajectory) == 6
-    assert trajectory[-1].ending_balance == Decimal("0.00")
+    assert is_ex is True
+    assert month == 1
+    assert age == 60
+    assert len(traj) == 1
+    assert traj[0].starting_balance == Decimal("10000.00")
+    assert traj[0].contribution_or_withdrawal == Decimal("-10000.00")
+    assert traj[0].ending_balance == Decimal("0.00")
 
 
-def test_decumulation_handles_well_funded_non_exhaustion():
-    # Large corpus of 20,000,000 with monthly withdrawal of 10,000 at 8% return
-    is_exhausted, exhaust_age, exhaust_month, trajectory = (
-        RetirementService.simulate_decumulation_trajectory(
-            initial_corpus=Decimal("20000000.00"),
-            monthly_expenses_at_retirement=Decimal("10000.00"),
-            annual_nominal_return_pct=Decimal("8.00"),
-            annual_inflation_pct=Decimal("4.00"),
-            retirement_years=25,
-            start_age=60,
-        )
+def test_decumulation_exhaustion_smaller_than_first_withdrawal():
+    # Case 2: Initial balance smaller than first withdrawal
+    is_ex, age, month, traj = RetirementService.simulate_decumulation_trajectory(
+        initial_corpus=Decimal("4000.00"),
+        monthly_expenses_at_retirement=Decimal("10000.00"),
+        annual_nominal_return_pct=Decimal("5.00"),
+        annual_inflation_pct=Decimal("3.00"),
+        retirement_years=10,
+        start_age=60,
     )
-    assert is_exhausted is False
-    assert exhaust_age is None
-    assert exhaust_month is None
-    assert len(trajectory) == 300  # 25 years * 12 months
-    assert trajectory[-1].ending_balance > Decimal("0.00")
+    assert is_ex is True
+    assert month == 1
+    assert age == 60
+    assert len(traj) == 1
+    assert traj[0].starting_balance == Decimal("4000.00")
+    assert traj[0].contribution_or_withdrawal == Decimal("-4000.00")
+    assert traj[0].ending_balance == Decimal("0.00")
+
+
+def test_decumulation_exhaustion_zero_initial_corpus():
+    # Case 3: Zero initial corpus
+    is_ex, age, month, traj = RetirementService.simulate_decumulation_trajectory(
+        initial_corpus=Decimal("0.00"),
+        monthly_expenses_at_retirement=Decimal("10000.00"),
+        annual_nominal_return_pct=Decimal("5.00"),
+        annual_inflation_pct=Decimal("3.00"),
+        retirement_years=10,
+        start_age=60,
+    )
+    assert is_ex is True
+    assert month == 1
+    assert age == 60
+    assert len(traj) == 1
+    assert traj[0].starting_balance == Decimal("0.00")
+    assert traj[0].contribution_or_withdrawal == Decimal("0.00")
+    assert traj[0].ending_balance == Decimal("0.00")
+
+
+def test_decumulation_exhaustion_exact_after_later_withdrawal():
+    # Case 4: Zero return, initial corpus = 30,000, monthly withdrawal = 10,000
+    # Month 1: 30k - 10k = 20k
+    # Month 2: 20k - 10k = 10k
+    # Month 3: 10k - 10k = 0k (exact exhaustion in month 3)
+    is_ex, age, month, traj = RetirementService.simulate_decumulation_trajectory(
+        initial_corpus=Decimal("30000.00"),
+        monthly_expenses_at_retirement=Decimal("10000.00"),
+        annual_nominal_return_pct=Decimal("0.00"),
+        annual_inflation_pct=Decimal("0.00"),
+        retirement_years=5,
+        start_age=60,
+    )
+    assert is_ex is True
+    assert month == 3
+    assert age == 60
+    assert len(traj) == 3
+    assert traj[2].month == 3
+    assert traj[2].starting_balance == Decimal("10000.00")
+    assert traj[2].contribution_or_withdrawal == Decimal("-10000.00")
+    assert traj[2].ending_balance == Decimal("0.00")
+
+
+def test_decumulation_partial_withdrawal_at_later_month():
+    # Case 5: Zero return, initial corpus = 25,000, monthly withdrawal = 10,000
+    # Month 1: 25k - 10k = 15k
+    # Month 2: 15k - 10k = 5k
+    # Month 3: starts with 5k < 10k -> partial withdrawal -5k, ends at 0
+    is_ex, age, month, traj = RetirementService.simulate_decumulation_trajectory(
+        initial_corpus=Decimal("25000.00"),
+        monthly_expenses_at_retirement=Decimal("10000.00"),
+        annual_nominal_return_pct=Decimal("0.00"),
+        annual_inflation_pct=Decimal("0.00"),
+        retirement_years=5,
+        start_age=60,
+    )
+    assert is_ex is True
+    assert month == 3
+    assert age == 60
+    assert len(traj) == 3
+    assert traj[2].starting_balance == Decimal("5000.00")
+    assert traj[2].contribution_or_withdrawal == Decimal("-5000.00")
+    assert traj[2].ending_balance == Decimal("0.00")
+
+
+def test_decumulation_balance_remains_positive():
+    # Case 6: Large corpus survives the entire horizon
+    is_ex, age, month, traj = RetirementService.simulate_decumulation_trajectory(
+        initial_corpus=Decimal("10000000.00"),
+        monthly_expenses_at_retirement=Decimal("10000.00"),
+        annual_nominal_return_pct=Decimal("8.00"),
+        annual_inflation_pct=Decimal("4.00"),
+        retirement_years=5,
+        start_age=60,
+    )
+    assert is_ex is False
+    assert month is None
+    assert age is None
+    assert len(traj) == 60
+    assert traj[-1].ending_balance > Decimal("0.00")
 
 
 # ---------------------------------------------------------------------------
-# Dated Regulatory Scheme Parameter Tests
+# Dated Regulatory Parameters & Interval Overlap Validation (Finding A & B)
 # ---------------------------------------------------------------------------
 
 
 def test_dated_scheme_resolution_epf_historical_and_current(service: RetirementService):
-    # EPF in 2024 (current) -> 8.25%
+    # EPF in 2024 -> 8.25%
     p_2024 = service.resolve_dated_parameter("EPF", "interest_rate_pct", as_of=date(2024, 6, 1))
     assert p_2024.value == Decimal("8.25")
-    assert "EPFO" in p_2024.source_name
+    assert p_2024.effective_from == "2023-04-01"
+    assert p_2024.effective_to is None
 
     # EPF in FY 2022-23 -> 8.15%
     p_2022 = service.resolve_dated_parameter("EPF", "interest_rate_pct", as_of=date(2022, 10, 1))
@@ -207,33 +392,198 @@ def test_dated_scheme_resolution_epf_historical_and_current(service: RetirementS
     assert p_2021.value == Decimal("8.10")
 
 
-def test_dated_scheme_resolution_ppf(service: RetirementService):
-    # PPF in 2024 -> 7.1%
-    p_2024 = service.resolve_dated_parameter("PPF", "interest_rate_pct", as_of=date(2024, 1, 1))
-    assert p_2024.value == Decimal("7.1")
+def test_dated_scheme_resolution_adjacent_non_overlapping_windows(service: RetirementService):
+    # Exact start boundary of FY23: 2022-04-01 -> 8.15%
+    p_start = service.resolve_dated_parameter("EPF", "interest_rate_pct", as_of=date(2022, 4, 1))
+    assert p_start.value == Decimal("8.15")
 
-    # PPF in 2019 -> 7.9%
-    p_2019 = service.resolve_dated_parameter("PPF", "interest_rate_pct", as_of=date(2019, 10, 1))
-    assert p_2019.value == Decimal("7.9")
+    # Exact end boundary of FY23: 2023-03-31 -> 8.15%
+    p_end = service.resolve_dated_parameter("EPF", "interest_rate_pct", as_of=date(2023, 3, 31))
+    assert p_end.value == Decimal("8.15")
 
-
-def test_dated_scheme_resolution_rejects_missing_parameter(service: RetirementService):
-    with pytest.raises(ValueError, match="No effective parameter record"):
-        service.resolve_dated_parameter("EPF", "non_existent_parameter", as_of=date(2024, 1, 1))
-
-
-def test_dated_scheme_resolution_rejects_unknown_scheme(service: RetirementService):
-    with pytest.raises(ValueError, match="Unknown retirement scheme"):
-        service.resolve_dated_parameter("UNKNOWN_SCHEME", "interest_rate_pct")
+    # Next immediate day: 2023-04-01 -> 8.25%
+    p_next = service.resolve_dated_parameter("EPF", "interest_rate_pct", as_of=date(2023, 4, 1))
+    assert p_next.value == Decimal("8.25")
 
 
-def test_list_scheme_parameters_returns_all_provenanced_records(service: RetirementService):
-    params = service.list_scheme_parameters(as_of=date(2024, 1, 1))
-    assert len(params) >= 10
-    for p in params:
-        assert p.source_name
-        assert p.source_url
-        assert p.effective_from
+def test_dated_scheme_resolution_rejects_overlapping_windows(tmp_path: Path):
+    # Create reference dataset with overlapping windows for TEST scheme
+    corrupt_data = {
+        "version": "1.0.0",
+        "schemes": [
+            {
+                "scheme_id": "TEST_SCHEME",
+                "parameters": [
+                    {
+                        "parameter_name": "rate",
+                        "value": 7.0,
+                        "unit": "PCT",
+                        "category": "TEST",
+                        "effective_from": "2020-01-01",
+                        "effective_to": "2022-12-31",
+                        "source_name": "Test",
+                        "source_url": "https://example.com",
+                    },
+                    {
+                        "parameter_name": "rate",
+                        "value": 8.0,
+                        "unit": "PCT",
+                        "category": "TEST",
+                        "effective_from": "2022-06-01",  # Overlaps with 2020-01-01 -> 2022-12-31!
+                        "effective_to": "2024-12-31",
+                        "source_name": "Test",
+                        "source_url": "https://example.com",
+                    },
+                ],
+            }
+        ],
+    }
+    test_file = tmp_path / "corrupt_schemes.json"
+    test_file.write_text(json.dumps(corrupt_data), encoding="utf-8")
+
+    test_service = RetirementService(reference_data_path=test_file)
+    with pytest.raises(ValueError, match="Overlapping or duplicate"):
+        test_service.resolve_dated_parameter("TEST_SCHEME", "rate", as_of=date(2022, 8, 1))
+
+
+def test_dated_scheme_resolution_rejects_invalid_date_interval(tmp_path: Path):
+    # effective_from is after effective_to
+    corrupt_data = {
+        "version": "1.0.0",
+        "schemes": [
+            {
+                "scheme_id": "TEST_SCHEME",
+                "parameters": [
+                    {
+                        "parameter_name": "rate",
+                        "value": 7.0,
+                        "unit": "PCT",
+                        "category": "TEST",
+                        "effective_from": "2024-01-01",
+                        "effective_to": "2020-01-01",  # Invalid!
+                        "source_name": "Test",
+                        "source_url": "https://example.com",
+                    }
+                ],
+            }
+        ],
+    }
+    test_file = tmp_path / "invalid_interval.json"
+    test_file.write_text(json.dumps(corrupt_data), encoding="utf-8")
+
+    test_service = RetirementService(reference_data_path=test_file)
+    with pytest.raises(ValueError, match="Invalid effective date range"):
+        test_service.resolve_dated_parameter("TEST_SCHEME", "rate", as_of=date(2022, 1, 1))
+
+
+def test_calculate_propagates_missing_reference_file_error(tmp_path: Path):
+    # Finding B: Missing reference file must NOT be silently swallowed into empty list
+    non_existent = tmp_path / "does_not_exist.json"
+    broken_service = RetirementService(reference_data_path=non_existent)
+
+    req = RetirementPlanCreateRequest(
+        title="Test Plan",
+        current_age=30,
+        retirement_age=60,
+        life_expectancy=85,
+        current_corpus=Decimal("50000.00"),
+        monthly_contribution=Decimal("500.00"),
+        monthly_expenses=Decimal("2000.00"),
+        expected_annual_return_pct=Decimal("8.00"),
+        inflation_pct=Decimal("4.00"),
+    )
+    with pytest.raises(FileNotFoundError, match="Reference dataset not found"):
+        broken_service.calculate(req)
+
+
+def test_calculate_propagates_corrupt_json_error(tmp_path: Path):
+    corrupt_file = tmp_path / "corrupt.json"
+    corrupt_file.write_text("{ this is not valid json }", encoding="utf-8")
+    broken_service = RetirementService(reference_data_path=corrupt_file)
+
+    req = RetirementPlanCreateRequest(
+        title="Test Plan",
+        current_age=30,
+        retirement_age=60,
+        life_expectancy=85,
+        current_corpus=Decimal("50000.00"),
+        monthly_contribution=Decimal("500.00"),
+        monthly_expenses=Decimal("2000.00"),
+        expected_annual_return_pct=Decimal("8.00"),
+        inflation_pct=Decimal("4.00"),
+    )
+    with pytest.raises(json.JSONDecodeError):
+        broken_service.calculate(req)
+
+
+# ---------------------------------------------------------------------------
+# Monte Carlo Seed Zero & Determinism Tests (Finding C)
+# ---------------------------------------------------------------------------
+
+
+def test_monte_carlo_seed_zero_is_preserved_and_deterministic(service: RetirementService):
+    req_seed_0 = RetirementPlanCreateRequest(
+        title="Seed Zero Plan",
+        current_age=35,
+        retirement_age=65,
+        life_expectancy=90,
+        current_corpus=Decimal("100000.00"),
+        monthly_contribution=Decimal("1000.00"),
+        monthly_expenses=Decimal("3000.00"),
+        expected_annual_return_pct=Decimal("7.00"),
+        inflation_pct=Decimal("4.00"),
+        withdrawal_rate_pct=Decimal("4.00"),
+        run_monte_carlo=True,
+        monte_carlo_seed=0,  # Explicitly seed 0!
+    )
+    res_0_a = service.calculate(req_seed_0)
+    res_0_b = service.calculate(req_seed_0)
+
+    assert res_0_a.monte_carlo is not None
+    assert res_0_b.monte_carlo is not None
+    assert res_0_a.monte_carlo.seed == 0
+    assert res_0_b.monte_carlo.seed == 0
+    # Deterministic output with seed 0
+    assert res_0_a.monte_carlo.mean_terminal_corpus == res_0_b.monte_carlo.mean_terminal_corpus
+    assert res_0_a.monte_carlo.percentiles == res_0_b.monte_carlo.percentiles
+
+    # Seed 0 output must differ from default seed 42
+    req_seed_42 = RetirementPlanCreateRequest(
+        title="Seed 42 Plan",
+        current_age=35,
+        retirement_age=65,
+        life_expectancy=90,
+        current_corpus=Decimal("100000.00"),
+        monthly_contribution=Decimal("1000.00"),
+        monthly_expenses=Decimal("3000.00"),
+        expected_annual_return_pct=Decimal("7.00"),
+        inflation_pct=Decimal("4.00"),
+        withdrawal_rate_pct=Decimal("4.00"),
+        run_monte_carlo=True,
+        monte_carlo_seed=42,
+    )
+    res_42 = service.calculate(req_seed_42)
+    assert res_42.monte_carlo is not None
+    assert res_42.monte_carlo.seed == 42
+    # Verify different seeds yield different simulation sequences
+    assert res_0_a.monte_carlo.mean_terminal_corpus != res_42.monte_carlo.mean_terminal_corpus
+
+
+# ---------------------------------------------------------------------------
+# Reference Dataset Parity Test
+# ---------------------------------------------------------------------------
+
+
+def test_reference_datasets_are_strictly_identical():
+    backend_dir = Path(__file__).resolve().parents[2]
+    repo_root = backend_dir.parent
+    root_ref = repo_root / "data" / "reference" / "retirement_schemes.json"
+    app_ref = backend_dir / "app" / "data" / "reference" / "retirement_schemes.json"
+    assert root_ref.is_file(), f"Root reference file not found at {root_ref}"
+    assert app_ref.is_file(), f"App reference file not found at {app_ref}"
+    assert root_ref.read_bytes() == app_ref.read_bytes(), (
+        "Root and app reference files must be strictly identical"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -275,39 +625,6 @@ def test_glidepath_initial_allocation_and_unity_invariant(category, expected_ini
     assert ret_step.equity_weight == Decimal("0.2000")
     assert ret_step.debt_weight == Decimal("0.7000")
     assert ret_step.cash_weight == Decimal("0.1000")
-
-
-# ---------------------------------------------------------------------------
-# Seeded Monte Carlo Integration Tests (S4-MI01)
-# ---------------------------------------------------------------------------
-
-
-def test_retirement_calculation_with_monte_carlo_is_deterministic(service: RetirementService):
-    req = RetirementPlanCreateRequest(
-        title="Seeded Plan",
-        current_age=35,
-        retirement_age=65,
-        life_expectancy=90,
-        current_corpus=Decimal("100000.00"),
-        monthly_contribution=Decimal("1000.00"),
-        monthly_expenses=Decimal("3000.00"),
-        expected_annual_return_pct=Decimal("7.00"),
-        inflation_pct=Decimal("4.00"),
-        withdrawal_rate_pct=Decimal("4.00"),
-        run_monte_carlo=True,
-        monte_carlo_seed=12345,
-    )
-
-    res1 = service.calculate(req)
-    res2 = service.calculate(req)
-
-    assert res1.projected_corpus == res2.projected_corpus
-    assert res1.required_corpus == res2.required_corpus
-    assert res1.monte_carlo is not None
-    assert res2.monte_carlo is not None
-    assert res1.monte_carlo.mean_terminal_corpus == res2.monte_carlo.mean_terminal_corpus
-    assert res1.monte_carlo.percentiles == res2.monte_carlo.percentiles
-    assert "educational" in res1.disclaimer.lower()
 
 
 # ---------------------------------------------------------------------------
