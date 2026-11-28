@@ -52,7 +52,9 @@ class _GoalsPageState extends State<GoalsPage> {
     if (widget.service != null) {
       _service = widget.service!;
     } else {
-      _service = GoalService();
+      _service = GoalService(
+        tokenProvider: () async => widget.session?.getBearerToken(),
+      );
     }
   }
 

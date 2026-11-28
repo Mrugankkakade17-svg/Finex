@@ -30,10 +30,17 @@ class PaperTradingService {
 
   Future<Map<String, String>> _headers() async {
     final token = tokenProvider != null ? await tokenProvider!() : null;
+    if (token == null || token.trim().isEmpty) {
+      throw const PaperTradingException(
+        code: 'UNAUTHENTICATED',
+        message: 'Authentication required. No valid session bearer token.',
+        statusCode: 401,
+      );
+    }
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
+      'Authorization': 'Bearer ${token.trim()}',
     };
   }
 

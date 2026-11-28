@@ -73,7 +73,10 @@ void main() {
         );
       });
 
-      final service = PaperTradingService(client: mockClient);
+      final service = PaperTradingService(
+        client: mockClient,
+        tokenProvider: () async => 'test-token-123',
+      );
       final positions = await service.getPositions();
       expect(positions.length, 1);
       expect(positions.first.instrumentId, 'AAPL');
@@ -84,6 +87,7 @@ void main() {
       final mockClient = MockClient((request) async {
         expect(request.url.path, '/api/v1/paper/orders');
         expect(request.url.queryParameters['limit'], '5');
+        expect(request.headers['Authorization'], 'Bearer test-token-123');
         return http.Response(
           jsonEncode({
             'status': 'success',
@@ -112,7 +116,10 @@ void main() {
         );
       });
 
-      final service = PaperTradingService(client: mockClient);
+      final service = PaperTradingService(
+        client: mockClient,
+        tokenProvider: () async => 'test-token-123',
+      );
       final orders = await service.getOrders(limit: 5);
       expect(orders.length, 1);
       expect(orders.first.orderId, 'ord-1');
@@ -123,6 +130,7 @@ void main() {
       final mockClient = MockClient((request) async {
         expect(request.url.path, '/api/v1/paper/orders');
         expect(request.method, 'POST');
+        expect(request.headers['Authorization'], 'Bearer test-token-123');
         final body = jsonDecode(request.body);
         expect(body['instrument_id'], 'AAPL');
         expect(body['quantity'], 10);
@@ -152,7 +160,10 @@ void main() {
         );
       });
 
-      final service = PaperTradingService(client: mockClient);
+      final service = PaperTradingService(
+        client: mockClient,
+        tokenProvider: () async => 'test-token-123',
+      );
       const req = PaperOrderRequest(
         instrumentId: 'AAPL',
         exchange: 'NASDAQ',
@@ -179,7 +190,10 @@ void main() {
         );
       });
 
-      final service = PaperTradingService(client: mockClient);
+      final service = PaperTradingService(
+        client: mockClient,
+        tokenProvider: () async => 'test-token-123',
+      );
       const req = PaperOrderRequest(
         instrumentId: 'AAPL',
         side: 'BUY',
@@ -195,6 +209,69 @@ void main() {
               .having((e) => e.statusCode, 'statusCode', 409),
         ),
       );
+    });
+
+    test('fail-closed: missing tokenProvider throws UNAUTHENTICATED exception without sending request', () async {
+      var requestSent = false;
+      final mockClient = MockClient((request) async {
+        requestSent = true;
+        return http.Response('{}', 200);
+      });
+
+      final service = PaperTradingService(client: mockClient);
+      expect(
+        () => service.getAccount(),
+        throwsA(
+          isA<PaperTradingException>()
+              .having((e) => e.code, 'code', 'UNAUTHENTICATED')
+              .having((e) => e.statusCode, 'statusCode', 401),
+        ),
+      );
+      expect(requestSent, false);
+    });
+
+    test('fail-closed: null token returned from provider throws UNAUTHENTICATED exception without sending request', () async {
+      var requestSent = false;
+      final mockClient = MockClient((request) async {
+        requestSent = true;
+        return http.Response('{}', 200);
+      });
+
+      final service = PaperTradingService(
+        client: mockClient,
+        tokenProvider: () async => null,
+      );
+      expect(
+        () => service.getPositions(),
+        throwsA(
+          isA<PaperTradingException>()
+              .having((e) => e.code, 'code', 'UNAUTHENTICATED')
+              .having((e) => e.statusCode, 'statusCode', 401),
+        ),
+      );
+      expect(requestSent, false);
+    });
+
+    test('fail-closed: empty/whitespace token throws UNAUTHENTICATED exception without sending request', () async {
+      var requestSent = false;
+      final mockClient = MockClient((request) async {
+        requestSent = true;
+        return http.Response('{}', 200);
+      });
+
+      final service = PaperTradingService(
+        client: mockClient,
+        tokenProvider: () async => '   ',
+      );
+      expect(
+        () => service.getOrders(),
+        throwsA(
+          isA<PaperTradingException>()
+              .having((e) => e.code, 'code', 'UNAUTHENTICATED')
+              .having((e) => e.statusCode, 'statusCode', 401),
+        ),
+      );
+      expect(requestSent, false);
     });
   });
 }

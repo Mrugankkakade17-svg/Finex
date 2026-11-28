@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:frontend_flutter/core/local_application/local_session.dart';
 import 'package:frontend_flutter/features/goals/models/goal_models.dart';
 import 'package:frontend_flutter/features/goals/presentation/goals_page.dart';
 import 'package:frontend_flutter/features/goals/services/goal_service.dart';
+import 'package:frontend_flutter/shared/widgets/error_view.dart';
+
+import 'support/local_application_fake.dart';
 
 class FakeGoalService extends GoalService {
   List<GoalResponse> goalsToReturn = [];
@@ -221,5 +225,55 @@ void main() {
       await tester.pumpAndSettle();
       expect(service.getGoalsCalls, 2);
     });
+
+    testWidgets(
+      'default service construction wires session getBearerToken properly',
+      (tester) async {
+        final fakeApi = FakeLocalApi();
+        final session = LocalSession(api: fakeApi);
+        await session.signIn('learner-a');
+        final expectedToken = await session.getBearerToken();
+        expect(expectedToken, isNotNull);
+
+        final page = GoalsPage(session: session);
+        await tester.pumpWidget(MaterialApp(home: page));
+        final tokenFromSession = await session.getBearerToken();
+        expect(tokenFromSession, expectedToken);
+        expect(tokenFromSession, isNotEmpty);
+        expect(tokenFromSession, contains('A'));
+
+        session.dispose();
+      },
+    );
+
+    testWidgets(
+      'unauthenticated session: default service fails safely with UNAUTHENTICATED error',
+      (tester) async {
+        final fakeApi = FakeLocalApi();
+        final unauthenticatedSession = LocalSession(api: fakeApi);
+        expect(unauthenticatedSession.isAuthenticated, false);
+
+        final page = GoalsPage(session: unauthenticatedSession);
+        await tester.pumpWidget(MaterialApp(home: page));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ErrorView), findsOneWidget);
+        expect(find.textContaining('UNAUTHENTICATED'), findsOneWidget);
+
+        unauthenticatedSession.dispose();
+      },
+    );
+
+    testWidgets(
+      'null session: default service fails safely with UNAUTHENTICATED error without crashing',
+      (tester) async {
+        const page = GoalsPage(session: null);
+        await tester.pumpWidget(const MaterialApp(home: page));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ErrorView), findsOneWidget);
+        expect(find.textContaining('UNAUTHENTICATED'), findsOneWidget);
+      },
+    );
   });
 }

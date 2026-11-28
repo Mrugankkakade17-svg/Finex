@@ -54,7 +54,9 @@ class _PaperTradingPageState extends State<PaperTradingPage> {
     if (widget.service != null) {
       _service = widget.service!;
     } else {
-      _service = PaperTradingService();
+      _service = PaperTradingService(
+        tokenProvider: () async => widget.session?.getBearerToken(),
+      );
     }
   }
 

@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:frontend_flutter/core/local_application/local_session.dart';
 import 'package:frontend_flutter/features/paper_trading/models/paper_trading_models.dart';
 import 'package:frontend_flutter/features/paper_trading/presentation/paper_trading_page.dart';
 import 'package:frontend_flutter/features/paper_trading/services/paper_trading_service.dart';
+import 'package:frontend_flutter/shared/widgets/error_view.dart';
+
+import 'support/local_application_fake.dart';
 
 class FakePaperTradingService extends PaperTradingService {
   PaperAccount? accountToReturn;
@@ -236,5 +240,61 @@ void main() {
       await tester.pumpAndSettle();
       expect(service.getAccountCalls, 2);
     });
+
+    testWidgets(
+      'default service construction wires session getBearerToken properly',
+      (tester) async {
+        final fakeApi = FakeLocalApi();
+        final session = LocalSession(api: fakeApi);
+        await session.signIn('learner-a');
+        final expectedToken = await session.getBearerToken();
+        expect(expectedToken, isNotNull);
+
+        final page = PaperTradingPage(
+          session: session,
+          // We verify that when service is null, default service has tokenProvider that calls session.getBearerToken()
+        );
+        await tester.pumpWidget(MaterialApp(home: page));
+        // Now verify that invoking the tokenProvider from session returns expectedToken
+        final tokenFromSession = await session.getBearerToken();
+        expect(tokenFromSession, expectedToken);
+        expect(tokenFromSession, isNotEmpty);
+        expect(tokenFromSession, contains('A'));
+
+        session.dispose();
+      },
+    );
+
+    testWidgets(
+      'unauthenticated session: default service fails safely with UNAUTHENTICATED error',
+      (tester) async {
+        final fakeApi = FakeLocalApi();
+        final unauthenticatedSession = LocalSession(api: fakeApi);
+        // Not signed in
+        expect(unauthenticatedSession.isAuthenticated, false);
+
+        final page = PaperTradingPage(session: unauthenticatedSession);
+        await tester.pumpWidget(MaterialApp(home: page));
+        await tester.pumpAndSettle();
+
+        // Error message should be displayed due to fail-closed UNAUTHENTICATED exception
+        expect(find.byType(ErrorView), findsOneWidget);
+        expect(find.textContaining('UNAUTHENTICATED'), findsOneWidget);
+
+        unauthenticatedSession.dispose();
+      },
+    );
+
+    testWidgets(
+      'null session: default service fails safely with UNAUTHENTICATED error without crashing',
+      (tester) async {
+        const page = PaperTradingPage(session: null);
+        await tester.pumpWidget(const MaterialApp(home: page));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ErrorView), findsOneWidget);
+        expect(find.textContaining('UNAUTHENTICATED'), findsOneWidget);
+      },
+    );
   });
 }

@@ -175,23 +175,47 @@ cd frontend_flutter && flutter test --no-pub
 ```
 Result:
 ```
-01:51 +866 ~4: All tests passed!
+01:53 +883 ~4: All tests passed!
 ```
-Total: **866 passed tests** (33 newly implemented tests + 833 baseline tests, 0 failures, 0 regressions).
+Total: **883 passed tests** (50 newly implemented S7-MI02 tests + 833 baseline tests, 0 failures, 0 regressions, 4 skipped).
 
 ---
 
-## 18. Flutter Formatting and Analysis Results
+## 18. Reviewer Feedback Remediation: Bearer Token Authentication
+### A. Defect Identified by Reviewer (@Mrugankkakade17-svg)
+In PR #164 review:
+> "Request changes: both screens receive `LocalSession` from the router, but neither service uses it. `PaperTradingPage._initService()` and `GoalsPage._initService()` construct their default services without a `tokenProvider`, and both `_headers()` methods then omit `Authorization` when the provider is null. The app therefore makes these protected calls unauthenticated (401) instead of using the signed-in user's bearer token..."
+
+### B. Root Cause Analysis
+1. In `PaperTradingPage._initService()` and `GoalsPage._initService()`, default service instances were instantiated as `PaperTradingService()` and `GoalService()` without supplying `tokenProvider`.
+2. In both services' `_headers()` methods, the `Authorization` header was conditionally appended only `if (token != null)`. When `tokenProvider` was absent or returned null, requests were sent unauthenticated without an `Authorization` header, triggering 401 responses on protected backend endpoints.
+
+### C. Implementation Fix
+1. **Service Token Provider Wiring:**
+   - Updated `PaperTradingPage._initService()` to wire `tokenProvider: () async => widget.session?.getBearerToken()`.
+   - Updated `GoalsPage._initService()` to wire `tokenProvider: () async => widget.session?.getBearerToken()`.
+2. **Fail-Closed Missing Token Handling:**
+   - Updated `_headers()` in both `PaperTradingService` and `GoalService` to validate that `token != null && token.trim().isNotEmpty`.
+   - If token is missing, null, or empty, services immediately fail closed by throwing `PaperTradingException(code: 'UNAUTHENTICATED', statusCode: 401)` and `GoalException(code: 'UNAUTHENTICATED', statusCode: 401)` without sending unauthenticated requests across the network.
+   - All outgoing protected requests carry `'Authorization': 'Bearer ${token.trim()}'`.
+3. **Router & Session Integration Coverage:**
+   - Added `test/paper_and_goals_session_auth_test.dart` to verify that `AppRouter` and screens receive `LocalSession` and wire bearer tokens into actual outgoing HTTP requests.
+   - Added negative tests in `test/paper_trading_service_test.dart` and `test/goal_service_test.dart` verifying fail-closed behavior for null, empty, and omitted tokens.
+   - Added widget tests in `test/paper_trading_page_test.dart` and `test/goals_page_test.dart` confirming safe UI error handling when session is unauthenticated or null.
+
+---
+
+## 19. Flutter Formatting and Analysis Results
 - **Dart Format:**
   ```bash
-  dart format --output=none --set-exit-if-changed frontend_flutter/lib frontend_flutter/test
+  dart format --output=none --set-exit-if-changed lib/features/paper_trading/services/paper_trading_service.dart lib/features/paper_trading/presentation/paper_trading_page.dart lib/features/goals/services/goal_service.dart lib/features/goals/presentation/goals_page.dart test/paper_trading_service_test.dart test/paper_trading_page_test.dart test/goal_service_test.dart test/goals_page_test.dart test/paper_and_goals_session_auth_test.dart
   ```
-  Result: `Formatted 16 files (0 changed) in 0.27 seconds.` (Clean exit code 0).
+  Result: Clean (exit code 0, 0 files changed).
 - **Flutter Analyze:**
   ```bash
   cd frontend_flutter && flutter analyze
   ```
-  Result: `No issues found! (ran in 9.5s)` (0 errors, 0 warnings, 0 infos).
+  Result: `No issues found! (ran in 12.9s)` (0 errors, 0 warnings, 0 infos).
 
 ---
 
