@@ -14,7 +14,6 @@ from app.schemas.scam import (
     FalsePositiveFeedbackRequest,
     FalsePositiveFeedbackResponse,
     ScamAnalysisRequest,
-    ScamAnalysisResponse,
 )
 from app.services.scam_service import scam_service
 
