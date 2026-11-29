@@ -108,4 +108,3 @@ def downgrade() -> None:
     op.execute("DROP TABLE IF EXISTS finex.learning_quizzes")
     op.execute("DROP TABLE IF EXISTS finex.learning_lessons")
     op.execute("DROP TABLE IF EXISTS finex.learning_modules")
-
