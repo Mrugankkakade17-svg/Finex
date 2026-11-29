@@ -140,4 +140,3 @@ def download_privacy_export_bundle(
         content=bundle,
         headers={"Content-Disposition": f'attachment; filename="{request_id}.json"'},
     )
-
