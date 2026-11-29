@@ -1,7 +1,7 @@
 """S5-MR02: learning modules, lessons, quizzes, attempts, and progress.
 
 Revision ID: s5mr02_fx012
-Revises: s5mr01_fx011
+Revises: s5pa01_ai_conversations
 """
 
 from typing import Sequence, Union
@@ -9,7 +9,7 @@ from typing import Sequence, Union
 from alembic import op
 
 revision: str = "s5mr02_fx012"
-down_revision: Union[str, Sequence[str], None] = "s5mr01_fx011"
+down_revision: Union[str, Sequence[str], None] = "s5pa01_ai_conversations"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

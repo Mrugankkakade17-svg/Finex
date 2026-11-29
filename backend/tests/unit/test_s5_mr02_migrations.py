@@ -25,7 +25,7 @@ def test_learning_migration_creates_and_downgrades_tables(
     monkeypatch.setattr(migration, "op", recorder)
 
     assert migration.revision == "s5mr02_fx012"
-    assert migration.down_revision == "s5mr01_fx011"
+    assert migration.down_revision == "s5pa01_ai_conversations"
 
     migration.upgrade()
     sql = "\n".join(call.args[0] for call in recorder.execute.call_args_list)
