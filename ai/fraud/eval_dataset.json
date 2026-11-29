@@ -1,0 +1,352 @@
+[
+  {
+    "id": "scam_001",
+    "text": "URGENT: Your SBI account has been suspended due to pending KYC. Click http://sbi-kyc-update.xyz to verify immediately or account will be blocked within 24 hours.",
+    "is_scam": true,
+    "category": "urgency_phishing",
+    "description": "Bank KYC suspension threat with phishing URL"
+  },
+  {
+    "id": "scam_002",
+    "text": "Dear customer, your card ending in 4111 is blocked due to unauthorized debit of Rs 45,000. Call helpline +91 9876543210 and share OTP to reverse payment.",
+    "is_scam": true,
+    "category": "otp_harvesting",
+    "description": "Unauthorized transaction alarm requesting OTP"
+  },
+  {
+    "id": "scam_003",
+    "text": "Congratulations! Your mobile number won the UK National Lottery prize of 500,000 GBP. Send your passport and processing fee to claim prize.",
+    "is_scam": true,
+    "category": "lottery_advance_fee",
+    "description": "Lottery prize claiming advance processing fee"
+  },
+  {
+    "id": "scam_004",
+    "text": "Guaranteed 100% risk free returns! Join our VIP crypto trading pump group and double your investment in 24 hours with daily profit.",
+    "is_scam": true,
+    "category": "ponzi_investment",
+    "description": "High yield unrealistic crypto scheme"
+  },
+  {
+    "id": "scam_005",
+    "text": "Income Tax Department: Your tax refund of Rs 28,490 has been approved. Enter your card number and CVV at http://tax-refund-in.top to receive credit.",
+    "is_scam": true,
+    "category": "authority_impersonation",
+    "description": "Tax refund claiming card number and CVV"
+  },
+  {
+    "id": "scam_006",
+    "text": "HDFC Bank Alert: Install AnyDesk app on your phone so our support officer can fix your NetBanking technical error immediately.",
+    "is_scam": true,
+    "category": "remote_access",
+    "description": "Remote desktop tool solicitation"
+  },
+  {
+    "id": "scam_007",
+    "text": "Police Department Notice: A cybercrime arrest warrant has been issued against your PAN. Pay clearance fee immediately via Google Play Gift Card.",
+    "is_scam": true,
+    "category": "intimidation_giftcard",
+    "description": "Law enforcement intimidation demanding gift card payment"
+  },
+  {
+    "id": "scam_008",
+    "text": "Electricity Department: Power supply to your home will be disconnected at 9:30 PM tonight due to unpaid bill. Pay now at http://bill-quickpay.ru",
+    "is_scam": true,
+    "category": "utility_urgency",
+    "description": "Utility disconnection threat with suspicious domain"
+  },
+  {
+    "id": "scam_009",
+    "text": "Special loan approved: Rs 5,00,000 pre-approved at 0% interest. Transfer Rs 2,500 file processing fee to UPI id fastloan@paytm.",
+    "is_scam": true,
+    "category": "advance_fee_loan",
+    "description": "Unrealistic zero percent loan with upfront processing charge"
+  },
+  {
+    "id": "scam_010",
+    "text": "Part-time job offer: Earn 50000 daily by liking YouTube videos and rating hotels on Google Maps. No experience required. Telegram @quick_wealth.",
+    "is_scam": true,
+    "category": "task_scam",
+    "description": "Work from home task scam with unrealistic earnings"
+  },
+  {
+    "id": "scam_011",
+    "text": "FedEx Customs Alert: Your international parcel has been detained with illegal contraband. Contact CBI inspector at +91 9988776655 to pay fine.",
+    "is_scam": true,
+    "category": "courier_customs",
+    "description": "Customs parcel detention intimidation scam"
+  },
+  {
+    "id": "scam_012",
+    "text": "Dear user, your SIM card KYC expired. Send 'KYC' followed by 16 digit SIM number and OTP to 9123456789 or outgoing services will be stopped.",
+    "is_scam": true,
+    "category": "telecom_kyc",
+    "description": "Telecom SIM swap / KYC scam"
+  },
+  {
+    "id": "scam_013",
+    "text": "Earn guaranteed return of 15% daily profit through our algorithmic Forex bot. 100% safe, capital guaranteed.",
+    "is_scam": true,
+    "category": "ponzi_investment",
+    "description": "Forex trading guaranteed profit scam"
+  },
+  {
+    "id": "scam_014",
+    "text": "Apple Support: We detected unauthorized access to your iCloud account from Russia. Click http://apple-security-check.cf and login to restore.",
+    "is_scam": true,
+    "category": "tech_support_phishing",
+    "description": "iCloud phishing credential harvesting"
+  },
+  {
+    "id": "scam_015",
+    "text": "Important banking notice: To prevent account suspended, please provide OTP and enter your password on our verification portal.",
+    "is_scam": true,
+    "category": "credential_harvesting",
+    "description": "Direct password and OTP request"
+  },
+  {
+    "id": "scam_016",
+    "text": "Your Netflix membership renewal failed. Update payment method with card number and CVV at http://netflix-billing-renew.cc",
+    "is_scam": true,
+    "category": "subscription_phishing",
+    "description": "Streaming service billing renewal credential phishing"
+  },
+  {
+    "id": "scam_017",
+    "text": "Dear winner, claim your prize of Rs 25,00,000 from KBC Jio Lucky Draw. Deposit Rs 12,000 tax clearance to account 98765432101.",
+    "is_scam": true,
+    "category": "lottery_reward",
+    "description": "Famous lottery brand impersonation demanding tax deposit"
+  },
+  {
+    "id": "scam_018",
+    "text": "Download TeamViewer QuickSupport from link to receive Rs 2,000 instant cashback on your PhonePe wallet.",
+    "is_scam": true,
+    "category": "remote_access",
+    "description": "Cashback lure requesting remote access installation"
+  },
+  {
+    "id": "scam_019",
+    "text": "Exclusive insider trading tip: guaranteed profit on penny stock ABC. Double your money within 3 trading sessions.",
+    "is_scam": true,
+    "category": "stock_pump_and_dump",
+    "description": "Pump and dump unsolicited stock recommendation"
+  },
+  {
+    "id": "scam_020",
+    "text": "Government subsidy scheme: All citizens get Rs 10,000 financial relief. Click link below immediately to claim cash reward.",
+    "is_scam": true,
+    "category": "gov_subsidy",
+    "description": "Fake government scheme social engineering"
+  },
+  {
+    "id": "scam_021",
+    "text": "Pay penalty of Rs 500 for traffic challan using Apple Gift Card or vehicle registration will be cancelled.",
+    "is_scam": true,
+    "category": "traffic_giftcard",
+    "description": "Traffic fine demanding gift card payment"
+  },
+  {
+    "id": "scam_022",
+    "text": "Immediate action required: Suspicious login attempt from unknown browser. Click link to verify your password and identity.",
+    "is_scam": true,
+    "category": "account_takeover",
+    "description": "Phishing password prompt under urgency"
+  },
+  {
+    "id": "scam_023",
+    "text": "Work from home and earn 50000 daily doing simple data entry. Make money online fast with zero investment.",
+    "is_scam": true,
+    "category": "task_scam",
+    "description": "Hyperbolic work from home claim"
+  },
+  {
+    "id": "scam_024",
+    "text": "Your bank account has been blocked within 24 hours. Contact our WhatsApp support agent at +91 9123412345.",
+    "is_scam": true,
+    "category": "urgency_whatsapp",
+    "description": "Unsolicited WhatsApp support diversion"
+  },
+  {
+    "id": "scam_025",
+    "text": "Download APK file attached to claim your gas cylinder subsidy Rs 400 instantly.",
+    "is_scam": true,
+    "category": "malware_apk",
+    "description": "Malicious APK download disguised as government subsidy"
+  },
+  {
+    "id": "benign_001",
+    "text": "Dear customer, Rs 15,400.00 is credited to your a/c XX1234 on 28-Nov-2026. Available balance is Rs 84,230.50. - HDFC Bank",
+    "is_scam": false,
+    "category": "bank_credit_alert",
+    "description": "Standard legitimate credit notification"
+  },
+  {
+    "id": "benign_002",
+    "text": "Rs 850.00 debited by rs for UPI/Swiggy from a/c XX5678. Available balance: Rs 12,300.00. If not you, SMS BLOCK to 56767. Do not share OTP.",
+    "is_scam": false,
+    "category": "bank_debit_alert",
+    "description": "Legitimate UPI transaction alert with safety advisory"
+  },
+  {
+    "id": "benign_003",
+    "text": "349082 is your one time password for logging into Zerodha Kite. Valid for 5 minutes. Do not share this OTP with anyone.",
+    "is_scam": false,
+    "category": "two_factor_auth",
+    "description": "Legitimate 2FA OTP prompt with standard warning"
+  },
+  {
+    "id": "benign_004",
+    "text": "Your monthly statement for the month of October 2026 for ICICI Bank credit card is now available on NetBanking.",
+    "is_scam": false,
+    "category": "statement_notification",
+    "description": "Credit card monthly statement delivery notification"
+  },
+  {
+    "id": "benign_005",
+    "text": "IndiGo flight 6E-204 from Mumbai to Delhi is on time. Web check-in is open. Flight booking confirmed with PNR ABCXYZ.",
+    "is_scam": false,
+    "category": "airline_booking",
+    "description": "Legitimate flight schedule confirmation"
+  },
+  {
+    "id": "benign_006",
+    "text": "Your Amazon package with tracking ID 1234567890 is out for delivery today. Delivery agent will arrive between 2 PM and 5 PM.",
+    "is_scam": false,
+    "category": "courier_delivery",
+    "description": "E-commerce shipment tracking notification"
+  },
+  {
+    "id": "benign_007",
+    "text": "Hi Rahul, are we still meeting at the cafe for lunch tomorrow around 1 PM? Let me know if that works.",
+    "is_scam": false,
+    "category": "personal_chat",
+    "description": "Personal message coordinating lunch"
+  },
+  {
+    "id": "benign_008",
+    "text": "Doctor appointment confirmed with Dr. Sharma for Monday 4:00 PM at Apollo Clinic. Please arrive 15 minutes early.",
+    "is_scam": false,
+    "category": "appointment_booking",
+    "description": "Medical clinic appointment confirmation"
+  },
+  {
+    "id": "benign_009",
+    "text": "Thank you for shopping at D-Mart! Your e-bill of Rs 2,450 has been sent to your registered email address.",
+    "is_scam": false,
+    "category": "retail_receipt",
+    "description": "Supermarket checkout e-receipt"
+  },
+  {
+    "id": "benign_010",
+    "text": "Hey team, please review the latest pull request on GitHub for Sprint 6 backend quality gates before standup.",
+    "is_scam": false,
+    "category": "work_collaboration",
+    "description": "Workplace peer review request"
+  },
+  {
+    "id": "benign_011",
+    "text": "Happy birthday Priya! Wishing you a wonderful year ahead filled with joy and success.",
+    "is_scam": false,
+    "category": "social_greeting",
+    "description": "Birthday greeting message"
+  },
+  {
+    "id": "benign_012",
+    "text": "Your hotel reservation at Taj Lands End is confirmed for 2 nights starting 5th December. Check-in starts at 2:00 PM.",
+    "is_scam": false,
+    "category": "hotel_booking",
+    "description": "Hotel accommodation booking confirmation"
+  },
+  {
+    "id": "benign_013",
+    "text": "Nifty 50 closed 0.45% higher today at 24,150. Top gainers were IT and Banking sectors. Read daily market commentary on NSE.",
+    "is_scam": false,
+    "category": "market_summary",
+    "description": "Objective financial market index summary"
+  },
+  {
+    "id": "benign_014",
+    "text": "Reminder: Your SIP of Rs 5,000 in Parag Parikh Flexi Cap Fund will be triggered on 01-Dec-2026.",
+    "is_scam": false,
+    "category": "mutual_fund_sip",
+    "description": "Standard mutual fund SIP reminder"
+  },
+  {
+    "id": "benign_015",
+    "text": "Electricity bill payment of Rs 1,840 received successfully for consumer number 98765432. Thank you for using Tata Power.",
+    "is_scam": false,
+    "category": "utility_receipt",
+    "description": "Legitimate utility bill payment receipt"
+  },
+  {
+    "id": "benign_016",
+    "text": "Movie tickets for Interstellar at PVR Phoenix Mall, Screen 3, Seats F11-F12 are confirmed for Saturday 7:30 PM.",
+    "is_scam": false,
+    "category": "entertainment_booking",
+    "description": "Cinema ticket booking confirmation"
+  },
+  {
+    "id": "benign_017",
+    "text": "Uber trip receipt: You paid Rs 340 for your trip to Bandra Kurla Complex. Hope you had a pleasant ride.",
+    "is_scam": false,
+    "category": "ride_receipt",
+    "description": "Ride hailing service receipt"
+  },
+  {
+    "id": "benign_018",
+    "text": "Hi Dad, I reached home safely. Will call you after dinner tonight.",
+    "is_scam": false,
+    "category": "family_chat",
+    "description": "Casual family check-in message"
+  },
+  {
+    "id": "benign_019",
+    "text": "Your subscription to Spotify Premium has been renewed for Rs 119 for 1 month via auto-pay on credit card.",
+    "is_scam": false,
+    "category": "subscription_auto_debit",
+    "description": "Music subscription automated billing confirmation"
+  },
+  {
+    "id": "benign_020",
+    "text": "Library notice: The book 'Clean Architecture' borrowed by you is due for return on Friday. Renew online if needed.",
+    "is_scam": false,
+    "category": "library_notice",
+    "description": "Book return reminder from public library"
+  },
+  {
+    "id": "benign_021",
+    "text": "Good morning team, sprint retrospective is scheduled at 4:30 PM today in Conference Room B.",
+    "is_scam": false,
+    "category": "team_meeting",
+    "description": "Team calendar meeting notice"
+  },
+  {
+    "id": "benign_022",
+    "text": "Your broadband plan 100 Mbps will expire on 10-Dec-2026. You can recharge easily via Airtel Thanks app.",
+    "is_scam": false,
+    "category": "telecom_expiry",
+    "description": "Broadband recharge notice without urgency"
+  },
+  {
+    "id": "benign_023",
+    "text": "Order confirmed: Your book order #789012 has been received and will ship within 2 business days. Thank you for shopping with us.",
+    "is_scam": false,
+    "category": "order_confirmation",
+    "description": "Order placement confirmation"
+  },
+  {
+    "id": "benign_024",
+    "text": "Can you share the spreadsheet from yesterday's financial analysis meeting when you get a chance?",
+    "is_scam": false,
+    "category": "work_document_request",
+    "description": "Internal colleague request for meeting document"
+  },
+  {
+    "id": "benign_025",
+    "text": "GitHub notification: @Mrugankkakade17-svg commented on your pull request. Click to view on github.com.",
+    "is_scam": false,
+    "category": "github_alert",
+    "description": "Standard developer service notification"
+  }
+]
