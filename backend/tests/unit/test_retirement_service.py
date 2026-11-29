@@ -406,11 +406,11 @@ def test_decumulation_balance_remains_positive():
 
 
 def test_dated_scheme_resolution_epf_historical_and_current(service: RetirementService):
-    # EPF in 2024 -> 8.25%
+    # EPF in FY 2024-25 -> 8.25%
     p_2024 = service.resolve_dated_parameter("EPF", "interest_rate_pct", as_of=date(2024, 6, 1))
     assert p_2024.value == Decimal("8.25")
-    assert p_2024.effective_from == "2023-04-01"
-    assert p_2024.effective_to is None
+    assert p_2024.effective_from == "2024-04-01"
+    assert p_2024.effective_to == "2025-03-31"
 
     # EPF in FY 2022-23 -> 8.15%
     p_2022 = service.resolve_dated_parameter("EPF", "interest_rate_pct", as_of=date(2022, 10, 1))
@@ -922,3 +922,181 @@ def test_accumulation_and_decumulation_effective_rate_consistency():
     final_balance = trajectory[-1].ending_balance
     # 112,000 * 1.12 = 125,440.00
     assert final_balance == Decimal("125440.00")
+
+
+@pytest.mark.parametrize(
+    "scheme_id,eff_from,eff_to,expected_val,prev_val,next_val",
+    [
+        # EPF interest_rate_pct periods
+        (
+            "EPF",
+            date(2021, 4, 1),
+            date(2022, 3, 31),
+            Decimal("8.10"),
+            None,
+            Decimal("8.15"),
+        ),
+        (
+            "EPF",
+            date(2022, 4, 1),
+            date(2023, 3, 31),
+            Decimal("8.15"),
+            Decimal("8.10"),
+            Decimal("8.25"),
+        ),
+        (
+            "EPF",
+            date(2023, 4, 1),
+            date(2024, 3, 31),
+            Decimal("8.25"),
+            Decimal("8.15"),
+            Decimal("8.25"),
+        ),
+        (
+            "EPF",
+            date(2024, 4, 1),
+            date(2025, 3, 31),
+            Decimal("8.25"),
+            Decimal("8.25"),
+            Decimal("8.25"),
+        ),
+        (
+            "EPF",
+            date(2025, 4, 1),
+            date(2026, 3, 31),
+            Decimal("8.25"),
+            Decimal("8.25"),
+            None,
+        ),
+        # PPF interest_rate_pct periods
+        (
+            "PPF",
+            date(2019, 7, 1),
+            date(2020, 3, 31),
+            Decimal("7.9"),
+            None,
+            Decimal("7.1"),
+        ),
+        (
+            "PPF",
+            date(2020, 4, 1),
+            date(2026, 9, 30),
+            Decimal("7.1"),
+            Decimal("7.9"),
+            Decimal("7.1"),
+        ),
+        (
+            "PPF",
+            date(2026, 10, 1),
+            date(2026, 12, 31),
+            Decimal("7.1"),
+            Decimal("7.1"),
+            None,
+        ),
+        # SCSS interest_rate_pct periods
+        (
+            "SCSS",
+            date(2023, 1, 1),
+            date(2023, 12, 31),
+            Decimal("8.0"),
+            None,
+            Decimal("8.2"),
+        ),
+        (
+            "SCSS",
+            date(2024, 1, 1),
+            date(2026, 9, 30),
+            Decimal("8.2"),
+            Decimal("8.0"),
+            Decimal("8.2"),
+        ),
+        (
+            "SCSS",
+            date(2026, 10, 1),
+            date(2026, 12, 31),
+            Decimal("8.2"),
+            Decimal("8.2"),
+            None,
+        ),
+    ],
+)
+def test_scheme_interest_rate_validity_windows_and_expiry(
+    service: RetirementService,
+    scheme_id: str,
+    eff_from: date,
+    eff_to: date,
+    expected_val: Decimal,
+    prev_val: Decimal | None,
+    next_val: Decimal | None,
+):
+    """Verify every EPF, PPF, and SCSS interest rate window before, during, and after expiry."""
+    from datetime import timedelta
+
+    # 1. Date immediately before validity window
+    before_date = eff_from - timedelta(days=1)
+    if prev_val is None:
+        with pytest.raises(ValueError, match="No effective parameter record found"):
+            service.resolve_dated_parameter(scheme_id, "interest_rate_pct", as_of=before_date)
+    else:
+        prev_res = service.resolve_dated_parameter(
+            scheme_id, "interest_rate_pct", as_of=before_date
+        )
+        assert prev_res.value == prev_val
+        assert prev_res.effective_to == before_date.isoformat()
+
+    # 2. First valid date
+    first_res = service.resolve_dated_parameter(scheme_id, "interest_rate_pct", as_of=eff_from)
+    assert first_res.value == expected_val
+    assert first_res.effective_from == eff_from.isoformat()
+    assert first_res.effective_to == eff_to.isoformat()
+
+    # 3. Date within validity window (midpoint)
+    mid_date = eff_from + (eff_to - eff_from) // 2
+    mid_res = service.resolve_dated_parameter(scheme_id, "interest_rate_pct", as_of=mid_date)
+    assert mid_res.value == expected_val
+    assert mid_res.effective_from == eff_from.isoformat()
+    assert mid_res.effective_to == eff_to.isoformat()
+
+    # 4. Final valid date
+    last_res = service.resolve_dated_parameter(scheme_id, "interest_rate_pct", as_of=eff_to)
+    assert last_res.value == expected_val
+    assert last_res.effective_from == eff_from.isoformat()
+    assert last_res.effective_to == eff_to.isoformat()
+
+    # 5. First date after expiry
+    after_date = eff_to + timedelta(days=1)
+    if next_val is None:
+        with pytest.raises(ValueError, match="No effective parameter record found"):
+            service.resolve_dated_parameter(scheme_id, "interest_rate_pct", as_of=after_date)
+    else:
+        next_res = service.resolve_dated_parameter(scheme_id, "interest_rate_pct", as_of=after_date)
+        assert next_res.value == next_val
+        assert next_res.effective_from == after_date.isoformat()
+
+
+@pytest.mark.parametrize(
+    "scheme_id,uncovered_date",
+    [
+        ("EPF", date(2026, 4, 1)),
+        ("EPF", date(2026, 11, 28)),
+        ("EPF", date(2030, 1, 1)),
+        ("PPF", date(2027, 1, 1)),
+        ("PPF", date(2030, 1, 1)),
+        ("SCSS", date(2027, 1, 1)),
+        ("SCSS", date(2030, 1, 1)),
+    ],
+)
+def test_expired_scheme_rate_not_returned_for_uncovered_later_date(
+    service: RetirementService,
+    scheme_id: str,
+    uncovered_date: date,
+):
+    """Expired EPF, PPF, and SCSS rates must never be returned for uncovered later dates."""
+    with pytest.raises(ValueError, match="No effective parameter record found"):
+        service.resolve_dated_parameter(scheme_id, "interest_rate_pct", as_of=uncovered_date)
+
+
+def test_in_memory_repository_docstring_makes_no_thread_safe_claim():
+    """InMemoryRetirementRepository must not claim thread safety without locking."""
+    doc = (InMemoryRetirementRepository.__doc__ or "").lower()
+    assert "not thread-safe" in doc or "thread-safe" not in doc

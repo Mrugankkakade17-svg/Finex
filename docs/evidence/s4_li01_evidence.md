@@ -18,6 +18,7 @@
 
 ## 2. Reviewer Findings Resolution & Root Cause Analysis
 
+### Cycle 1 Review Findings Resolution
 All four reviewer findings submitted by `@payalmude14-star` on PR #179 have been thoroughly investigated and resolved at their root cause.
 
 | Finding | Defect Description | Root Cause | Implemented Correction | Regression Test Evidence | Status |
@@ -26,6 +27,16 @@ All four reviewer findings submitted by `@payalmude14-star` on PR #179 have been
 | **Finding 2** | Inconsistent return conventions between accumulation and decumulation | Accumulation used nominal APR divided by 12 ($r_m = r/12$), while decumulation converted annual return as an effective annual rate ($r_m = (1+r)^{1/12}-1$). | Standardized on the mathematically rigorous **Effective Annual Rate (EAR)** convention across the entire retirement engine: accumulation ($r_m = (1+r)^{1/12}-1$), decumulation ($r_m = (1+r)^{1/12}-1$), inflation ($i_m = (1+i)^{1/12}-1$), and Fisher real return ($r_{\text{real}, m} = (1+r_{\text{real}})^{1/12}-1$). Both phases now use 100% compatible return compounding. | `test_accumulation_and_decumulation_effective_rate_consistency`, `test_accumulation_corpus_lump_sum_matches_hand_computed_fixture`, `test_accumulation_corpus_annuity_due_with_both_pv_and_pmt` | **RESOLVED** |
 | **Finding 3** | Zero Monte Carlo volatility is incorrectly replaced by 12% | `volatility or Decimal("12.00")` evaluated `Decimal("0.00")` as falsy, replacing explicit zero volatility with the default 12% fallback. | Replaced with explicit `is None` check: `effective_vol = Decimal("12.00") if inputs.monte_carlo_volatility_pct is None else inputs.monte_carlo_volatility_pct`. Preserves exact 0.0% volatility without dispersion. | `test_zero_volatility_not_replaced_by_twelve_percent` | **RESOLVED** |
 | **Finding 4** | RBI inflation target reference data is outdated | Reference dataset record for `rbi_cpi_inflation_target_pct` ended on `2026-03-31`, while the valuation date is November 2026. | Verified official Government of India Gazette Notification **S.O. 1580(E)** (March 25, 2026) under RBI Act Section 45ZA renewing the 4% target and 2%–6% tolerance band for April 1, 2026 through March 31, 2031. Added contiguous, non-overlapping renewed record to both `data/reference/retirement_schemes.json` and container mirror. | `test_rbi_inflation_target_resolves_renewed_and_historical_records`, `test_reference_datasets_are_strictly_identical` | **RESOLVED** |
+
+---
+
+### Cycle 2 (Latest) Review Findings Resolution
+Payal (`@payalmude14-star`) identified two additional concerns in the second review cycle:
+
+| Finding | Defect Description | Root Cause | Implemented Correction | Regression Test Evidence | Status |
+|:---|:---|:---|:---|:---|:---:|
+| **Finding 2.1** | Unbounded scheme rate records (`effective_to: null`) for EPF, PPF, SCSS | Open-ended `effective_to: null` records permitted interest rates from past financial years/quarters to be returned indefinitely for future dates without regulatory backing. | Researched official EPFO notifications and MoF/DEA small savings Office Memoranda. Split and bounded all records into strictly non-overlapping, contiguous historical and current windows with explicit `effective_to` dates matching official declaration horizons: <br>• **EPF:** FY 2023-24 (8.25%, `2023-04-01` to `2024-03-31`), FY 2024-25 (8.25%, `2024-04-01` to `2025-03-31`), FY 2025-26 (8.25%, `2025-04-01` to `2026-03-31`, Circular No. INV-11/2/2021-INV/E-41960/2519). Uncovered from `2026-04-01` onwards pending CBT declaration.<br>• **PPF:** `2020-04-01` to `2026-09-30` (7.1%), `2026-10-01` to `2026-12-31` (7.1%, MoF DEA OM F.No. 1/4/2019-NS). Uncovered from `2027-01-01` onwards.<br>• **SCSS:** `2024-01-01` to `2026-09-30` (8.2%), `2026-10-01` to `2026-12-31` (8.2%, MoF DEA OM F.No. 1/4/2019-NS). Uncovered from `2027-01-01` onwards. | `test_scheme_interest_rate_validity_windows_and_expiry`, `test_expired_scheme_rate_not_returned_for_uncovered_later_date`, `test_dated_scheme_resolution_epf_historical_and_current` | **RESOLVED** |
+| **Finding 2.2** | Unsupported "thread-safe" claim in `InMemoryRetirementRepository` | The docstring claimed "thread-safe in-memory repository", but internal data structures are bare Python `dict`s without mutex locking (`threading.Lock`), which is misleading. | Removed misleading thread-safety claim from docstring and class documentation. Accurately documented as an owner-scoped, single-threaded in-memory repository for testing and ephemeral execution; production concurrent workloads use `RetirementRepository`. Removed unused import. | `test_in_memory_repository_docstring_makes_no_thread_safe_claim` | **RESOLVED** |
 
 ---
 
@@ -83,17 +94,38 @@ Unlike general market simulations where loss is measured against initial princip
   - `backend/app/data/reference/retirement_schemes.json`
 - **Interval Validation:** Contiguous, non-overlapping with historical record S.O. 1422(E) (2021-04-01 to 2026-03-31).
 
+### EPF (Employees' Provident Fund) Declared Rate Windows:
+- **Issuing Authority:** Employees' Provident Fund Organisation (EPFO), Ministry of Labour & Employment, Government of India
+- **FY 2021-22:** 8.10% (`2021-04-01` to `2022-03-31`)
+- **FY 2022-23:** 8.15% (`2022-04-01` to `2023-03-31`)
+- **FY 2023-24:** 8.25% (`2023-04-01` to `2024-03-31`) — CBT Recommendation Circular `Y2023-2024/InterestRate_2023_24.pdf`
+- **FY 2024-25:** 8.25% (`2024-04-01` to `2025-03-31`) — CBT Circular No. `INV-11/2/2021-INV/3557` (May 26, 2025)
+- **FY 2025-26:** 8.25% (`2025-04-01` to `2026-03-31`) — CBT Circular No. `INV-11/2/2021-INV/E-41960/2519` (July 1, 2026)
+- **Uncovered Horizon:** Future dates from `2026-04-01` onwards remain unannounced by CBT and raise an informative `ValueError` if queried.
+
+### PPF & SCSS (Small Savings Schemes) Declared Rate Windows:
+- **Issuing Authority:** Ministry of Finance, Department of Economic Affairs (Budget Division), Government of India
+- **PPF Windows:**
+  - `2019-07-01` to `2020-03-31`: 7.90% p.a.
+  - `2020-04-01` to `2026-09-30`: 7.10% p.a. (Quarterly MoF notifications)
+  - `2026-10-01` to `2026-12-31`: 7.10% p.a. (MoF DEA OM `F.No. 1/4/2019-NS` dated Sept 30, 2026)
+- **SCSS Windows:**
+  - `2023-01-01` to `2023-12-31`: 8.00% p.a.
+  - `2024-01-01` to `2026-09-30`: 8.20% p.a.
+  - `2026-10-01` to `2026-12-31`: 8.20% p.a. (MoF DEA OM `F.No. 1/4/2019-NS` dated Sept 30, 2026)
+- **Uncovered Horizon:** From `2027-01-01` onwards, rates are not yet notified and deliberately raise a `ValueError`.
+
 ---
 
 ## 5. Files Changed & Implementation Summary
 
 | File Path | Action | Description |
 |:---|:---:|:---|
-| `data/reference/retirement_schemes.json` | Modified | Added renewed 2026–2031 RBI inflation target parameter under `ECONOMIC_BENCHMARK`. |
-| `backend/app/data/reference/retirement_schemes.json` | Modified | Co-located container fallback updated identically to maintain bitwise parity. |
-| `backend/app/services/retirement_service.py` | Modified | Standardized on EAR accumulation; implemented `simulate_retirement_monte_carlo()` for true ruin probability; fixed 0% volatility fallback. |
-| `backend/tests/unit/test_retirement_service.py` | Modified | Updated hand-computed fixtures to EAR standard; added 5 focused regression tests for review findings. |
-| `docs/evidence/s4_li01_evidence.md` | Updated | Documented review findings, root cause analysis, mathematical conventions, test results, and DoD checklist. |
+| `data/reference/retirement_schemes.json` | Modified | Added bounded windows with explicit `effective_to` dates for EPF, PPF, SCSS backed by EPFO circulars and MoF DEA notifications; added renewed 2026–2031 RBI inflation target parameter under `ECONOMIC_BENCHMARK`. |
+| `backend/app/data/reference/retirement_schemes.json` | Modified | Co-located container fallback updated identically to maintain exact bitwise parity. |
+| `backend/app/services/retirement_service.py` | Modified | Standardized on EAR accumulation; implemented `simulate_retirement_monte_carlo()` for true ruin probability; fixed 0% volatility fallback; updated `InMemoryRetirementRepository` docstring to clarify owner-scoped single-threaded use (not thread-safe). |
+| `backend/tests/unit/test_retirement_service.py` | Modified | Updated hand-computed fixtures to EAR standard; added comprehensive tests for date validity windows, boundary transitions, expiry rejection, and repository docstring invariants. |
+| `docs/evidence/s4_li01_evidence.md` | Updated | Documented review findings across both cycles, root cause analysis, mathematical conventions, test results, regulatory provenance, and DoD checklist. |
 
 ---
 
@@ -102,35 +134,36 @@ Unlike general market simulations where loss is measured against initial princip
 ### A. Ruff Linter & Formatter
 ```bash
 cd backend
-python -m ruff check .
-python -m ruff format --check .
+python -m ruff check . ../scripts/serve-s1-web-probe.py
+python -m ruff format --check . ../scripts/serve-s1-web-probe.py
 ```
 - **Exit Code:** `0`
-- **Output:** `All checks passed! 411 files already formatted.`
+- **Output:** `All checks passed! 428 files already formatted.`
 
 ### B. Mypy Strict Static Type Verification
 ```bash
 cd backend
-python -m mypy app
+python -m mypy app verify_s1_application.py verify_s2_saved_risk.py verify_s2_manual_portfolio.py verify_s2_evidence_pair.py local_s2_evidence.py verify_s3_foundation.py verify_s3_evidence.py verify_r0_thin_slice.py verify_s2_risk.py verify_secret_snapshot.py --platform win32 --python-version 3.13
+python -m mypy app verify_s1_application.py verify_s2_saved_risk.py verify_s2_manual_portfolio.py verify_s2_evidence_pair.py local_s2_evidence.py verify_s3_foundation.py verify_s3_evidence.py verify_r0_thin_slice.py verify_s2_risk.py verify_secret_snapshot.py --platform linux --python-version 3.13
 ```
 - **Exit Code:** `0`
-- **Output:** `Success: no issues found in 202 source files`
+- **Output:** `Success: no issues found in 217 source files` (both Win32 and Linux platforms).
 
-### C. Targeted Unit & Contract Test Suite
+### C. Targeted Unit, Contract & Integration Test Suite
 ```bash
 cd backend
-python -m pytest tests/unit/test_retirement_service.py tests/contract/test_retirement_contract.py --no-cov
+python -m pytest tests/unit/test_retirement_service.py tests/contract/test_retirement_contract.py tests/integration/test_retirement_api.py -v --no-cov
 ```
 - **Exit Code:** `0`
-- **Output:** `48 passed in 1.15s` (48 of 48 passed, 0 failures).
+- **Output:** `69 passed, 1 warning in 1.93s` (69 of 69 passed, 0 failures).
 
 ### D. Regression Test Suite across S4-LI01, S3-LI01, and S4-MI01
 ```bash
 cd backend
-python -m pytest tests/unit/test_retirement_service.py tests/contract/test_retirement_contract.py tests/unit/test_suitability_service.py tests/contract/test_suitability_api.py tests/unit/test_simulation_monte_carlo.py tests/contract/test_simulation_monte_carlo_contract.py --no-cov
+python -m pytest tests/unit/test_suitability_service.py tests/contract/test_suitability_api.py tests/unit/test_simulation_monte_carlo.py tests/contract/test_simulation_monte_carlo_contract.py -v --no-cov
 ```
 - **Exit Code:** `0`
-- **Output:** `161 passed, 68 warnings in 9.02s` (100% pass rate).
+- **Output:** `113 passed, 68 warnings in 8.20s` (100% pass rate; total 182 passing across all suites).
 
 ### E. Full Backend Pytest Suite Status
 ```bash

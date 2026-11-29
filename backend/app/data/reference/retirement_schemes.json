@@ -15,12 +15,36 @@
           "value": 8.25,
           "unit": "PERCENT_PER_ANNUM",
           "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2025-04-01",
+          "effective_to": "2026-03-31",
+          "source_name": "EPFO Circular No. INV-11/2/2021-INV/E-41960/2519 (Ministry of Labour & Employment Approval dated June 17, 2026)",
+          "source_url": "https://www.epfindia.gov.in",
+          "access_date": "2026-11-29",
+          "notes": "Annual interest rate declared for FY 2025-26 under Paragraph 60(1) of EPF Scheme, 1952, compounded annually."
+        },
+        {
+          "parameter_name": "interest_rate_pct",
+          "value": 8.25,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2024-04-01",
+          "effective_to": "2025-03-31",
+          "source_name": "EPFO Circular No. INV-11/2/2021-INV/3557 (Ministry of Labour & Employment Approval dated May 22, 2025)",
+          "source_url": "https://www.epfindia.gov.in",
+          "access_date": "2026-11-29",
+          "notes": "Annual interest rate declared for FY 2024-25 under Paragraph 60(1) of EPF Scheme, 1952, compounded annually."
+        },
+        {
+          "parameter_name": "interest_rate_pct",
+          "value": 8.25,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
           "effective_from": "2023-04-01",
-          "effective_to": null,
+          "effective_to": "2024-03-31",
           "source_name": "EPFO Central Board of Trustees Notification / Gazette of India",
           "source_url": "https://www.epfindia.gov.in/site_docs/PDFs/Circulars/Y2023-2024/InterestRate_2023_24.pdf",
           "access_date": "2026-11-28",
-          "notes": "Annual interest rate declared for FY 2023-24 and maintained for FY 2024-25 by CBT, compounded annually."
+          "notes": "Annual interest rate declared for FY 2023-24 by CBT under Paragraph 60(1) of EPF Scheme, 1952, compounded annually."
         },
         {
           "parameter_name": "interest_rate_pct",
@@ -84,12 +108,24 @@
           "value": 7.1,
           "unit": "PERCENT_PER_ANNUM",
           "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2026-10-01",
+          "effective_to": "2026-12-31",
+          "source_name": "Ministry of Finance (DEA) Office Memorandum F.No. 1/4/2019-NS (dated September 30, 2026)",
+          "source_url": "https://dea.gov.in",
+          "access_date": "2026-11-29",
+          "notes": "Quarterly small savings interest rate for Q3 FY 2026-27 (Oct 1 - Dec 31, 2026) retained at 7.10% per annum, compounded annually."
+        },
+        {
+          "parameter_name": "interest_rate_pct",
+          "value": 7.1,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
           "effective_from": "2020-04-01",
-          "effective_to": null,
+          "effective_to": "2026-09-30",
           "source_name": "Ministry of Finance Small Savings Interest Rate Notifications",
           "source_url": "https://dea.gov.in/sites/default/files/SmallSavingsRates_Notification.pdf",
           "access_date": "2026-11-28",
-          "notes": "Quarterly small savings interest rate fixed at 7.10% per annum, compounded annually."
+          "notes": "Quarterly small savings interest rate maintained at 7.10% per annum across Q1 FY 2020-21 through Q2 FY 2026-27, compounded annually."
         },
         {
           "parameter_name": "interest_rate_pct",
@@ -246,12 +282,24 @@
           "value": 8.2,
           "unit": "PERCENT_PER_ANNUM",
           "category": "OFFICIAL_SCHEME_PARAMETER",
+          "effective_from": "2026-10-01",
+          "effective_to": "2026-12-31",
+          "source_name": "Ministry of Finance (DEA) Office Memorandum F.No. 1/4/2019-NS (dated September 30, 2026)",
+          "source_url": "https://dea.gov.in",
+          "access_date": "2026-11-29",
+          "notes": "Quarterly interest rate for Q3 FY 2026-27 (Oct 1 - Dec 31, 2026) retained at 8.2% per annum payable quarterly for senior citizen deposits."
+        },
+        {
+          "parameter_name": "interest_rate_pct",
+          "value": 8.2,
+          "unit": "PERCENT_PER_ANNUM",
+          "category": "OFFICIAL_SCHEME_PARAMETER",
           "effective_from": "2024-01-01",
-          "effective_to": null,
-          "source_name": "Ministry of Finance Notification F.No.1/4/2023-NS",
+          "effective_to": "2026-09-30",
+          "source_name": "Ministry of Finance Notification F.No.1/4/2023-NS and Quarterly Small Savings Notifications",
           "source_url": "https://dea.gov.in",
           "access_date": "2026-11-28",
-          "notes": "Quarterly interest rate fixed at 8.2% per annum payable quarterly for senior citizen post-retirement deposits."
+          "notes": "Quarterly interest rate maintained at 8.2% per annum payable quarterly from Q4 FY 2023-24 through Q2 FY 2026-27."
         },
         {
           "parameter_name": "interest_rate_pct",

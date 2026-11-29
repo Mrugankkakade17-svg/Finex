@@ -28,7 +28,7 @@ from ai.simulation.monte_carlo import (
     PERCENTILE_LEVELS,
 )
 
-from app.repositories.retirement_repository import RetirementRepository, retirement_repository
+from app.repositories.retirement_repository import retirement_repository
 from app.schemas.retirement import (
     DatedParameterInfo,
     GlidepathStep,
@@ -63,7 +63,11 @@ def _find_reference_file() -> Path:
 
 
 class InMemoryRetirementRepository:
-    """Owner-isolated in-memory repository for tests and ephemeral use."""
+    """In-memory, owner-scoped repository for tests and ephemeral single-threaded use.
+
+    Not thread-safe; callers requiring concurrent access or durable persistence
+    must use RetirementRepository.
+    """
 
     def __init__(self) -> None:
         self._plans: Dict[str, Dict[str, RetirementPlanResponse]] = {}
