@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   BookOpen,
@@ -21,6 +21,7 @@ import {
   ErrorState,
   LoadingState,
 } from '../components';
+import { getActivePlatformBearerToken } from '../services/platformApi';
 
 export type RetirementMode = 'fixture' | 'api';
 export type GlidepathProfile = 'conservative' | 'moderate' | 'growth';
@@ -226,17 +227,6 @@ let runtimeOverrides: Partial<RetirementServiceConfig> = {};
 let fixturePlansStore: RetirementPlan[] = [];
 let fixturePlanCounter = 1;
 
-function defaultAuthToken(): string | null {
-  try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      return window.sessionStorage.getItem('finex_access_token');
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
 export function getRetirementConfig(): RetirementServiceConfig {
   const configuredMode = (
     runtimeOverrides.mode ??
@@ -257,7 +247,7 @@ export function getRetirementConfig(): RetirementServiceConfig {
     apiBaseUrl: rawBaseUrl.trim().replace(/\/+$/, ''),
     timeoutMs: runtimeOverrides.timeoutMs ?? 8000,
     fetchImpl: runtimeOverrides.fetchImpl,
-    getAuthToken: runtimeOverrides.getAuthToken ?? defaultAuthToken,
+    getAuthToken: runtimeOverrides.getAuthToken ?? getActivePlatformBearerToken,
   };
 }
 
@@ -411,31 +401,29 @@ export function computeGlidepathWeights(
 }
 
 /**
- * Exact backward-discounted corpus required at retirement age to fund inflation-indexed
- * monthly withdrawals through life expectancy at the post-retirement monthly rate.
+ * Required corpus at retirement matching the S4-LI02 backend contract:
+ * inflation-adjusted annual expenses divided by the selected initial withdrawal rate.
  */
 export function computeRequiredCorpusAtRetirement(
   desiredMonthlyIncomeToday: number,
   yearsToRetirement: number,
-  yearsInRetirement: number,
-  postRetirementReturnPct: number,
-  annualInflationPct: number
+  annualInflationPct: number,
+  withdrawalRatePct: number
 ): number {
-  const rPost = postRetirementReturnPct / 100 / 12;
-  const infRate = annualInflationPct / 100;
-  let needed = 0;
-
-  for (let yr = yearsInRetirement; yr >= 1; yr -= 1) {
-    const inflationFactor = Math.pow(1 + infRate, yearsToRetirement + yr - 1);
-    const monthlyWithdrawal = desiredMonthlyIncomeToday * inflationFactor;
-    for (let m = 0; m < 12; m += 1) {
-      needed = (needed + monthlyWithdrawal) / (1 + rPost);
-    }
+  const infFactor = Math.pow(1 + annualInflationPct / 100, yearsToRetirement);
+  const monthlyExpensesAtRetirement = roundCurrency(desiredMonthlyIncomeToday * infFactor);
+  const annualExpensesAtRetirement = roundCurrency(monthlyExpensesAtRetirement * 12);
+  const withdrawalRate = withdrawalRatePct / 100;
+  if (withdrawalRate <= 0) {
+    return 0;
   }
-
-  return roundCurrency(Math.max(0, needed));
+  return roundCurrency(annualExpensesAtRetirement / withdrawalRate);
 }
 
+/**
+ * Annuity-due monthly compounding matching S4-LI01/S4-LI02 backend:
+ * contributions are added at the beginning of each month before monthly return is applied.
+ */
 function projectAccumulationCorpus(
   currentCorpus: number,
   monthlyContribution: number,
@@ -449,15 +437,15 @@ function projectAccumulationCorpus(
   for (let yr = 1; yr <= yearsToRetirement; yr += 1) {
     const contrib = monthlyContribution * Math.pow(stepFactor, yr - 1);
     for (let m = 0; m < 12; m += 1) {
-      balance = Math.max(0, balance * (1 + rPre) + contrib);
+      balance = Math.max(0, (balance + contrib) * (1 + rPre));
     }
   }
   return balance;
 }
 
 /**
- * Deterministic monthly compounding calculation for retirement accumulation and
- * inflation-indexed withdrawal phases.
+ * Deterministic annuity-due accumulation and inflation-indexed withdrawal calculation
+ * aligned with the S4-LI01 / S4-LI02 backend mathematical contract.
  */
 export function calculateDeterministicRetirementPlan(
   input: RetirementPlanInput,
@@ -467,6 +455,7 @@ export function calculateDeterministicRetirementPlan(
     source?: string;
     schemes?: DatedRetirementScheme[];
     includeScenarios?: boolean;
+    requiredCorpusOverride?: number;
   } = {}
 ): RetirementPlan {
   const errors = validateRetirementInput(input);
@@ -510,7 +499,7 @@ export function calculateDeterministicRetirementPlan(
     let annualContrib = 0;
 
     for (let m = 0; m < 12; m += 1) {
-      balance = Math.max(0, balance * (1 + rPre) + monthlyContrib);
+      balance = Math.max(0, (balance + monthlyContrib) * (1 + rPre));
       annualContrib += monthlyContrib;
     }
 
@@ -540,13 +529,14 @@ export function calculateDeterministicRetirementPlan(
   const retirementDeflator = Math.pow(1 + infRate, yearsToRetirement);
   const projectedCorpusReal = roundCurrency(projectedCorpusNominal / retirementDeflator);
 
-  const requiredCorpusNominal = computeRequiredCorpusAtRetirement(
-    input.desiredMonthlyIncomeToday,
-    yearsToRetirement,
-    yearsInRetirement,
-    input.postRetirementReturnPct,
-    input.annualInflationPct
-  );
+  const requiredCorpusNominal =
+    options.requiredCorpusOverride ??
+    computeRequiredCorpusAtRetirement(
+      input.desiredMonthlyIncomeToday,
+      yearsToRetirement,
+      input.annualInflationPct,
+      input.withdrawalRatePct
+    );
   const requiredCorpusReal = roundCurrency(requiredCorpusNominal / retirementDeflator);
 
   for (let k = 1; k <= yearsInRetirement; k += 1) {
@@ -677,7 +667,7 @@ export function calculateDeterministicRetirementPlan(
     withdrawalRatePct: input.withdrawalRatePct,
     feesAndTaxesIncluded: false,
     compoundingConvention:
-      'Monthly compounding (r/12) during accumulation and decumulation; withdrawals escalate annually by inflation.',
+      'Annuity-due monthly compounding: contributions added at the beginning of each month ((balance + contribution) * (1 + r/12)); withdrawals escalate annually by inflation.',
     limitations: [
       'Deterministic returns assumed; sequence-of-returns risk is not modelled here (use Predictive Simulations for stochastic fan charts).',
       'Personal income tax, capital gains tax, advisory fees, and fund expense ratios are excluded.',
@@ -941,10 +931,16 @@ function mapApiRetirementPlan(raw: unknown): RetirementPlan {
     currency,
   };
 
+  const serverRequiredCorpus =
+    asNumber(calcRec.requiredCorpusNominal) ??
+    asNumber(calcRec.required_corpus_nominal) ??
+    asNumber(calcRec.required_corpus);
+
   const fallback = calculateDeterministicRetirementPlan(input, {
     planId: asString(rec.planId) ?? asString(rec.plan_id) ?? asString(rec.id) ?? 'ret_api_plan',
     createdAt: asString(rec.createdAt) ?? asString(rec.created_at) ?? new Date().toISOString(),
     source: asString(rec.source) ?? 's4-li02-retirement-api',
+    requiredCorpusOverride: serverRequiredCorpus,
   });
 
   const rawTrajectory = Array.isArray(rec.trajectory)
@@ -1080,10 +1076,28 @@ function mapApiRetirementPlan(raw: unknown): RetirementPlan {
     .map((s, idx) => mapApiScheme(s, idx))
     .filter((s): s is DatedRetirementScheme => s !== null);
 
+  const syncedScenarios =
+    fallback.scenarios.length > 0
+      ? [
+          {
+            ...fallback.scenarios[0],
+            projectedCorpusNominal: summary.projectedCorpusNominal,
+            projectedCorpusReal: summary.projectedCorpusReal,
+            requiredCorpusNominal: summary.requiredCorpusNominal,
+            shortfallOrSurplusNominal: summary.shortfallOrSurplusNominal,
+            fundedRatioPct: summary.fundedRatioPct,
+            depletionAge: summary.depletionAge,
+            sustainsThroughLifeExpectancy: summary.sustainsThroughLifeExpectancy,
+          },
+          ...fallback.scenarios.slice(1),
+        ]
+      : fallback.scenarios;
+
   return {
     ...fallback,
     summary,
     trajectory,
+    scenarios: syncedScenarios,
     assumptions:
       serverAssumptions.length > 0
         ? { ...fallback.assumptions, limitations: serverAssumptions }
@@ -1653,10 +1667,12 @@ export const RetirementPage: React.FC<RetirementPageProps> = ({
   );
   const [valueMode, setValueMode] = useState<'nominal' | 'real'>('nominal');
   const [showTable, setShowTable] = useState(false);
+  const requestSeqRef = useRef(0);
 
   const config = getRetirementConfig();
 
   const loadInitialState = useCallback(async () => {
+    const requestId = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -1664,6 +1680,7 @@ export const RetirementPage: React.FC<RetirementPageProps> = ({
         client.listPlans(),
         client.listSchemes(),
       ]);
+      if (requestId !== requestSeqRef.current) return;
       setSavedPlans(plans);
       setSchemes(loadedSchemes.length > 0 ? loadedSchemes : DATED_RETIREMENT_SCHEMES);
 
@@ -1686,12 +1703,15 @@ export const RetirementPage: React.FC<RetirementPageProps> = ({
         setActivePlan(null);
       }
     } catch (err) {
+      if (requestId !== requestSeqRef.current) return;
       setError(
         err instanceof Error ? err.message : 'Unable to load retirement planner right now.'
       );
       setActivePlan(null);
     } finally {
-      setLoading(false);
+      if (requestId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [client, config.mode, initialInput]);
 
@@ -1706,11 +1726,13 @@ export const RetirementPage: React.FC<RetirementPageProps> = ({
       setValidationErrors(errors);
       return;
     }
+    const requestId = ++requestSeqRef.current;
     setValidationErrors([]);
     setError(null);
     setSubmitting(true);
     try {
       const saved = await client.savePlan(formInput);
+      if (requestId !== requestSeqRef.current) return;
       setActivePlan(saved);
       setSelectedAge(saved.input.retirementAge);
       setSavedPlans((prev) => [
@@ -1718,24 +1740,32 @@ export const RetirementPage: React.FC<RetirementPageProps> = ({
         ...prev.filter((existing) => existing.planId !== saved.planId),
       ]);
     } catch (err) {
+      if (requestId !== requestSeqRef.current) return;
       setError(err instanceof Error ? err.message : 'Unable to calculate retirement plan.');
     } finally {
-      setSubmitting(false);
+      if (requestId === requestSeqRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 
   const handleLoadSavedPlan = async (planId: string) => {
+    const requestId = ++requestSeqRef.current;
     setError(null);
     setSubmitting(true);
     try {
       const loaded = await client.getPlan(planId);
+      if (requestId !== requestSeqRef.current) return;
       setActivePlan(loaded);
       setFormInput(loaded.input);
       setSelectedAge(loaded.input.retirementAge);
     } catch (err) {
+      if (requestId !== requestSeqRef.current) return;
       setError(err instanceof Error ? err.message : 'Unable to load saved retirement plan.');
     } finally {
-      setSubmitting(false);
+      if (requestId === requestSeqRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 
@@ -1744,19 +1774,17 @@ export const RetirementPage: React.FC<RetirementPageProps> = ({
     setDeletingId(planId);
     try {
       await client.deletePlan(planId);
-      setSavedPlans((prev) => {
-        const remaining = prev.filter((item) => item.planId !== planId);
-        if (activePlan?.planId === planId) {
-          if (remaining.length > 0) {
-            setActivePlan(remaining[0]);
-            setFormInput(remaining[0].input);
-            setSelectedAge(remaining[0].input.retirementAge);
-          } else {
-            setActivePlan(null);
-          }
+      const remaining = savedPlans.filter((item) => item.planId !== planId);
+      setSavedPlans(remaining);
+      if (activePlan?.planId === planId) {
+        if (remaining.length > 0) {
+          setActivePlan(remaining[0]);
+          setFormInput(remaining[0].input);
+          setSelectedAge(remaining[0].input.retirementAge);
+        } else {
+          setActivePlan(null);
         }
-        return remaining;
-      });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to delete retirement plan.');
     } finally {
@@ -2731,6 +2759,7 @@ export const RetirementPage: React.FC<RetirementPageProps> = ({
                       <button
                         type="button"
                         className="btn-secondary"
+                        disabled={submitting || deletingId !== null}
                         onClick={() => void handleLoadSavedPlan(plan.planId)}
                         style={{ fontSize: '0.75rem', padding: '6px 10px' }}
                       >
@@ -2740,7 +2769,7 @@ export const RetirementPage: React.FC<RetirementPageProps> = ({
                         type="button"
                         className="btn-secondary"
                         aria-label={`Delete ${plan.input.planName}`}
-                        disabled={deletingId === plan.planId}
+                        disabled={submitting || deletingId === plan.planId}
                         onClick={() => void handleDeleteSavedPlan(plan.planId)}
                         style={{ fontSize: '0.75rem', padding: '6px 10px', color: 'var(--status-error)' }}
                       >

@@ -1,5 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { setActiveLocalSessionToken } from '../services/platformApi';
 import {
   DATED_RETIREMENT_SCHEMES,
   DEFAULT_RETIREMENT_INPUT,
@@ -11,6 +12,7 @@ import {
   configureRetirementService,
   resetFixtureRetirementPlans,
   resetRetirementServiceConfig,
+  retirementService,
   validateRetirementInput,
 } from './RetirementPage';
 
@@ -28,18 +30,49 @@ describe('Deterministic retirement math, glidepath & validation', () => {
       preRetirementReturnPct: 0,
       postRetirementReturnPct: 0,
       annualInflationPct: 0,
+      withdrawalRatePct: 4,
     });
 
     expect(plan.summary.projectedCorpusNominal).toBe(130000);
     expect(plan.summary.projectedCorpusReal).toBe(130000);
-    expect(plan.summary.requiredCorpusNominal).toBe(120000);
-    expect(plan.summary.shortfallOrSurplusNominal).toBe(10000);
+    // 1000 * 12 / 0.04 = 300000
+    expect(plan.summary.requiredCorpusNominal).toBe(300000);
+    expect(plan.summary.shortfallOrSurplusNominal).toBe(-170000);
     expect(plan.summary.sustainsThroughLifeExpectancy).toBe(true);
     expect(plan.summary.depletionAge).toBeNull();
     expect(plan.trajectory[plan.trajectory.length - 1].endingBalanceNominal).toBe(10000);
   });
 
-  test('detects early corpus depletion and computes recommended monthly contribution', () => {
+  test('matches S4-LI01/S4-LI02 annuity-due accumulation and withdrawal-rate target for non-zero returns', () => {
+    const plan = calculateDeterministicRetirementPlan({
+      ...DEFAULT_RETIREMENT_INPUT,
+      currentAge: 30,
+      retirementAge: 60,
+      lifeExpectancy: 90,
+      currentCorpus: 25000,
+      monthlyContribution: 1000,
+      annualContributionStepUpPct: 0,
+      desiredMonthlyIncomeToday: 3500,
+      preRetirementReturnPct: 8.5,
+      postRetirementReturnPct: 8.5,
+      annualInflationPct: 4.5,
+      withdrawalRatePct: 4,
+    });
+
+    // Closed-form annuity-due check:
+    // P*(1+r)^n + C*(1+r)*(((1+r)^n - 1)/r) with P=25000, C=1000, r=0.085/12, n=360
+    expect(plan.summary.projectedCorpusNominal).toBe(1979710.68);
+    // Trajectory at retirement age must equal summary projectedCorpusNominal (chart parity)
+    const retirementPoint = plan.trajectory.find((pt) => pt.age === 60);
+    expect(retirementPoint?.endingBalanceNominal).toBe(1979710.68);
+
+    // S4-LI02 required_corpus = round(round(3500 * 1.045^30, 2) * 12 / 0.04, 2)
+    expect(plan.summary.requiredCorpusNominal).toBe(3932583);
+    expect(plan.scenarios[0].requiredCorpusNominal).toBe(3932583);
+    expect(plan.summary.fundedRatioPct).toBe(50.34);
+  });
+
+  test('detects early corpus depletion and computes recommended monthly contribution for target corpus', () => {
     const plan = calculateDeterministicRetirementPlan({
       ...DEFAULT_RETIREMENT_INPUT,
       currentAge: 45,
@@ -52,6 +85,7 @@ describe('Deterministic retirement math, glidepath & validation', () => {
       preRetirementReturnPct: 7,
       postRetirementReturnPct: 5,
       annualInflationPct: 4,
+      withdrawalRatePct: 4,
     });
 
     expect(plan.summary.sustainsThroughLifeExpectancy).toBe(false);
@@ -64,13 +98,15 @@ describe('Deterministic retirement math, glidepath & validation', () => {
       ...plan.input,
       monthlyContribution: plan.summary.recommendedMonthlyContribution,
     });
-    expect(fundedPlan.summary.fundedRatioPct).toBeGreaterThanOrEqual(99.9);
+    expect(fundedPlan.summary.fundedRatioPct).toBeGreaterThanOrEqual(100);
     expect(fundedPlan.summary.sustainsThroughLifeExpectancy).toBe(true);
   });
 
-  test('backward-discounted required corpus computes positive deterministic requirement', () => {
-    const required = computeRequiredCorpusAtRetirement(3000, 20, 25, 6, 4);
-    expect(required).toBeGreaterThan(0);
+  test('computeRequiredCorpusAtRetirement honors withdrawalRatePct contract', () => {
+    const req4 = computeRequiredCorpusAtRetirement(3500, 30, 4.5, 4);
+    const req5 = computeRequiredCorpusAtRetirement(3500, 30, 4.5, 5);
+    expect(req4).toBe(3932583);
+    expect(req5).toBeLessThan(req4);
   });
 
   test('glidepath weights are non-negative, sum to 100%, and de-risk with age', () => {
@@ -122,15 +158,43 @@ describe('Deterministic retirement math, glidepath & validation', () => {
   });
 });
 
-describe('RetirementPage UI states & S4-LI02 integration contracts', () => {
+describe('RetirementPage UI states, concurrency & S4-LI02 integration contracts', () => {
   beforeEach(() => {
     resetRetirementServiceConfig();
     resetFixtureRetirementPlans();
+    setActiveLocalSessionToken(null);
   });
 
   afterEach(() => {
     resetRetirementServiceConfig();
     resetFixtureRetirementPlans();
+    setActiveLocalSessionToken(null);
+  });
+
+  test('retrieves live bearer token from canonical platformApi in-memory session', async () => {
+    setActiveLocalSessionToken('canonical_platform_bearer_xyz');
+    const mockFetch = jest.fn().mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      json: async () => ({ data: [] }),
+    });
+
+    configureRetirementService({
+      mode: 'api',
+      apiBaseUrl: 'http://127.0.0.1:8000',
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+
+    await retirementService.listPlans();
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      'http://127.0.0.1:8000/api/v1/retirement/plans',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer canonical_platform_bearer_xyz',
+        }),
+      })
+    );
   });
 
   test('renders loading state, error state with retry recovery, and capability labels', async () => {
@@ -212,6 +276,58 @@ describe('RetirementPage UI states & S4-LI02 integration contracts', () => {
     });
   });
 
+  test('guards against out-of-order concurrent Load Plan / Refresh requests and disables buttons while busy', async () => {
+    const planA = calculateDeterministicRetirementPlan(
+      { ...DEFAULT_RETIREMENT_INPUT, planName: 'Plan Alpha', retirementAge: 58 },
+      { planId: 'plan_alpha' }
+    );
+    const planB = calculateDeterministicRetirementPlan(
+      { ...DEFAULT_RETIREMENT_INPUT, planName: 'Plan Beta', retirementAge: 62 },
+      { planId: 'plan_beta' }
+    );
+
+    let resolveGetPlanA!: (plan: typeof planA) => void;
+    let listCall = 0;
+    const raceClient: RetirementClient = {
+      listPlans: () => {
+        listCall += 1;
+        return Promise.resolve(listCall === 1 ? [planA, planB] : [planB, planA]);
+      },
+      savePlan: jest.fn(),
+      getPlan: () =>
+        new Promise((resolve) => {
+          resolveGetPlanA = resolve;
+        }),
+      deletePlan: jest.fn(),
+      listSchemes: () => Promise.resolve(DATED_RETIREMENT_SCHEMES),
+    };
+
+    render(<RetirementPage client={raceClient} />);
+
+    await screen.findByTestId('saved-plans-list');
+    const loadButtons = screen.getAllByRole('button', { name: 'Load Plan' });
+
+    // Trigger stale getPlan(plan_alpha) which remains pending
+    fireEvent.click(loadButtons[0]);
+
+    // While submitting, Load Plan buttons must be disabled
+    screen.getAllByRole('button', { name: 'Load Plan' }).forEach((btn) => {
+      expect(btn).toBeDisabled();
+    });
+
+    // Trigger newer refresh (listPlans returns Plan Beta first)
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Plan Name')).toHaveValue('Plan Beta');
+    });
+
+    // Now resolve the older deferred getPlan(plan_alpha); it must NOT overwrite Plan Beta
+    await act(async () => {
+      resolveGetPlanA(planA);
+    });
+    expect(screen.getByLabelText('Plan Name')).toHaveValue('Plan Beta');
+  });
+
   test('shows validation error when retirement age is invalid', async () => {
     render(<RetirementPage />);
     await screen.findByTestId('retirement-trajectory-chart');
@@ -226,30 +342,32 @@ describe('RetirementPage UI states & S4-LI02 integration contracts', () => {
     );
   });
 
-  test('integrates with S4-LI02 /api/v1/retirement/plans contract and enforces user-scoped 404 isolation', async () => {
+  test('integrates with S4-LI02 /api/v1/retirement/plans contract with chart parity and user-scoped 404 isolation', async () => {
+    // Exact S4-LI02 backend calculation values for these inputs:
+    // Age 30->60, corpus=25000, contrib=1000, expenses=3500, return=8.5%, inflation=4.5%, wr=4%
     const sampleS4Li02Response = {
       plan_id: 'ret-user-a-001',
       title: 'S4-LI02 Verified Plan',
       inputs: {
         title: 'S4-LI02 Verified Plan',
-        current_age: 32,
+        current_age: 30,
         retirement_age: 60,
         life_expectancy: 90,
-        current_corpus: '50000',
-        monthly_contribution: '1500',
-        monthly_expenses: '4000',
-        expected_annual_return_pct: '8.0',
-        inflation_pct: '4.0',
+        current_corpus: '25000',
+        monthly_contribution: '1000',
+        monthly_expenses: '3500',
+        expected_annual_return_pct: '8.5',
+        inflation_pct: '4.5',
         withdrawal_rate_pct: '4.0',
       },
       calculation: {
-        years_to_retirement: 28,
+        years_to_retirement: 30,
         retirement_years: 30,
-        projected_corpus: '2345678.90',
-        monthly_expenses_at_retirement: '11994.82',
-        annual_expenses_at_retirement: '143937.84',
-        required_corpus: '3598446.00',
-        funded_ratio_pct: '65.19',
+        projected_corpus: '1979710.68',
+        monthly_expenses_at_retirement: '13108.61',
+        annual_expenses_at_retirement: '157303.32',
+        required_corpus: '3932583.00',
+        funded_ratio_pct: '50.34',
         assumptions: [
           'Monthly contributions are added at the beginning of each month.',
           'Returns and inflation remain constant over the projection period.',
@@ -306,8 +424,13 @@ describe('RetirementPage UI states & S4-LI02 integration contracts', () => {
     await waitFor(() => {
       expect(screen.getByTestId('retirement-trajectory-chart')).toBeInTheDocument();
       expect(screen.getByTestId('saved-plans-list')).toHaveTextContent('S4-LI02 Verified Plan');
-      expect(screen.getByTestId('retirement-summary')).toHaveTextContent('65.19%');
+      expect(screen.getByTestId('retirement-summary')).toHaveTextContent('50.34%');
+      expect(screen.getByTestId('retirement-summary')).toHaveTextContent('$1,979,710.68 USD');
+      expect(screen.getByTestId('retirement-summary')).toHaveTextContent('$3,932,583.00 USD');
     });
+
+    // Verify chart inspector at retirement age 60 matches backend projected_corpus exactly
+    expect(screen.getByTestId('retirement-age-inspector')).toHaveTextContent('$1,979,710.68 USD');
 
     expect(mockFetch).toHaveBeenNthCalledWith(
       3,
