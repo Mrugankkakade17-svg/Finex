@@ -23,6 +23,7 @@ import { AlertsPage } from './pages/AlertsPage';
 import { OpsPage } from './pages/OpsPage';
 import { ReleasePage } from './pages/ReleasePage';
 import { SuitabilityPage } from './pages/SuitabilityPage';
+import { DigitalTwinPage } from './pages/DigitalTwinPage';
 import { RealAccountLoginPage } from './pages/RealAccountLoginPage';
 
 const isTestEnv = process.env.NODE_ENV === 'test';
@@ -146,6 +147,14 @@ function AppContent() {
         element={
           <LocalApplicationGuard>
             <SuitabilityPage />
+          </LocalApplicationGuard>
+        }
+      />
+      <Route
+        path="/digital-twin"
+        element={
+          <LocalApplicationGuard>
+            <DigitalTwinPage />
           </LocalApplicationGuard>
         }
       />
