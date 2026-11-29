@@ -1,5 +1,6 @@
 # Suitability and Risk
 
+Description: Relate financial capacity, time horizon, and rebalancing to investment risk.
 Source: FinEx-authored educational summary based on SEC and FINRA investor education at https://www.investor.gov/ and https://www.finra.org/investors
 Licence: Apache-2.0 (FinEx-authored)
 
@@ -36,6 +37,8 @@ Licence: Apache-2.0 (FinEx-authored)
    - D. The number of social-media followers
    - Answer: A
    - Explanation: Capacity describes financial ability to absorb a loss.
+   - Source: FinEx-authored question based on https://www.investor.gov/introduction-investing
+   - Licence: Apache-2.0 (FinEx-authored)
 
 2. What should a user consider for a goal due in six months?
    - A. Long-term recovery time is available
@@ -44,6 +47,8 @@ Licence: Apache-2.0 (FinEx-authored)
    - D. Guaranteed principal growth
    - Answer: B
    - Explanation: Short-horizon goals need careful consideration of liquidity and loss risk.
+   - Source: FinEx-authored question based on https://www.investor.gov/introduction-investing
+   - Licence: Apache-2.0 (FinEx-authored)
 
 3. What is portfolio rebalancing?
    - A. Resetting a target asset mix
@@ -52,3 +57,5 @@ Licence: Apache-2.0 (FinEx-authored)
    - D. Eliminating tax obligations
    - Answer: A
    - Explanation: Rebalancing moves a portfolio closer to its planned allocation.
+   - Source: FinEx-authored question based on https://www.investor.gov/
+   - Licence: Apache-2.0 (FinEx-authored)

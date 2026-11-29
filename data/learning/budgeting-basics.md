@@ -1,5 +1,6 @@
 # Budgeting Basics
 
+Description: Create a practical spending plan and prepare for irregular expenses.
 Source: FinEx-authored educational summary based on https://www.consumerfinance.gov/consumer-tools/
 Licence: Apache-2.0 (FinEx-authored)
 
@@ -36,6 +37,8 @@ Licence: Apache-2.0 (FinEx-authored)
    - D. Guarantee investment returns
    - Answer: B
    - Explanation: A budget organizes expected income and spending over a period.
+   - Source: FinEx-authored question based on https://www.consumerfinance.gov/consumer-tools/
+   - Licence: Apache-2.0 (FinEx-authored)
 
 2. Which item is a need for most people?
    - A. Housing
@@ -44,6 +47,8 @@ Licence: Apache-2.0 (FinEx-authored)
    - D. A luxury vehicle
    - Answer: A
    - Explanation: Housing is generally an essential cost, although the amount can vary.
+   - Source: FinEx-authored question based on https://www.consumerfinance.gov/consumer-tools/
+   - Licence: Apache-2.0 (FinEx-authored)
 
 3. Why maintain an emergency buffer?
    - A. It can absorb some unexpected expenses
@@ -52,3 +57,5 @@ Licence: Apache-2.0 (FinEx-authored)
    - D. It creates market-beating returns
    - Answer: A
    - Explanation: A buffer can reduce pressure from irregular costs but cannot cover every possible event.
+   - Source: FinEx-authored question based on https://www.consumerfinance.gov/consumer-tools/
+   - Licence: Apache-2.0 (FinEx-authored)

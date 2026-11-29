@@ -1,5 +1,6 @@
 # Investing Foundations
 
+Description: Understand investment risk, diversification, and compounding.
 Source: FinEx-authored educational summary based on SEC investor education at https://www.investor.gov/
 Licence: Apache-2.0 (FinEx-authored)
 
@@ -36,6 +37,8 @@ Licence: Apache-2.0 (FinEx-authored)
    - D. Compounding always produces a positive result
    - Answer: B
    - Explanation: Investments carry risk, and principal can be lost.
+   - Source: FinEx-authored question based on https://www.investor.gov/introduction-investing
+   - Licence: Apache-2.0 (FinEx-authored)
 
 2. What can diversification reduce?
    - A. All market risk
@@ -44,6 +47,8 @@ Licence: Apache-2.0 (FinEx-authored)
    - D. Inflation
    - Answer: B
    - Explanation: Diversification can reduce exposure to individual investments or sectors, but not all broad market risk.
+   - Source: FinEx-authored question based on https://www.investor.gov/investing-basics
+   - Licence: Apache-2.0 (FinEx-authored)
 
 3. What does compounding require to generate additional growth?
    - A. A guaranteed return
@@ -52,3 +57,5 @@ Licence: Apache-2.0 (FinEx-authored)
    - D. Daily stock selection
    - Answer: B
    - Explanation: Compounding depends on retaining gains or interest so they can contribute to later results.
+   - Source: FinEx-authored question based on https://www.investor.gov/financial-tools-calculators
+   - Licence: Apache-2.0 (FinEx-authored)

@@ -17,28 +17,44 @@ Added three authored, licensed Markdown modules under `data/learning/`:
 - `investing-foundations.md`
 - `suitability-and-risk.md`
 
-Each lesson and quiz bank has explicit `Source` and `Licence` metadata. FinEx-authored text is licensed under Apache-2.0, with authoritative educational sources identified in each item.
+Every module, lesson, quiz bank, and individual quiz question has explicit `Source` and `Licence` metadata. The repository's Apache-2.0 license covers FinEx-authored material, and each educational summary/question identifies its reference source.
+
+The learning service loads these Markdown files into the existing read-only catalog at startup. The learning API returns source/licence fields on modules, lessons, quiz banks, and quiz questions. Existing learning module/quiz identifiers and progress persistence remain unchanged; quiz answer keys remain hidden before submission.
 
 ## Verification
 
-Run the focused content validator from `backend/`:
+Run from `backend/`:
 
 ```text
-python -m pytest -q --no-cov tests/unit/test_s5_ni01_learning_content.py
+python -m pytest -q --no-cov tests/unit/test_s5_ni01_learning_content.py tests/unit/test_s5_mr02_learning.py tests/contract/test_s5_mr02_learning_api.py
 ```
 
-Observed result: `2 passed in 0.11s`
+Observed result: `27 passed`
 
 ```text
-python -m ruff check tests/unit/test_s5_ni01_learning_content.py
+python -m ruff check app/services/learning_service.py app/schemas/learning.py tests/unit/test_s5_ni01_learning_content.py tests/contract/test_s5_mr02_learning_api.py
 ```
 
 Observed result: `All checks passed!`
 
-The validator checks:
+The tests verify:
 
-- The required learning modules exist.
-- Every lesson and quiz section has source metadata.
-- Every lesson and quiz section has licence metadata.
-- Every quiz has at least three questions.
-- Every question has exactly one A-D answer and an explanation.
+- Markdown module, lesson, quiz-bank, and per-question source/licence metadata.
+- Quiz question count, answer keys, explanations, and metadata parsing.
+- Authenticated API delivery of authored material and attribution.
+- No answer key or passing score is exposed before quiz submission.
+- Existing learning service persistence, isolation, and API contracts.
+
+The full quality command was run from `backend/`:
+
+```text
+python -m ruff check .
+```
+
+Result: passed (`All checks passed!`)
+
+```text
+python -m pytest -q
+```
+
+Result: `48 failed, 3435 passed, 28 skipped, 2 xfailed, 2 xpassed`. All 48 failures are in unrelated PowerShell launcher tests; the environment blocks script execution under its current PowerShell execution policy. The focused learning tests pass independently. No launcher code or tests were changed as part of S5-NI01.
