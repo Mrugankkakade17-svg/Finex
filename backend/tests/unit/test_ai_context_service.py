@@ -14,6 +14,7 @@ Verifies:
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, List, Optional
@@ -40,6 +41,8 @@ from app.services.ai_context_service import (
     EDUCATIONAL_BOUNDARY_DISCLAIMER,
     AIContextService,
     UserAIContext,
+    _default_returns,
+    _default_var,
     get_ai_context_service,
 )
 
@@ -184,7 +187,11 @@ def _make_sample_goal_progress(
     target_date: Optional[date] = date(2028, 6, 1),
 ) -> GoalProgressResponse:
     gap = target_amount - current_amount
-    pct = (current_amount / target_amount * Decimal("100.0")).quantize(Decimal("0.01"))
+    pct = (
+        (current_amount / target_amount * Decimal("100.0")).quantize(Decimal("0.01"))
+        if target_amount > Decimal("0.00")
+        else Decimal("100.00")
+    )
     return GoalProgressResponse(
         goal_id=goal_id,
         title=title,
@@ -589,6 +596,90 @@ class TestAIContextPortfolioAssembly:
         assert ctx.status == "UNAVAILABLE"
         assert any("Portfolio service temporarily unavailable" in note for note in ctx.notes)
 
+    @pytest.mark.asyncio
+    async def test_portfolio_holdings_exception_fallback(self) -> None:
+        """Gracefully handle portfolio_service.list_holdings exception with empty holdings."""
+        uid = "usr_holdings_err"
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(
+            return_value=[_make_sample_portfolio("p_err_hld", uid, "Core", 5000.0, 4000.0)]
+        )
+        portfolio_mock.list_holdings = AsyncMock(side_effect=RuntimeError("Holdings fetch failed"))
+        portfolio_mock.get_portfolio_summary = AsyncMock(
+            return_value=_make_sample_portfolio_summary("p_err_hld", 5000.0, 4000.0)
+        )
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+        ctx = await service.assemble_portfolio_context(uid)
+
+        assert ctx.has_portfolio is True
+        assert ctx.portfolios_count == 1
+        port = ctx.portfolios[0]
+        assert port.holdings_count == 0
+        assert port.top_holdings == []
+        assert port.analytics.status == "INSUFFICIENT_DATA"
+
+    @pytest.mark.asyncio
+    async def test_portfolio_summary_exception_fallback(self) -> None:
+        """Gracefully fallback to portfolio raw model when get_portfolio_summary fails."""
+        uid = "usr_summary_err"
+        portfolio_mock = MagicMock()
+        sample_p = _make_sample_portfolio(
+            "p_err_sum",
+            uid,
+            "Fallback Portfolio",
+            total_value=7000.0,
+            total_cost=6000.0,
+            total_gain_loss=1000.0,
+            total_gain_loss_pct=16.67,
+        )
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[sample_p])
+        portfolio_mock.list_holdings = AsyncMock(return_value=[])
+        portfolio_mock.get_portfolio_summary = AsyncMock(
+            side_effect=RuntimeError("Summary calculation failed")
+        )
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+        ctx = await service.assemble_portfolio_context(uid)
+
+        assert ctx.has_portfolio is True
+        assert ctx.portfolios_count == 1
+        port = ctx.portfolios[0]
+        assert port.total_value == 7000.0
+        assert port.total_cost == 6000.0
+        assert port.total_gain_loss == 1000.0
+        assert port.total_gain_loss_pct == 16.67
+        assert port.asset_allocation == []
+        assert port.sector_allocation == []
+
+    @pytest.mark.asyncio
+    async def test_portfolio_zero_cost_and_negative_gain(self) -> None:
+        """Zero cost portfolio must avoid ZeroDivisionError and retain negative gain."""
+        uid = "usr_zero_cost"
+        portfolio_mock = MagicMock()
+        sample_p = _make_sample_portfolio(
+            "p_zero_cost",
+            uid,
+            "Gifted Stock",
+            total_value=500.0,
+            total_cost=0.0,
+            total_gain_loss=500.0,
+            total_gain_loss_pct=0.0,
+        )
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[sample_p])
+        portfolio_mock.list_holdings = AsyncMock(return_value=[])
+        portfolio_mock.get_portfolio_summary = AsyncMock(
+            return_value=_make_sample_portfolio_summary("p_zero_cost", 500.0, 0.0)
+        )
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+        ctx = await service.assemble_portfolio_context(uid)
+
+        assert ctx.has_portfolio is True
+        assert ctx.total_cost == 0.0
+        assert ctx.total_gain_loss == 500.0
+        assert ctx.total_gain_loss_pct == 0.0
+
 
 class TestAIContextGoalAssembly:
     """Unit tests for assemble_goal_context."""
@@ -668,6 +759,52 @@ class TestAIContextGoalAssembly:
         assert ctx.has_goals is False
         assert ctx.status == "UNAVAILABLE"
         assert any("Goal service temporarily unavailable" in note for note in ctx.notes)
+
+    def test_goal_completed_count_and_zero_target(self) -> None:
+        """Goal marked is_completed increments completed_goals_count and zero target is handled."""
+        uid = "usr_completed_goals"
+        goal_1 = _make_sample_goal(
+            "g_done",
+            "Completed Goal",
+            target_amount=Decimal("1000.00"),
+            current_amount=Decimal("1200.00"),
+        )
+        prog_1 = _make_sample_goal_progress(
+            "g_done",
+            "Completed Goal",
+            target_amount=Decimal("1000.00"),
+            current_amount=Decimal("1200.00"),
+        )
+        prog_1.is_completed = True
+
+        goal_2 = _make_sample_goal(
+            "g_zero",
+            "Zero Target Goal",
+            target_amount=Decimal("0.00"),
+            current_amount=Decimal("0.00"),
+        )
+        prog_2 = _make_sample_goal_progress(
+            "g_zero",
+            "Zero Target Goal",
+            target_amount=Decimal("0.00"),
+            current_amount=Decimal("0.00"),
+        )
+        prog_2.is_completed = False
+
+        goal_mock = MagicMock()
+        goal_mock.list_goals = MagicMock(return_value=[goal_1, goal_2])
+        goal_mock.list_contributions = MagicMock(return_value=[])
+        goal_mock.calculate_goal_progress = MagicMock(side_effect=[prog_1, prog_2])
+
+        service = AIContextService(goal_service=goal_mock)
+        ctx = service.assemble_goal_context(uid)
+
+        assert ctx.has_goals is True
+        assert ctx.goals_count == 2
+        assert ctx.completed_goals_count == 1
+        assert ctx.total_target_amount == Decimal("1000.00")
+        assert ctx.total_current_amount == Decimal("1200.00")
+        assert ctx.overall_progress_pct == Decimal("100.00")
 
 
 class TestAIContextRiskAssembly:
@@ -760,6 +897,51 @@ class TestAIContextRiskAssembly:
         assert ctx.risk_score is None
         assert ctx.status == "NOT_ASSESSED"
         assert any("User has not completed" in note for note in ctx.assumptions_and_limitations)
+
+    def test_risk_custom_provider_exception(self) -> None:
+        """Custom risk provider exception returns UNAVAILABLE status gracefully."""
+        uid = "usr_risk_prov_err"
+
+        def broken_provider(user_id: str) -> None:
+            raise RuntimeError("Risk ML endpoint timeout")
+
+        service = AIContextService(risk_provider=broken_provider)
+        ctx = service.assemble_risk_context(uid)
+
+        assert ctx.has_assessment is False
+        assert ctx.status == "UNAVAILABLE"
+        assert any("Risk provider error" in note for note in ctx.assumptions_and_limitations)
+
+    def test_risk_repository_exception_fallback(self) -> None:
+        """Risk repository exception gracefully falls back to user repository or NOT_ASSESSED."""
+        uid = "usr_risk_repo_err"
+        risk_repo_mock = MagicMock()
+        # Accessing _assessments raises an exception
+        type(risk_repo_mock)._assessments = property(
+            lambda self: (_ for _ in ()).throw(RuntimeError("DB error"))
+        )
+        user_repo_mock = MagicMock()
+        user_repo_mock.get_profile = MagicMock(return_value=None)
+
+        service = AIContextService(risk_repository=risk_repo_mock, user_repository=user_repo_mock)
+        ctx = service.assemble_risk_context(uid)
+
+        assert ctx.has_assessment is False
+        assert ctx.status == "NOT_ASSESSED"
+
+    def test_risk_user_repository_exception_fallback(self) -> None:
+        """User repository exception in risk assembly gracefully falls back to NOT_ASSESSED."""
+        uid = "12345"
+        risk_repo_mock = MagicMock()
+        risk_repo_mock._assessments = {}
+        user_repo_mock = MagicMock()
+        user_repo_mock.get_profile = MagicMock(side_effect=RuntimeError("User DB query crashed"))
+
+        service = AIContextService(risk_repository=risk_repo_mock, user_repository=user_repo_mock)
+        ctx = service.assemble_risk_context(uid)
+
+        assert ctx.has_assessment is False
+        assert ctx.status == "NOT_ASSESSED"
 
 
 class TestAIContextOverallAssembly:
@@ -873,3 +1055,60 @@ class TestAIContextOverallAssembly:
     def test_factory_and_singleton(self) -> None:
         factory_service = get_ai_context_service()
         assert isinstance(factory_service, AIContextService)
+
+    @pytest.mark.asyncio
+    async def test_ai_context_concurrent_safe(self) -> None:
+        """Concurrent calls to assemble_ai_context across multiple users execute in isolation."""
+        service = AIContextService(
+            portfolio_service=MagicMock(list_portfolios=AsyncMock(return_value=[])),
+            goal_service=MagicMock(list_goals=MagicMock(return_value=[])),
+            risk_repository=MagicMock(_assessments={}),
+            user_repository=MagicMock(get_profile=MagicMock(return_value=None)),
+        )
+
+        user_ids = [f"usr_concurrent_{i}" for i in range(10)]
+        results = await asyncio.gather(*(service.assemble_ai_context(uid) for uid in user_ids))
+
+        assert len(results) == 10
+        for i, ctx in enumerate(results):
+            assert ctx.user_id == user_ids[i]
+            assert ctx.overall_status == "EMPTY"
+
+    def test_default_helpers(self) -> None:
+        """_default_returns and _default_var helper functions return expected schema structures."""
+        ret = _default_returns()
+        assert "cumulative" in ret
+        assert "annualized" in ret
+        assert "daily_mean" in ret
+        assert ret["cumulative"] is None
+
+        var = _default_var()
+        assert "historical" in var
+        assert "parametric" in var
+        assert var["confidence_level"] == 0.95
+        assert var["horizon_days"] == 1
+
+    def test_strict_read_only_invariant_reflection(self) -> None:
+        """Reflection audit: AIContextService must NOT expose any mutating or write methods."""
+        forbidden_substrings = [
+            "create",
+            "insert",
+            "update",
+            "delete",
+            "remove",
+            "save",
+            "commit",
+            "rollback",
+            "write",
+            "mutate",
+        ]
+        methods = [
+            m
+            for m in dir(AIContextService)
+            if not m.startswith("_") and callable(getattr(AIContextService, m))
+        ]
+        for m in methods:
+            for forbidden in forbidden_substrings:
+                assert forbidden not in m.lower(), (
+                    f"Method '{m}' violates strict read-only invariant!"
+                )

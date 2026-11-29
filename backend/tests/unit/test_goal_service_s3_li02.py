@@ -5,7 +5,12 @@ from decimal import Decimal
 
 import pytest
 
-from app.schemas.sprint4_paper_goals import GoalContributionResponse, GoalResponse
+from app.schemas.sprint4_paper_goals import (
+    GoalContributionCreateRequest,
+    GoalContributionResponse,
+    GoalCreateRequest,
+    GoalResponse,
+)
 from app.services.goal_service import (
     MONTHLY_CONTRIBUTION_FORMULA_SUMMARY,
     GoalService,
@@ -230,3 +235,51 @@ def test_invalid_inputs_are_rejected_explicitly() -> None:
         calculate_required_monthly_contribution(Decimal("1000"), Decimal("0"), 12, Decimal("-0.5"))
     with pytest.raises(ValueError, match="finite"):
         calculate_required_monthly_contribution(Decimal("NaN"), Decimal("0"), 12, Decimal("0"))
+
+
+def test_record_contribution_effective_as_of_date_default() -> None:
+    """Verifies that record_contribution defaults progress to contribution_date when as_of unset."""
+    service = GoalService()
+    uid = "test_user_contrib_date_default"
+    goal = service.create_goal(
+        uid,
+        GoalCreateRequest(
+            title="House Down Payment",
+            target_amount=Decimal("1200.00"),
+            current_amount=Decimal("0.00"),
+            horizon_years=1,
+            monthly_contribution=Decimal("100.00"),
+            expected_annual_return_pct=Decimal("0.0"),
+            target_date=date(2027, 11, 28),
+        ),
+    )
+    # 1. Unset as_of_date: progress is computed as of contribution_date (12 months remaining)
+    contrib_res = service.record_contribution(
+        uid,
+        goal.goal_id,
+        GoalContributionCreateRequest(
+            amount=Decimal("600.00"),
+            contribution_date=date(2026, 11, 28),
+            note="Bonus",
+        ),
+    )
+    assert contrib_res is not None
+    assert contrib_res.progress.months_remaining == 12
+    assert contrib_res.progress.required_monthly_contribution == Decimal("50.00")
+    assert contrib_res.progress.is_on_track is True
+
+    # 2. Explicit as_of_date overrides contribution_date (2027-05-28 -> 6 months remaining)
+    contrib_res_override = service.record_contribution(
+        uid,
+        goal.goal_id,
+        GoalContributionCreateRequest(
+            amount=Decimal("100.00"),
+            contribution_date=date(2026, 11, 28),
+            note="Additional",
+        ),
+        as_of_date=date(2027, 5, 28),
+    )
+    assert contrib_res_override is not None
+    assert contrib_res_override.progress.months_remaining == 6
+    # Remaining: 1200 - 700 = 500; 500 / 6 = 83.33
+    assert contrib_res_override.progress.required_monthly_contribution == Decimal("83.33")
