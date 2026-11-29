@@ -115,6 +115,9 @@ def test_live_postgres_hybrid_retrieval_and_tenant_isolation():
                 self._vec = target_vector
                 self.dimension = EXPECTED_DIMENSION
 
+            def embed_text(self, text: str) -> list[float]:
+                return self._vec
+
             def embed(self, text: str) -> list[float]:
                 return self._vec
 

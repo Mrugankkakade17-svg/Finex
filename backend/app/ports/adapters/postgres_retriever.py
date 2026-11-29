@@ -292,7 +292,12 @@ class PostgresRetriever(Retriever):
 
         # 1. Generate query embedding
         try:
-            query_vec = self._embedding_port.embed_text(clean_query)
+            if hasattr(self._embedding_port, "embed_text"):
+                query_vec = self._embedding_port.embed_text(clean_query)
+            elif hasattr(self._embedding_port, "embed"):
+                query_vec = getattr(self._embedding_port, "embed")(clean_query)
+            else:
+                raise AttributeError("Embedding adapter must provide embed_text or embed method.")
         except Exception as exc:
             raise EmbeddingRetrievalError(f"Failed to generate query embedding: {exc}") from exc
 
