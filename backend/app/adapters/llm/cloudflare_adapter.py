@@ -103,6 +103,13 @@ class CloudflareLLMAdapter(LLMProvider):
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
         """Call Cloudflare Workers AI with header auth, privacy scrubbing, and validation."""
+        from app.routers.ops_hardening import is_flag_enabled
+
+        if not is_flag_enabled("FEATURE_PROVIDER_CLOUDFLARE"):
+            raise ProviderConnectionError(
+                "Cloudflare hosted provider is disabled by operational kill switch."
+            )
+
         if not self.api_token or not self.account_id:
             raise ProviderAuthenticationError(
                 "Cloudflare API credentials not configured "

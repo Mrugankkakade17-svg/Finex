@@ -99,6 +99,11 @@ class OllamaLLMAdapter(LLMProvider):
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
         """Call Ollama /api/chat with timeout, error translation, and schema validation."""
+        from app.routers.ops_hardening import is_flag_enabled
+
+        if not is_flag_enabled("FEATURE_PROVIDER_OLLAMA"):
+            raise ProviderConnectionError("Ollama provider is disabled by operational kill switch.")
+
         client = self._get_client()
         should_close = self._external_client is None
 

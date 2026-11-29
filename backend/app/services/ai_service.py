@@ -98,6 +98,16 @@ class AIService:
         Process chat query through safety refusal guardrails and educational retriever.
         Refuses direct buy/sell/predict/guarantee advice.
         """
+        from app.core.exceptions import FeatureDisabledException
+        from app.routers.ops_hardening import is_flag_enabled
+
+        if not is_flag_enabled("FEATURE_AI_ASSISTANT"):
+            raise FeatureDisabledException(
+                feature_name="AI Assistant",
+                message="AI assistant is temporarily unavailable: disabled by administrator.",
+                error_code="FEATURE_DISABLED",
+            )
+
         conv_id = conversation_id or f"conv-{uuid4().hex}"
         msg_id = f"msg-{uuid4().hex}"
         lower_query = query.lower()

@@ -452,6 +452,23 @@ class CorpusEmbeddingJob:
 
     def run(self) -> CorpusEmbeddingJobResult:
         """Execute the chunking and embedding pipeline across all registered documents."""
+        from app.routers.ops_hardening import is_flag_enabled
+
+        if not is_flag_enabled("FEATURE_JOB_EMBED_CORPUS"):
+            logger.warning("Corpus embedding job skipped: FEATURE_JOB_EMBED_CORPUS is disabled.")
+            model_meta = self._embedding_port.get_metadata()
+            return CorpusEmbeddingJobResult(
+                total_documents_discovered=0,
+                total_documents_processed=0,
+                total_chunks_created=0,
+                total_chunks_upserted=0,
+                failed_documents=(),
+                model_name=model_meta.model_name,
+                model_version=model_meta.model_version or DEFAULT_MODEL_REVISION,
+                dimension=self._embedding_port.dimension,
+                duration_seconds=0.0,
+            )
+
         start_time = time.monotonic()
         logger.info("Starting Corpus Embedding Job (S5-MI01)...")
 

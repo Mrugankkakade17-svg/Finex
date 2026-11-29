@@ -88,6 +88,16 @@ async def place_order(
     principal: Principal = Depends(get_current_principal),
     service: PaperTradingService = Depends(get_paper_trading_service),
 ):
+    from app.routers.ops_hardening import is_flag_enabled
+
+    if not is_flag_enabled("FEATURE_PAPER_TRADING"):
+        return APIResponse.error(
+            message="Paper trading is temporarily unavailable: disabled by administrator.",
+            error_code="FEATURE_DISABLED",
+            status_code=503,
+            correlation_id=_correlation(request),
+        )
+
     record, created = await service.submit_order(principal.user_id, order)
     response = PaperOrder.model_validate(service.order_dict(record))
     return APIResponse.success(

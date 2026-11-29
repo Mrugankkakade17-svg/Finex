@@ -1,0 +1,603 @@
+"""Unit, Contract, Security & Boundary tests for S7-MI01:
+Feature flags as operational kill switches for AI, providers, and background jobs.
+
+Authoritative Acceptance Criteria:
+- Task ID: S7-MI01 (Issue #97)
+- Global AI kill switch prevents AI execution and returns clean 503 unavailable state
+- Provider kill switches disable specific providers without crashing cascade
+- Background job kill switches safely skip execution without business side effects
+- Execution-time flag evaluation: changes observed immediately on next execution
+- Admin-only toggle enforcement: non-admin returns 403, unauthenticated returns 401
+- Zero breaking changes to frozen routes and existing S1-MR05 endpoints
+"""
+
+from __future__ import annotations
+
+import threading
+from datetime import date
+from decimal import Decimal
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from fastapi import status
+from fastapi.testclient import TestClient
+
+from app.adapters.llm.cloudflare_adapter import CloudflareLLMAdapter
+from app.adapters.llm.composite_provider import CompositeLLMProvider
+from app.adapters.llm.deterministic_adapter import DeterministicFallbackAdapter
+from app.adapters.llm.exceptions import LLMProviderError, ProviderConnectionError
+from app.adapters.llm.groq_adapter import GroqLLMAdapter
+from app.adapters.llm.hosted_adapter import HostedLLMAdapter
+from app.adapters.llm.ollama_adapter import OllamaLLMAdapter
+from app.auth.jwt_handler import create_access_token
+from app.core.exceptions import FeatureDisabledException
+from app.jobs.embed_corpus import CorpusEmbeddingJob, CorpusEmbeddingJobResult
+from app.jobs.snapshot_portfolios import PortfolioOwner, run_daily_snapshot_job
+from app.main import app
+from app.ports.llm_provider import LLMRequest, LLMResponse
+from app.routers.ops_hardening import (
+    check_feature_enabled,
+    is_flag_enabled,
+    reset_flags_to_default,
+    set_flag,
+)
+from app.schemas.portfolio import PortfolioSummaryResponse
+from app.services.ai_service import ai_service
+
+client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def restore_flags_after_each_test():
+    """Ensure every test runs with clean default flags and resets after completion."""
+    reset_flags_to_default()
+    yield
+    reset_flags_to_default()
+
+
+def _admin_headers() -> dict[str, str]:
+    token = create_access_token(
+        data={"sub": "admin@finex.test", "user_id": 999, "roles": ["admin"]}
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _user_headers(user_id: int | str = 100) -> dict[str, str]:
+    token = create_access_token(
+        data={"sub": "user@finex.test", "user_id": user_id, "roles": ["user"]}
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
+# ===========================================================================
+# 1. Core Flag Logic & Dynamic Evaluation Tests
+# ===========================================================================
+class TestCoreFlagLogic:
+    """Validate thread-safe flag storage, dynamic evaluation, and defaults."""
+
+    def test_default_flags_are_all_enabled(self):
+        expected_flags = [
+            "FEATURE_AI_ASSISTANT",
+            "FEATURE_PAPER_TRADING",
+            "FEATURE_SPENDING_IMPORT",
+            "FEATURE_PROVIDER_OLLAMA",
+            "FEATURE_PROVIDER_GEMINI",
+            "FEATURE_PROVIDER_GROQ",
+            "FEATURE_PROVIDER_CLOUDFLARE",
+            "FEATURE_PROVIDER_DETERMINISTIC",
+            "FEATURE_JOB_EMBED_CORPUS",
+            "FEATURE_JOB_SNAPSHOT_PORTFOLIOS",
+        ]
+        for key in expected_flags:
+            assert is_flag_enabled(key) is True, f"Flag {key} should default to enabled=True"
+
+    def test_missing_flag_returns_default(self):
+        assert is_flag_enabled("FEATURE_NON_EXISTENT_XYZ", default=True) is True
+        assert is_flag_enabled("FEATURE_NON_EXISTENT_XYZ", default=False) is False
+
+    def test_set_flag_mutates_state(self):
+        assert is_flag_enabled("FEATURE_AI_ASSISTANT") is True
+        set_flag("FEATURE_AI_ASSISTANT", False)
+        assert is_flag_enabled("FEATURE_AI_ASSISTANT") is False
+        set_flag("FEATURE_AI_ASSISTANT", True)
+        assert is_flag_enabled("FEATURE_AI_ASSISTANT") is True
+
+    def test_set_non_existent_flag_raises_key_error(self):
+        with pytest.raises(KeyError, match="not found"):
+            set_flag("FEATURE_DOES_NOT_EXIST", False)
+
+    def test_reset_flags_to_default_restores_all(self):
+        set_flag("FEATURE_AI_ASSISTANT", False)
+        set_flag("FEATURE_JOB_EMBED_CORPUS", False)
+        assert is_flag_enabled("FEATURE_AI_ASSISTANT") is False
+        assert is_flag_enabled("FEATURE_JOB_EMBED_CORPUS") is False
+
+        reset_flags_to_default()
+        assert is_flag_enabled("FEATURE_AI_ASSISTANT") is True
+        assert is_flag_enabled("FEATURE_JOB_EMBED_CORPUS") is True
+
+    def test_check_feature_enabled_helper(self):
+        # Enabled flag should not raise
+        check_feature_enabled("FEATURE_AI_ASSISTANT")
+
+        # Disabled flag should raise FeatureDisabledException
+        set_flag("FEATURE_AI_ASSISTANT", False)
+        with pytest.raises(FeatureDisabledException) as exc_info:
+            check_feature_enabled("FEATURE_AI_ASSISTANT", "Grounded AI")
+        assert exc_info.value.status_code == 503
+        assert exc_info.value.error_code == "FEATURE_DISABLED"
+        assert "Grounded AI is temporarily unavailable" in exc_info.value.message
+
+    def test_concurrent_flag_reads_and_writes_are_thread_safe(self):
+        """Verify concurrency safety under high thread contention."""
+        errors: list[Exception] = []
+
+        def worker_reader(iterations: int):
+            try:
+                for _ in range(iterations):
+                    val = is_flag_enabled("FEATURE_AI_ASSISTANT")
+                    assert isinstance(val, bool)
+            except Exception as e:
+                errors.append(e)
+
+        def worker_writer(iterations: int):
+            try:
+                for i in range(iterations):
+                    set_flag("FEATURE_AI_ASSISTANT", (i % 2 == 0))
+            except Exception as e:
+                errors.append(e)
+
+        threads = [
+            threading.Thread(target=worker_reader, args=(500,)),
+            threading.Thread(target=worker_writer, args=(500,)),
+            threading.Thread(target=worker_reader, args=(500,)),
+            threading.Thread(target=worker_writer, args=(500,)),
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        assert len(errors) == 0, f"Concurrent thread errors encountered: {errors}"
+
+
+# ===========================================================================
+# 2. Global AI Kill Switch Tests (ai_assistant & ai_service)
+# ===========================================================================
+class TestGlobalAIKillSwitch:
+    """Validate global AI switch turns off conversational assistant and returns clean 503."""
+
+    def test_ai_chat_enabled_returns_200(self):
+        """When AI is enabled, normal educational responses or safe refusals succeed."""
+        payload = {"message": "Tell me about diversification in asset allocation"}
+        resp = client.post("/api/v1/ai/chat", json=payload, headers=_user_headers())
+        assert resp.status_code == status.HTTP_200_OK
+        data = resp.json()
+        assert data["success"] is True
+        assert "data" in data
+        assert data["data"]["intent"] == "CONCEPT_EDUCATION"
+
+    def test_ai_chat_disabled_returns_clean_503(self):
+        """When AI is disabled via kill switch, returns clean 503 Service Unavailable."""
+        set_flag("FEATURE_AI_ASSISTANT", False)
+
+        payload = {"message": "Tell me about diversification in asset allocation"}
+        resp = client.post("/api/v1/ai/chat", json=payload, headers=_user_headers())
+        assert resp.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+
+        data = resp.json()
+        assert data["success"] is False
+        assert data["error_code"] == "FEATURE_DISABLED"
+        assert "AI assistant is temporarily unavailable" in data["message"]
+        assert "error" in data
+        assert data["error"]["code"] == "FEATURE_DISABLED"
+
+    def test_ai_chat_toggle_effective_at_runtime_without_restart(self):
+        """Prove that toggling the flag takes effect immediately on next call."""
+        payload = {"message": "Explain compound interest"}
+
+        # 1. Enabled initially -> 200
+        resp1 = client.post("/api/v1/ai/chat", json=payload, headers=_user_headers())
+        assert resp1.status_code == 200
+
+        # 2. Disabled via admin toggle API -> 503
+        toggle_resp = client.post(
+            "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
+            params={"enabled": "false"},
+            headers=_admin_headers(),
+        )
+        assert toggle_resp.status_code == 200
+        assert toggle_resp.json()["data"]["enabled"] is False
+
+        resp2 = client.post("/api/v1/ai/chat", json=payload, headers=_user_headers())
+        assert resp2.status_code == 503
+
+        # 3. Re-enabled via admin toggle API -> 200
+        toggle_resp2 = client.post(
+            "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
+            params={"enabled": "true"},
+            headers=_admin_headers(),
+        )
+        assert toggle_resp2.status_code == 200
+        assert toggle_resp2.json()["data"]["enabled"] is True
+
+        resp3 = client.post("/api/v1/ai/chat", json=payload, headers=_user_headers())
+        assert resp3.status_code == 200
+
+    def test_ai_service_direct_call_raises_feature_disabled_when_flag_off(self):
+        """Direct call to AIService.generate_chat_response enforces kill switch."""
+        set_flag("FEATURE_AI_ASSISTANT", False)
+
+        with pytest.raises(FeatureDisabledException) as exc_info:
+            ai_service.generate_chat_response("What is DCA?", user_id="usr-123")
+        assert exc_info.value.status_code == 503
+        assert exc_info.value.error_code == "FEATURE_DISABLED"
+
+
+# ===========================================================================
+# 3. Provider-Specific Kill Switch Tests (composite_provider & adapters)
+# ===========================================================================
+class TestProviderKillSwitches:
+    """Validate that disabling specific providers skips them without crashing fallback cascade."""
+
+    @pytest.mark.asyncio
+    async def test_global_ai_switch_blocks_composite_provider(self):
+        """If global AI flag is off, CompositeLLMProvider blocks generation."""
+        set_flag("FEATURE_AI_ASSISTANT", False)
+
+        provider = CompositeLLMProvider()
+        req = LLMRequest(
+            prompt_id="test-prompt",
+            prompt_version="1.0",
+            output_schema_ref="sprint6_ai_alerts/AIChatResponse",
+            context={"query": "asset allocation"},
+        )
+        with pytest.raises(LLMProviderError, match="Global AI assistant is disabled"):
+            await provider.generate(req)
+
+        assert await provider.is_quota_available() is False
+
+    @pytest.mark.asyncio
+    async def test_ollama_disabled_cascades_to_gemini(self):
+        """Disabling Ollama skips Stage 1 and cascades directly to Gemini."""
+        set_flag("FEATURE_PROVIDER_OLLAMA", False)
+
+        mock_gemini = AsyncMock()
+        mock_gemini.generate = AsyncMock(
+            return_value=LLMResponse(
+                output={"intent": "CONCEPT_EDUCATION", "answer_text": "Gemini response"},
+                model="gemini-3.8-flash",
+                prompt_id="p1",
+                prompt_version="1.0",
+                retriever_version="v1",
+                citations=[],
+                fallback_used=True,
+            )
+        )
+        mock_gemini.is_quota_available = AsyncMock(return_value=True)
+
+        provider = CompositeLLMProvider(
+            primary_provider=AsyncMock(),  # Primary Ollama mock
+            gemini_provider=mock_gemini,
+        )
+
+        req = LLMRequest(
+            prompt_id="p1",
+            prompt_version="1.0",
+            output_schema_ref="sprint6_ai_alerts/AIChatResponse",
+            context={"query": "test query"},
+        )
+        resp = await provider.generate(req)
+        assert resp.model == "gemini-3.8-flash"
+        assert provider.last_provider_used == "hosted_fallback"
+        # Primary provider was NOT invoked
+        provider.primary_provider.generate.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_gemini_disabled_cascades_to_groq(self):
+        """Disabling Gemini skips Stage 2 and cascades to Groq."""
+        set_flag("FEATURE_PROVIDER_OLLAMA", False)
+        set_flag("FEATURE_PROVIDER_GEMINI", False)
+
+        mock_groq = AsyncMock()
+        mock_groq.generate = AsyncMock(
+            return_value=LLMResponse(
+                output={"intent": "CONCEPT_EDUCATION", "answer_text": "Groq response"},
+                model="openai/gpt-oss-120b",
+                prompt_id="p2",
+                prompt_version="1.0",
+                retriever_version="v1",
+                citations=[],
+                fallback_used=True,
+            )
+        )
+        mock_groq.is_quota_available = AsyncMock(return_value=True)
+
+        provider = CompositeLLMProvider(
+            primary_provider=AsyncMock(),
+            gemini_provider=AsyncMock(),
+            groq_provider=mock_groq,
+        )
+
+        req = LLMRequest(
+            prompt_id="p2",
+            prompt_version="1.0",
+            output_schema_ref="sprint6_ai_alerts/AIChatResponse",
+            context={"query": "test query"},
+        )
+        resp = await provider.generate(req)
+        assert resp.model == "openai/gpt-oss-120b"
+        assert provider.last_provider_used == "groq_hosted"
+        provider.primary_provider.generate.assert_not_called()
+        provider.gemini_provider.generate.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_all_hosted_disabled_cascades_to_deterministic_fallback(self):
+        """When all remote providers are disabled, cascade safely uses deterministic fallback."""
+        set_flag("FEATURE_PROVIDER_OLLAMA", False)
+        set_flag("FEATURE_PROVIDER_GEMINI", False)
+        set_flag("FEATURE_PROVIDER_GROQ", False)
+        set_flag("FEATURE_PROVIDER_CLOUDFLARE", False)
+        assert is_flag_enabled("FEATURE_PROVIDER_DETERMINISTIC") is True
+
+        provider = CompositeLLMProvider(
+            primary_provider=AsyncMock(),
+            gemini_provider=AsyncMock(),
+            groq_provider=AsyncMock(),
+            cloudflare_provider=AsyncMock(),
+        )
+
+        req = LLMRequest(
+            prompt_id="p-offline",
+            prompt_version="1.0",
+            output_schema_ref="sprint6_ai_alerts/AIChatResponse",
+            context={"query": "what is diversification?"},
+        )
+        resp = await provider.generate(req)
+        assert resp.fallback_used is True
+        assert provider.last_provider_used == "deterministic_fallback"
+
+        # None of the remote providers were touched
+        provider.primary_provider.generate.assert_not_called()
+        provider.gemini_provider.generate.assert_not_called()
+        provider.groq_provider.generate.assert_not_called()
+        provider.cloudflare_provider.generate.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_all_providers_disabled_raises_llm_provider_error(self):
+        """If every provider including deterministic fallback is disabled, fails closed."""
+        set_flag("FEATURE_PROVIDER_OLLAMA", False)
+        set_flag("FEATURE_PROVIDER_GEMINI", False)
+        set_flag("FEATURE_PROVIDER_GROQ", False)
+        set_flag("FEATURE_PROVIDER_CLOUDFLARE", False)
+        set_flag("FEATURE_PROVIDER_DETERMINISTIC", False)
+
+        provider = CompositeLLMProvider()
+        req = LLMRequest(
+            prompt_id="p-none",
+            prompt_version="1.0",
+            output_schema_ref="sprint6_ai_alerts/AIChatResponse",
+            context={"query": "test"},
+        )
+        with pytest.raises(LLMProviderError, match="All LLM providers and fallbacks are disabled"):
+            await provider.generate(req)
+
+        assert await provider.is_quota_available() is False
+
+    @pytest.mark.asyncio
+    async def test_direct_adapter_invocations_respect_kill_switches(self):
+        """Direct invocation of individual adapters respects their operational flags."""
+        req = LLMRequest(
+            prompt_id="direct",
+            prompt_version="1.0",
+            output_schema_ref="sprint6_ai_alerts/AIChatResponse",
+            context={"query": "test"},
+        )
+
+        # Ollama direct
+        set_flag("FEATURE_PROVIDER_OLLAMA", False)
+        with pytest.raises(ProviderConnectionError, match="Ollama provider is disabled"):
+            await OllamaLLMAdapter().generate(req)
+
+        # Gemini direct
+        set_flag("FEATURE_PROVIDER_GEMINI", False)
+        with pytest.raises(ProviderConnectionError, match="Gemini hosted provider is disabled"):
+            await HostedLLMAdapter(api_key="test-key").generate(req)
+
+        # Groq direct
+        set_flag("FEATURE_PROVIDER_GROQ", False)
+        with pytest.raises(ProviderConnectionError, match="Groq hosted provider is disabled"):
+            await GroqLLMAdapter(api_key="test-key").generate(req)
+
+        # Cloudflare direct
+        set_flag("FEATURE_PROVIDER_CLOUDFLARE", False)
+        with pytest.raises(ProviderConnectionError, match="Cloudflare hosted provider is disabled"):
+            await CloudflareLLMAdapter(account_id="acc", api_token="tok").generate(req)
+
+        # Deterministic direct
+        set_flag("FEATURE_PROVIDER_DETERMINISTIC", False)
+        with pytest.raises(LLMProviderError, match="Deterministic fallback provider is disabled"):
+            await DeterministicFallbackAdapter().generate(req)
+
+
+# ===========================================================================
+# 4. Background Job Kill Switch Tests (embed_corpus & snapshot_portfolios)
+# ===========================================================================
+class TestBackgroundJobKillSwitches:
+    """Validate background jobs skip execution safely without side effects when disabled."""
+
+    def test_embed_corpus_job_skipped_when_flag_disabled(self):
+        """When FEATURE_JOB_EMBED_CORPUS is False, job skips processing with zero side effects."""
+        set_flag("FEATURE_JOB_EMBED_CORPUS", False)
+
+        job = CorpusEmbeddingJob(use_fake_embeddings=True)
+        result = job.run()
+
+        assert isinstance(result, CorpusEmbeddingJobResult)
+        assert result.total_documents_discovered == 0
+        assert result.total_documents_processed == 0
+        assert result.total_chunks_created == 0
+        assert result.total_chunks_upserted == 0
+        assert result.duration_seconds == 0.0
+        assert len(result.failed_documents) == 0
+
+    def test_embed_corpus_job_runs_when_flag_enabled(self):
+        """When FEATURE_JOB_EMBED_CORPUS is True, job runs normally."""
+        assert is_flag_enabled("FEATURE_JOB_EMBED_CORPUS") is True
+
+        job = CorpusEmbeddingJob(use_fake_embeddings=True)
+        result = job.run()
+
+        assert result.total_documents_discovered > 0
+        assert result.total_chunks_created > 0
+
+    @pytest.mark.asyncio
+    async def test_snapshot_portfolios_job_skipped_when_flag_disabled(self):
+        """When FEATURE_JOB_SNAPSHOT_PORTFOLIOS is False, job skips portfolio valuation."""
+        set_flag("FEATURE_JOB_SNAPSHOT_PORTFOLIOS", False)
+
+        mock_loader = MagicMock()
+        mock_summary = AsyncMock()
+        mock_writer = MagicMock()
+
+        mock_settings = MagicMock(app_persistence="postgresql")
+        result = await run_daily_snapshot_job(
+            snapshot_date=date(2026, 11, 29),
+            settings=mock_settings,
+            portfolio_loader=mock_loader,
+            summary_provider=mock_summary,
+            snapshot_writer=mock_writer,
+        )
+
+        assert result.portfolios_snapshotted == 0
+        assert result.snapshot_date == date(2026, 11, 29)
+        mock_loader.assert_not_called()
+        mock_summary.assert_not_called()
+        mock_writer.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_snapshot_portfolios_job_runs_when_flag_enabled(self):
+        """When FEATURE_JOB_SNAPSHOT_PORTFOLIOS is True, job values and writes portfolios."""
+        assert is_flag_enabled("FEATURE_JOB_SNAPSHOT_PORTFOLIOS") is True
+
+        mock_loader = MagicMock(return_value=[PortfolioOwner("usr-1", "port-1")])
+        mock_summary = AsyncMock(
+            return_value=PortfolioSummaryResponse(
+                portfolio_id="port-1",
+                name="Test Portfolio",
+                total_value=Decimal("10000.00"),
+                total_cost=Decimal("9000.00"),
+                total_gain_loss=Decimal("1000.00"),
+                total_gain_loss_pct=Decimal("11.11"),
+                holdings_count=2,
+                currency="USD",
+                data_status="LIVE",
+                as_of="2026-11-29T12:00:00Z",
+                asset_allocation=[],
+                sector_allocation=[],
+                top_performers=[],
+            )
+        )
+        mock_writer = MagicMock(return_value=1)
+
+        mock_settings = MagicMock(app_persistence="postgresql")
+        result = await run_daily_snapshot_job(
+            snapshot_date=date(2026, 11, 29),
+            settings=mock_settings,
+            portfolio_loader=mock_loader,
+            summary_provider=mock_summary,
+            snapshot_writer=mock_writer,
+        )
+
+        assert result.portfolios_snapshotted == 1
+        mock_loader.assert_called_once()
+        mock_summary.assert_called_once()
+        mock_writer.assert_called_once()
+
+
+# ===========================================================================
+# 5. Security & Admin Authorization Tests
+# ===========================================================================
+class TestSecurityAndAdminAuthorization:
+    """Validate authentication requirements, admin-only mutation, and 403 enforcement."""
+
+    def test_list_flags_requires_authentication(self):
+        resp = client.get("/api/v1/ops/flags")
+        assert resp.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_toggle_flag_requires_authentication(self):
+        resp = client.post(
+            "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
+            params={"enabled": "false"},
+        )
+        assert resp.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_toggle_flag_non_admin_returns_403(self):
+        """Non-admin authenticated user receives HTTP 403 Forbidden."""
+        resp = client.post(
+            "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
+            params={"enabled": "false"},
+            headers=_user_headers(),
+        )
+        assert resp.status_code == status.HTTP_403_FORBIDDEN
+        assert "Admin role required" in resp.json().get("detail", "")
+
+    def test_toggle_flag_admin_succeeds(self):
+        """Admin can toggle flags successfully."""
+        resp = client.post(
+            "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
+            params={"enabled": "false"},
+            headers=_admin_headers(),
+        )
+        assert resp.status_code == status.HTTP_200_OK
+        data = resp.json()
+        assert data["success"] is True
+        assert data["data"]["enabled"] is False
+
+    def test_toggle_nonexistent_flag_returns_404(self):
+        resp = client.post(
+            "/api/v1/ops/flags/FEATURE_UNKNOWN_XYZ/toggle",
+            params={"enabled": "false"},
+            headers=_admin_headers(),
+        )
+        assert resp.status_code == status.HTTP_404_NOT_FOUND
+
+
+# ===========================================================================
+# 6. Additional Ops Kill Switch Endpoints (Paper Trading & Spending Import)
+# ===========================================================================
+class TestAdditionalOpsKillSwitches:
+    """Validate paper trading and spending import kill switches."""
+
+    def test_paper_trading_order_disabled_returns_503(self):
+        set_flag("FEATURE_PAPER_TRADING", False)
+
+        order_payload = {
+            "idempotency_key": "idem-killswitch-test-1",
+            "instrument_id": "AAPL",
+            "side": "BUY",
+            "quantity": 5,
+        }
+        resp = client.post(
+            "/api/v1/paper/orders",
+            json=order_payload,
+            headers=_user_headers(),
+        )
+        assert resp.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        data = resp.json()
+        assert data["success"] is False
+        assert data["error_code"] == "FEATURE_DISABLED"
+
+    def test_spending_import_disabled_returns_503(self):
+        set_flag("FEATURE_SPENDING_IMPORT", False)
+
+        csv_content = b"date,amount,description\n2026-10-15,45.50,Test Groceries\n"
+        resp = client.post(
+            "/api/v1/spending/imports",
+            files={"file": ("test.csv", csv_content, "text/csv")},
+            headers=_user_headers(),
+        )
+        assert resp.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        data = resp.json()
+        assert data["success"] is False
+        assert data["error_code"] == "FEATURE_DISABLED"

@@ -99,6 +99,13 @@ class GroqLLMAdapter(LLMProvider):
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
         """Call Groq /chat/completions with header auth, privacy scrubbing, and validation."""
+        from app.routers.ops_hardening import is_flag_enabled
+
+        if not is_flag_enabled("FEATURE_PROVIDER_GROQ"):
+            raise ProviderConnectionError(
+                "Groq hosted provider is disabled by operational kill switch."
+            )
+
         if not self.api_key:
             raise ProviderAuthenticationError(
                 "No API key configured for Groq hosted provider (GROQ_API_KEY is empty)",

@@ -126,6 +126,16 @@ async def import_transactions(
 ):
     """Import bounded CSV data into the authenticated user's spending account."""
     correlation_id = getattr(request.state, "correlation_id", str(uuid4()))
+
+    from app.routers.ops_hardening import is_flag_enabled
+
+    if not is_flag_enabled("FEATURE_SPENDING_IMPORT"):
+        return APIResponse.error(
+            message="Spending import is temporarily unavailable: disabled by administrator.",
+            error_code="FEATURE_DISABLED",
+            status_code=503,
+            correlation_id=correlation_id,
+        )
     content = await file.read(MAX_UPLOAD_BYTES + 1)
     await file.close()
     if len(content) > MAX_UPLOAD_BYTES:
