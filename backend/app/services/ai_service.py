@@ -589,6 +589,7 @@ class AIService:
     ) -> None:
         self.feedback_repo = feedback_repo or ai_feedback_repository
         self.conversation_repo = conversation_repo or ai_conversation_repository
+        self._has_explicit_retriever = retriever is not None
         self._retriever = retriever
         self._llm_provider = llm_provider
         self.refusal_classifier = refusal_classifier or RefusalClassifier()
@@ -651,13 +652,32 @@ class AIService:
                         title=c.source_title,
                         metadata={"section": c.section, "doc_date": c.doc_date},
                     )
-                    if any(
+                    if c.chunk_id == "chunk-edu-001" and any(
                         term in lower_q
-                        for term in ("diversif", "allocat", "volatil", "risk", "compound", "dca")
+                        for term in ("diversif", "allocat", "portfolio", "asset", "goal")
+                    ):
+                        matched.append(chunk)
+                    elif c.chunk_id == "chunk-edu-002" and any(
+                        term in lower_q for term in ("volatil", "risk", "fluctuat", "market")
+                    ):
+                        matched.append(chunk)
+                    elif c.chunk_id == "chunk-edu-003" and any(
+                        term in lower_q
+                        for term in (
+                            "compound",
+                            "dca",
+                            "dollar cost",
+                            "dollar-cost",
+                            "averag",
+                            "retire",
+                        )
                     ):
                         matched.append(chunk)
 
-                if not matched and corpus:
+                if not matched and any(
+                    term in lower_q
+                    for term in ("invest", "fund", "equity", "saving", "inflation", "finance")
+                ):
                     c = corpus[0]
                     matched.append(
                         RetrievedChunk(
@@ -787,7 +807,11 @@ class AIService:
             elif hasattr(retriever, "retrieve_sync"):
                 retrieved_chunks = retriever.retrieve_sync(query, top_k=5, user_id=user_id)
         except Exception:
-            # Fallback to static educational curriculum if database is unavailable
+            retrieved_chunks = []
+
+        # If using default retriever and database returned 0 chunks (e.g. unseeded test DB),
+        # fallback to verified educational curriculum
+        if not retrieved_chunks and not self._has_explicit_retriever:
             retrieved_chunks = self._build_static_retriever().retrieve_sync(  # type: ignore[attr-defined]
                 query, top_k=5, user_id=user_id
             )

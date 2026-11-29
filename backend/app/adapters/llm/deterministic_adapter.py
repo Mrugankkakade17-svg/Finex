@@ -111,7 +111,7 @@ class DeterministicFallbackAdapter(LLMProvider):
                 "Volatility measures the frequency and magnitude of price fluctuations over "
                 "time. Managing risk involves distinguishing between volatility and loss."
             )
-        elif "compound" in lower_q or "dca" in lower_q or "dollar cost" in lower_q:
+        elif any(k in lower_q for k in ("compound", "dca", "dollar cost", "dollar-cost", "averag")):
             topic = "dollar-cost averaging and compounding"
             explanation = (
                 "Dollar-cost averaging (DCA) commits fixed capital at disciplined intervals "

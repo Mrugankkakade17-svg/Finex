@@ -136,9 +136,9 @@ Task **S5-MI04** delivers an authoritative grounded answer pipeline for the FinE
 
 | Check | Tool / Command | Result |
 | :--- | :--- | :--- |
-| **Lint** | `ruff check app/services/ai_service.py app/routers/ai_assistant.py tests/unit/test_s5_mi04_grounded_answer.py` | **PASSED (0 errors)** |
-| **Formatting** | `ruff format --check app/services/ai_service.py app/routers/ai_assistant.py tests/unit/test_s5_mi04_grounded_answer.py` | **PASSED (3 files already formatted)** |
-| **Type Safety** | `mypy app/services/ai_service.py app/routers/ai_assistant.py tests/unit/test_s5_mi04_grounded_answer.py --ignore-missing-imports` | **PASSED (0 issues in 3 files)** |
+| **Lint** | `ruff check app/services/ai_service.py app/routers/ai_assistant.py app/adapters/llm/deterministic_adapter.py tests/unit/test_s5_mi04_grounded_answer.py` | **PASSED (0 errors)** |
+| **Formatting** | `ruff format --check app/services/ai_service.py app/routers/ai_assistant.py app/adapters/llm/deterministic_adapter.py tests/unit/test_s5_mi04_grounded_answer.py` | **PASSED (4 files already formatted)** |
+| **Type Safety** | `mypy app/services/ai_service.py app/routers/ai_assistant.py app/adapters/llm/deterministic_adapter.py tests/unit/test_s5_mi04_grounded_answer.py --ignore-missing-imports` | **PASSED (0 issues in 4 files)** |
 | **Diff Check** | `git diff --check` | **PASSED (clean)** |
 
 ---
