@@ -13,6 +13,7 @@ Authoritative Acceptance Criteria:
 
 from __future__ import annotations
 
+import logging
 import threading
 from datetime import date
 from decimal import Decimal
@@ -30,19 +31,24 @@ from app.adapters.llm.groq_adapter import GroqLLMAdapter
 from app.adapters.llm.hosted_adapter import HostedLLMAdapter
 from app.adapters.llm.ollama_adapter import OllamaLLMAdapter
 from app.auth.jwt_handler import create_access_token
+from app.config.settings import Settings
 from app.core.exceptions import FeatureDisabledException
 from app.jobs.embed_corpus import CorpusEmbeddingJob, CorpusEmbeddingJobResult
 from app.jobs.snapshot_portfolios import PortfolioOwner, run_daily_snapshot_job
 from app.main import app
 from app.ports.llm_provider import LLMRequest, LLMResponse
+from app.repositories.spending_repository import spending_repository
 from app.routers.ops_hardening import (
     check_feature_enabled,
     is_flag_enabled,
     reset_flags_to_default,
     set_flag,
 )
+from app.routers.paper import get_paper_trading_service
 from app.schemas.portfolio import PortfolioSummaryResponse
 from app.services.ai_service import ai_service
+from app.services.paper_trading_service import PaperTradingService
+from tests.support.paper_trading import FixedPaperQuotes, MemoryPaperTradingRepository
 
 client = TestClient(app)
 
@@ -332,6 +338,120 @@ class TestProviderKillSwitches:
         provider.gemini_provider.generate.assert_not_called()
 
     @pytest.mark.asyncio
+    async def test_groq_disabled_cascades_to_cloudflare(self):
+        """Disabling Groq skips Stage 3 and cascades to Cloudflare."""
+        set_flag("FEATURE_PROVIDER_OLLAMA", False)
+        set_flag("FEATURE_PROVIDER_GEMINI", False)
+        set_flag("FEATURE_PROVIDER_GROQ", False)
+
+        mock_cloudflare = AsyncMock()
+        mock_cloudflare.generate = AsyncMock(
+            return_value=LLMResponse(
+                output={"intent": "CONCEPT_EDUCATION", "answer_text": "Cloudflare response"},
+                model="@cf/meta/llama-3.1-8b-instruct",
+                prompt_id="p3",
+                prompt_version="1.0",
+                retriever_version="v1",
+                citations=[],
+                fallback_used=True,
+            )
+        )
+        mock_cloudflare.is_quota_available = AsyncMock(return_value=True)
+
+        provider = CompositeLLMProvider(
+            primary_provider=AsyncMock(),
+            gemini_provider=AsyncMock(),
+            groq_provider=AsyncMock(),
+            cloudflare_provider=mock_cloudflare,
+        )
+
+        req = LLMRequest(
+            prompt_id="p3",
+            prompt_version="1.0",
+            output_schema_ref="sprint6_ai_alerts/AIChatResponse",
+            context={"query": "test query"},
+        )
+        resp = await provider.generate(req)
+        assert resp.model == "@cf/meta/llama-3.1-8b-instruct"
+        assert provider.last_provider_used == "cloudflare_hosted"
+        provider.primary_provider.generate.assert_not_called()
+        provider.gemini_provider.generate.assert_not_called()
+        provider.groq_provider.generate.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_force_fallback_respects_deterministic_kill_switch(self):
+        """When force_fallback is active, respects FEATURE_PROVIDER_DETERMINISTIC."""
+        provider = CompositeLLMProvider(force_fallback=True)
+
+        # 1. Deterministic enabled -> quota is available and generate works
+        assert await provider.is_quota_available() is True
+        req = LLMRequest(
+            prompt_id="p-force",
+            prompt_version="1.0",
+            output_schema_ref="sprint6_ai_alerts/AIChatResponse",
+            context={"query": "test force fallback"},
+        )
+        resp = await provider.generate(req)
+        assert resp.fallback_used is True
+        assert provider.last_provider_used == "deterministic_fallback"
+
+        # 2. Deterministic disabled -> quota is unavailable and generate raises LLMProviderError
+        set_flag("FEATURE_PROVIDER_DETERMINISTIC", False)
+        assert await provider.is_quota_available() is False
+        with pytest.raises(
+            LLMProviderError,
+            match="Deterministic fallback provider is disabled",
+        ):
+            await provider.generate(req)
+
+    @pytest.mark.asyncio
+    async def test_is_quota_available_permutations(self):
+        """Validate is_quota_available across combinations of enabled/disabled flags."""
+        mock_primary = AsyncMock()
+        mock_primary.is_quota_available = AsyncMock(return_value=True)
+        mock_gemini = AsyncMock()
+        mock_gemini.is_quota_available = AsyncMock(return_value=True)
+        mock_groq = AsyncMock()
+        mock_groq.is_quota_available = AsyncMock(return_value=True)
+        mock_cf = AsyncMock()
+        mock_cf.is_quota_available = AsyncMock(return_value=True)
+
+        provider = CompositeLLMProvider(
+            primary_provider=mock_primary,
+            gemini_provider=mock_gemini,
+            groq_provider=mock_groq,
+            cloudflare_provider=mock_cf,
+        )
+
+        # Baseline: all enabled -> True
+        assert await provider.is_quota_available() is True
+
+        # Global off -> False immediately
+        set_flag("FEATURE_AI_ASSISTANT", False)
+        assert await provider.is_quota_available() is False
+        set_flag("FEATURE_AI_ASSISTANT", True)
+
+        # Primary off, Gemini has quota -> True
+        set_flag("FEATURE_PROVIDER_OLLAMA", False)
+        assert await provider.is_quota_available() is True
+
+        # Gemini off as well, Groq has quota -> True
+        set_flag("FEATURE_PROVIDER_GEMINI", False)
+        assert await provider.is_quota_available() is True
+
+        # Groq off, CF has quota -> True
+        set_flag("FEATURE_PROVIDER_GROQ", False)
+        assert await provider.is_quota_available() is True
+
+        # CF off, Deterministic has quota -> True
+        set_flag("FEATURE_PROVIDER_CLOUDFLARE", False)
+        assert await provider.is_quota_available() is True
+
+        # Deterministic off as well -> False
+        set_flag("FEATURE_PROVIDER_DETERMINISTIC", False)
+        assert await provider.is_quota_available() is False
+
+    @pytest.mark.asyncio
     async def test_all_hosted_disabled_cascades_to_deterministic_fallback(self):
         """When all remote providers are disabled, cascade safely uses deterministic fallback."""
         set_flag("FEATURE_PROVIDER_OLLAMA", False)
@@ -440,6 +560,17 @@ class TestBackgroundJobKillSwitches:
         assert result.total_chunks_upserted == 0
         assert result.duration_seconds == 0.0
         assert len(result.failed_documents) == 0
+
+    def test_embed_corpus_cli_runner_exits_zero_when_flag_disabled(self, monkeypatch):
+        """When FEATURE_JOB_EMBED_CORPUS is disabled, CLI main() exits cleanly with status 0."""
+        from app.jobs.embed_corpus import main as embed_corpus_main
+
+        set_flag("FEATURE_JOB_EMBED_CORPUS", False)
+        monkeypatch.setattr("sys.argv", ["embed_corpus.py", "--use-fake"])
+
+        with pytest.raises(SystemExit) as exc_info:
+            embed_corpus_main()
+        assert exc_info.value.code == 0
 
     def test_embed_corpus_job_runs_when_flag_enabled(self):
         """When FEATURE_JOB_EMBED_CORPUS is True, job runs normally."""
@@ -601,3 +732,147 @@ class TestAdditionalOpsKillSwitches:
         data = resp.json()
         assert data["success"] is False
         assert data["error_code"] == "FEATURE_DISABLED"
+
+    def test_paper_trading_kill_switch_read_only_access_and_zero_side_effects(self):
+        """When paper trading is disabled, read endpoints return 200 and no state changes."""
+        from datetime import datetime, timezone
+
+        repository = MemoryPaperTradingRepository()
+        service = PaperTradingService(
+            repository,
+            FixedPaperQuotes(price=100.0),
+            Settings(paper_trading_initial_cash=Decimal("5000.00"), paper_trading_fee_bps=10),
+            clock=lambda: datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc),
+            market_open=lambda _exchange, _now: True,
+        )
+        app.dependency_overrides[get_paper_trading_service] = lambda: service
+
+        user_hdr = _user_headers(user_id=401)
+
+        try:
+            # 1. Initially check account
+            acc_resp_before = client.get("/api/v1/paper/account", headers=user_hdr)
+            assert acc_resp_before.status_code == status.HTTP_200_OK
+            assert acc_resp_before.json()["data"]["cash_balance"] == "5000.00"
+            assert acc_resp_before.json()["data"]["positions"] == []
+
+            # 2. Disable write kill switch
+            set_flag("FEATURE_PAPER_TRADING", False)
+
+            # 3. Post order -> blocked 503
+            order_payload = {
+                "idempotency_key": "idem-killswitch-sideeffect-1",
+                "instrument_id": "AAPL",
+                "side": "BUY",
+                "quantity": 10,
+            }
+            post_resp = client.post("/api/v1/paper/orders", json=order_payload, headers=user_hdr)
+            assert post_resp.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+            assert post_resp.json()["error_code"] == "FEATURE_DISABLED"
+
+            # 4. Verify read-only endpoints remain fully functional with 200 OK
+            acc_resp_after = client.get("/api/v1/paper/account", headers=user_hdr)
+            assert acc_resp_after.status_code == status.HTTP_200_OK
+            # Verify ZERO state mutation / side effects
+            assert acc_resp_after.json()["data"]["cash_balance"] == "5000.00"
+            assert acc_resp_after.json()["data"]["positions"] == []
+
+            pos_resp = client.get("/api/v1/paper/positions", headers=user_hdr)
+            assert pos_resp.status_code == status.HTTP_200_OK
+            assert pos_resp.json()["data"] == []
+
+            # Verify repository has 0 orders
+            assert len(repository.list_orders("401", limit=10)) == 0
+        finally:
+            app.dependency_overrides.pop(get_paper_trading_service, None)
+
+    def test_spending_import_kill_switch_read_only_access_and_zero_side_effects(self):
+        """When spending import is disabled, read endpoints return 200 and no records added."""
+        user_hdr = _user_headers(user_id=502)
+        initial_txs = spending_repository.list_transactions("502")
+        initial_count = len(initial_txs)
+
+        # 1. Disable import kill switch
+        set_flag("FEATURE_SPENDING_IMPORT", False)
+
+        # 2. Post import -> blocked 503
+        csv_content = b"date,amount,description\n2026-10-15,45.50,Test Groceries\n"
+        resp = client.post(
+            "/api/v1/spending/imports",
+            files={"file": ("test.csv", csv_content, "text/csv")},
+            headers=user_hdr,
+        )
+        assert resp.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert resp.json()["error_code"] == "FEATURE_DISABLED"
+
+        # 3. Read endpoints remain operational (200 OK)
+        tx_resp = client.get("/api/v1/spending/transactions", headers=user_hdr)
+        assert tx_resp.status_code == status.HTTP_200_OK
+        assert tx_resp.json()["success"] is True
+
+        trend_resp = client.get("/api/v1/spending/trends", headers=user_hdr)
+        assert trend_resp.status_code == status.HTTP_200_OK
+        assert trend_resp.json()["success"] is True
+
+        # 4. Verify ZERO new transactions added to repository
+        assert len(spending_repository.list_transactions("502")) == initial_count
+
+
+# ===========================================================================
+# 7. Operational Audit Logging & Secret Leak Prevention Tests
+# ===========================================================================
+class TestAdminAuditLogging:
+    """Validate audit logs for flag toggling and absence of sensitive tokens."""
+
+    def test_flag_toggle_audit_logging_and_sanitization(self, caplog):
+        """Audit log records admin user_id, flag transition, correlation_id without secrets."""
+        admin_token = create_access_token(
+            data={"sub": "admin@finex.test", "user_id": 888, "roles": ["admin"]}
+        )
+        headers = {
+            "Authorization": f"Bearer {admin_token}",
+            "X-Correlation-ID": "audit-trace-corr-999",
+        }
+
+        with caplog.at_level(logging.INFO, logger="app.routers.ops_hardening"):
+            resp = client.post(
+                "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
+                params={"enabled": "false"},
+                headers=headers,
+            )
+            assert resp.status_code == status.HTTP_200_OK
+
+            # Toggle back to True
+            resp2 = client.post(
+                "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
+                params={"enabled": "true"},
+                headers=headers,
+            )
+            assert resp2.status_code == status.HTTP_200_OK
+
+        # Verify audit logs captured
+        audit_records = [
+            r
+            for r in caplog.records
+            if r.name == "app.routers.ops_hardening" and "AUDIT:" in r.getMessage()
+        ]
+        assert len(audit_records) == 2
+
+        # Check first record: True -> False
+        rec1_msg = audit_records[0].getMessage()
+        assert "FEATURE_AI_ASSISTANT" in rec1_msg
+        assert "toggled from True to False" in rec1_msg
+        assert "admin user_id=888" in rec1_msg
+        assert "correlation_id=audit-trace-corr-999" in rec1_msg
+
+        # Check second record: False -> True
+        rec2_msg = audit_records[1].getMessage()
+        assert "FEATURE_AI_ASSISTANT" in rec2_msg
+        assert "toggled from False to True" in rec2_msg
+        assert "admin user_id=888" in rec2_msg
+        assert "correlation_id=audit-trace-corr-999" in rec2_msg
+
+        # Security check: Ensure raw auth token or secret never leaks into logs
+        all_captured_text = caplog.text
+        assert admin_token not in all_captured_text
+        assert "Bearer" not in all_captured_text

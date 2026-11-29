@@ -657,6 +657,8 @@ def run_embed_corpus_job(
 
 def main() -> None:
     """CLI runner for embed_corpus job."""
+    from app.routers.ops_hardening import is_flag_enabled
+
     parser = argparse.ArgumentParser(description="FinEx S5-MI01 Corpus Chunking and Embedding Job")
     parser.add_argument(
         "--use-fake",
@@ -672,6 +674,11 @@ def main() -> None:
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+
+    if not is_flag_enabled("FEATURE_JOB_EMBED_CORPUS"):
+        logger.info("Corpus embedding job skipped: FEATURE_JOB_EMBED_CORPUS is disabled.")
+        sys.exit(0)
+
     result = run_embed_corpus_job(
         database_url=args.database_url,
         use_fake_embeddings=args.use_fake,

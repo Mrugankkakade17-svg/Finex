@@ -393,6 +393,11 @@ class CompositeLLMProvider(LLMProvider):
         if not is_flag_enabled("FEATURE_AI_ASSISTANT"):
             return False
 
+        if self.force_fallback:
+            if is_flag_enabled("FEATURE_PROVIDER_DETERMINISTIC"):
+                return await self.deterministic_fallback.is_quota_available()
+            return False
+
         if (
             self.enable_primary
             and is_flag_enabled("FEATURE_PROVIDER_OLLAMA")

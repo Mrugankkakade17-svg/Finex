@@ -13,11 +13,13 @@
   - Feature flags operational kill switches implemented across AI assistant, LLM providers, and background jobs.
   - Global AI kill switch returns clean HTTP 503 unavailable state (`FEATURE_DISABLED`).
   - Provider kill switches skip disabled stages cleanly and cascade to subsequent providers.
-  - Background job kill switches exit immediately with zero side effects, zero DB writes, and zero errors.
+  - Background job kill switches exit immediately with zero side effects, zero DB writes, and zero errors (including CLI runner exit code 0).
   - Flag mutations restricted to authenticated administrators (`admin` role).
   - Multi-threaded concurrency safety guaranteed (`threading.RLock`).
+  - Read-only endpoints remain fully operational (200 OK) when write kill switches are active, ensuring zero state mutations.
+  - Audit logging records admin user ID, state transitions, and correlation ID with zero secret leakage.
   - Zero breaking changes to frozen routes and zero new external SDKs or secondary databases.
-  - Full CLI verification passing: `pytest` (28/28 passed), `ruff check`, `ruff format`, `mypy` (win32 & linux).
+  - Full CLI verification passing: `pytest` (35/35 passed), `ruff check`, `ruff format`, `mypy` (win32 & linux).
 
 ---
 
@@ -66,17 +68,17 @@ S1-MR05 introduced `/api/v1/ops` with feature flag observability and admin-scope
 | `backend/app/routers/ops_hardening.py` | Modified | Added `RLock`, all 10 authoritative flags, `is_flag_enabled`, `set_flag`, `reset_flags_to_default`, `check_feature_enabled`, and structured audit logging |
 | `backend/app/routers/ai_assistant.py` | Modified | Added runtime check for `FEATURE_AI_ASSISTANT` in `/api/v1/ai/chat` returning HTTP 503 |
 | `backend/app/services/ai_service.py` | Modified | Added check for `FEATURE_AI_ASSISTANT` raising `FeatureDisabledException` |
-| `backend/app/adapters/llm/composite_provider.py` | Modified | Added kill switch checks across `FEATURE_AI_ASSISTANT` and all 5 provider stages in `generate()` and `is_quota_available()` |
+| `backend/app/adapters/llm/composite_provider.py` | Modified | Added kill switch checks across `FEATURE_AI_ASSISTANT` and all 5 provider stages in `generate()` and `is_quota_available()`, including `force_fallback` parity |
 | `backend/app/adapters/llm/ollama_adapter.py` | Modified | Added check for `FEATURE_PROVIDER_OLLAMA` raising `ProviderConnectionError` |
 | `backend/app/adapters/llm/hosted_adapter.py` | Modified | Added check for `FEATURE_PROVIDER_GEMINI` raising `ProviderConnectionError` |
 | `backend/app/adapters/llm/groq_adapter.py` | Modified | Added check for `FEATURE_PROVIDER_GROQ` raising `ProviderConnectionError` |
 | `backend/app/adapters/llm/cloudflare_adapter.py` | Modified | Added check for `FEATURE_PROVIDER_CLOUDFLARE` raising `ProviderConnectionError` |
 | `backend/app/adapters/llm/deterministic_adapter.py` | Modified | Added check for `FEATURE_PROVIDER_DETERMINISTIC` raising `LLMProviderError` |
-| `backend/app/jobs/embed_corpus.py` | Modified | Added check for `FEATURE_JOB_EMBED_CORPUS` returning clean 0-work result |
+| `backend/app/jobs/embed_corpus.py` | Modified | Added check for `FEATURE_JOB_EMBED_CORPUS` returning clean 0-work result and CLI runner exiting cleanly with status code 0 |
 | `backend/app/jobs/snapshot_portfolios.py` | Modified | Added check for `FEATURE_JOB_SNAPSHOT_PORTFOLIOS` returning clean 0-work result |
-| `backend/app/routers/paper.py` | Modified | Added check for `FEATURE_PAPER_TRADING` in `place_order` returning HTTP 503 |
-| `backend/app/routers/spending.py` | Modified | Added check for `FEATURE_SPENDING_IMPORT` in `import_transactions` returning HTTP 503 |
-| `backend/tests/unit/test_s7_mi01_ops_kill_switches.py` | Created | 28 comprehensive unit tests covering all flags, cascade, security, and jobs |
+| `backend/app/routers/paper.py` | Modified | Added check for `FEATURE_PAPER_TRADING` in `place_order` returning HTTP 503 while preserving read-only endpoints |
+| `backend/app/routers/spending.py` | Modified | Added check for `FEATURE_SPENDING_IMPORT` in `import_transactions` returning HTTP 503 while preserving read-only endpoints |
+| `backend/tests/unit/test_s7_mi01_ops_kill_switches.py` | Created | 35 comprehensive unit and regression tests covering all flags, cascade permutations, quota parity, audit logging integrity, read-only guarantees, and job CLI exit codes |
 
 ---
 
@@ -95,38 +97,45 @@ platform win32 -- Python 3.13.17, pytest-8.4.1, pluggy-1.7.0
 rootdir: C:\Users\ASUS\Documents\GitHub\Finex_Mrugank\backend
 configfile: pyproject.toml
 plugins: anyio-4.16.0, asyncio-1.4.0, cov-7.1.0
-collected 28 items
+collected 35 items
 
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestCoreFlagLogic::test_default_flags_are_all_enabled PASSED [  3%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestCoreFlagLogic::test_missing_flag_returns_default PASSED [  7%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestCoreFlagLogic::test_set_flag_mutates_state PASSED [ 10%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestCoreFlagLogic::test_set_non_existent_flag_raises_key_error PASSED [ 14%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestCoreFlagLogic::test_reset_flags_to_default_restores_all PASSED [ 17%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestCoreFlagLogic::test_check_feature_enabled_helper PASSED [ 21%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestCoreFlagLogic::test_concurrent_flag_reads_and_writes_are_thread_safe PASSED [ 25%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestGlobalAIKillSwitch::test_ai_chat_enabled_returns_200 PASSED [ 28%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestGlobalAIKillSwitch::test_ai_chat_disabled_returns_clean_503 PASSED [ 32%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestGlobalAIKillSwitch::test_ai_chat_toggle_effective_at_runtime_without_restart PASSED [ 35%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestGlobalAIKillSwitch::test_ai_service_direct_call_raises_feature_disabled_when_flag_off PASSED [ 39%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_global_ai_switch_blocks_composite_provider PASSED [ 42%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_ollama_disabled_cascades_to_gemini PASSED [ 46%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_gemini_disabled_cascades_to_groq PASSED [ 50%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_all_hosted_disabled_cascades_to_deterministic_fallback PASSED [ 53%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_all_providers_disabled_raises_llm_provider_error PASSED [ 57%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_direct_adapter_invocations_respect_kill_switches PASSED [ 60%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestBackgroundJobKillSwitches::test_embed_corpus_job_skipped_when_flag_disabled PASSED [ 64%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestBackgroundJobKillSwitches::test_embed_corpus_job_runs_when_flag_enabled PASSED [ 67%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestBackgroundJobKillSwitches::test_snapshot_portfolios_job_skipped_when_flag_disabled PASSED [ 71%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestBackgroundJobKillSwitches::test_snapshot_portfolios_job_runs_when_flag_enabled PASSED [ 75%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestSecurityAndAdminAuthorization::test_list_flags_requires_authentication PASSED [ 78%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestSecurityAndAdminAuthorization::test_toggle_flag_requires_authentication PASSED [ 82%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestSecurityAndAdminAuthorization::test_toggle_flag_non_admin_returns_403 PASSED [ 85%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestSecurityAndAdminAuthorization::test_toggle_flag_admin_succeeds PASSED [ 89%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestSecurityAndAdminAuthorization::test_toggle_nonexistent_flag_returns_404 PASSED [ 92%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestAdditionalOpsKillSwitches::test_paper_trading_order_disabled_returns_503 PASSED [ 96%]
-tests/unit/test_s7_mi01_ops_kill_switches.py::TestAdditionalOpsKillSwitches::test_spending_import_disabled_returns_503 PASSED [100%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestCoreFlagLogic::test_default_flags_are_all_enabled PASSED [  2%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestCoreFlagLogic::test_missing_flag_returns_default PASSED [  5%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestCoreFlagLogic::test_set_flag_mutates_state PASSED [  8%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestCoreFlagLogic::test_set_non_existent_flag_raises_key_error PASSED [ 11%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestCoreFlagLogic::test_reset_flags_to_default_restores_all PASSED [ 14%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestCoreFlagLogic::test_check_feature_enabled_helper PASSED [ 17%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestCoreFlagLogic::test_concurrent_flag_reads_and_writes_are_thread_safe PASSED [ 20%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestGlobalAIKillSwitch::test_ai_chat_enabled_returns_200 PASSED [ 22%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestGlobalAIKillSwitch::test_ai_chat_disabled_returns_clean_503 PASSED [ 25%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestGlobalAIKillSwitch::test_ai_chat_toggle_effective_at_runtime_without_restart PASSED [ 28%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestGlobalAIKillSwitch::test_ai_service_direct_call_raises_feature_disabled_when_flag_off PASSED [ 31%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_global_ai_switch_blocks_composite_provider PASSED [ 34%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_ollama_disabled_cascades_to_gemini PASSED [ 37%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_gemini_disabled_cascades_to_groq PASSED [ 40%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_groq_disabled_cascades_to_cloudflare PASSED [ 42%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_force_fallback_respects_deterministic_kill_switch PASSED [ 45%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_is_quota_available_permutations PASSED [ 48%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_all_hosted_disabled_cascades_to_deterministic_fallback PASSED [ 51%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_all_providers_disabled_raises_llm_provider_error PASSED [ 54%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestProviderKillSwitches::test_direct_adapter_invocations_respect_kill_switches PASSED [ 57%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestBackgroundJobKillSwitches::test_embed_corpus_job_skipped_when_flag_disabled PASSED [ 60%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestBackgroundJobKillSwitches::test_embed_corpus_cli_runner_exits_zero_when_flag_disabled PASSED [ 62%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestBackgroundJobKillSwitches::test_embed_corpus_job_runs_when_flag_enabled PASSED [ 65%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestBackgroundJobKillSwitches::test_snapshot_portfolios_job_skipped_when_flag_disabled PASSED [ 68%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestBackgroundJobKillSwitches::test_snapshot_portfolios_job_runs_when_flag_enabled PASSED [ 71%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestSecurityAndAdminAuthorization::test_list_flags_requires_authentication PASSED [ 74%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestSecurityAndAdminAuthorization::test_toggle_flag_requires_authentication PASSED [ 77%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestSecurityAndAdminAuthorization::test_toggle_flag_non_admin_returns_403 PASSED [ 80%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestSecurityAndAdminAuthorization::test_toggle_flag_admin_succeeds PASSED [ 82%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestSecurityAndAdminAuthorization::test_toggle_nonexistent_flag_returns_404 PASSED [ 85%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestAdditionalOpsKillSwitches::test_paper_trading_order_disabled_returns_503 PASSED [ 88%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestAdditionalOpsKillSwitches::test_spending_import_disabled_returns_503 PASSED [ 91%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestAdditionalOpsKillSwitches::test_paper_trading_kill_switch_read_only_access_and_zero_side_effects PASSED [ 94%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestAdditionalOpsKillSwitches::test_spending_import_kill_switch_read_only_access_and_zero_side_effects PASSED [ 97%]
+backend\tests\unit\test_s7_mi01_ops_kill_switches.py::TestAdminAuditLogging::test_flag_toggle_audit_logging_and_sanitization PASSED [100%]
 
-======================= 28 passed, 19 warnings in 2.65s =======================
+======================= 35 passed, 22 warnings in 2.73s =======================
 ```
 
 ### 6.2 Regression Test Suites
