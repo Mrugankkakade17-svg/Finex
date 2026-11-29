@@ -128,9 +128,10 @@ class RSSNewsProvider:
         for element in elements:
             title = _child_text(element, "title")
             url = _article_url(element, feed.url)
-            published = _published_at(
-                _child_text(element, "pubdate", "published", "updated", "date")
-            )
+            published_value = _child_text(element, "pubdate", "published", "date")
+            if published_value is None:
+                published_value = _child_text(element, "updated")
+            published = _published_at(published_value)
             if not title or not url or not published:
                 continue
             article_url = urlparse(url)
