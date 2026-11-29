@@ -1,73 +1,71 @@
-"""Authoritative local learning module, quiz attempt, and progress service."""
+"""Authoritative local learning module, quiz attempt, and progress service.
+
+All mutable user state (lesson completions, quiz attempts) is now delegated to
+LearningRepository, which persists to SQLite (local) or PostgreSQL (production).
+The read-only content catalog (modules / lessons / quizzes) remains in-process.
+"""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from threading import RLock
 from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException
+
+from app.repositories.learning_repository import LearningRepository, learning_repository
 
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-_lock = RLock()
-_modules: dict[str, dict[str, Any]] = {}
-_lesson_completion: dict[str, set[str]] = {}
-_attempts: dict[str, list[dict[str, Any]]] = {}
+# ---------------------------------------------------------------------------
+# Read-only content catalog (static seed data)
+# ---------------------------------------------------------------------------
 
-
-def _seeded_content() -> None:
-    if _modules:
-        return
-    _modules.update(
-        {
-            "budgeting-basics": {
-                "module_id": "budgeting-basics",
-                "title": "Budgeting Basics",
-                "description": "Build a practical monthly spending plan.",
+_modules: dict[str, dict[str, Any]] = {
+    "budgeting-basics": {
+        "module_id": "budgeting-basics",
+        "title": "Budgeting Basics",
+        "description": "Build a practical monthly spending plan.",
+        "order": 1,
+        "lessons": [
+            {
+                "lesson_id": "needs-wants",
+                "title": "Needs, Wants, and Goals",
+                "summary": "Separate essential spending from optional spending.",
                 "order": 1,
-                "lessons": [
-                    {
-                        "lesson_id": "needs-wants",
-                        "title": "Needs, Wants, and Goals",
-                        "summary": "Separate essential spending from optional spending.",
-                        "order": 1,
-                        "estimated_minutes": 8,
-                        "content": (
-                            "Needs are essential expenses. Wants are optional choices. "
-                            "Set goals so your plan has a clear purpose."
-                        ),
-                        "quiz_id": "needs-wants-quiz",
-                    }
-                ],
-            },
-            "privacy-and-safety": {
-                "module_id": "privacy-and-safety",
-                "title": "Privacy and Financial Safety",
-                "description": "Protect personal and financial information.",
-                "order": 2,
-                "lessons": [
-                    {
-                        "lesson_id": "protect-your-data",
-                        "title": "Protect Your Financial Data",
-                        "summary": "Recognize phishing and secure sensitive information.",
-                        "order": 1,
-                        "estimated_minutes": 10,
-                        "content": (
-                            "Never share passwords or verification codes. Verify unexpected "
-                            "messages through a trusted channel before responding."
-                        ),
-                        "quiz_id": "privacy-safety-quiz",
-                    }
-                ],
-            },
-        }
-    )
-
+                "estimated_minutes": 8,
+                "content": (
+                    "Needs are essential expenses. Wants are optional choices. "
+                    "Set goals so your plan has a clear purpose."
+                ),
+                "quiz_id": "needs-wants-quiz",
+            }
+        ],
+    },
+    "privacy-and-safety": {
+        "module_id": "privacy-and-safety",
+        "title": "Privacy and Financial Safety",
+        "description": "Protect personal and financial information.",
+        "order": 2,
+        "lessons": [
+            {
+                "lesson_id": "protect-your-data",
+                "title": "Protect Your Financial Data",
+                "summary": "Recognize phishing and secure sensitive information.",
+                "order": 1,
+                "estimated_minutes": 10,
+                "content": (
+                    "Never share passwords or verification codes. Verify unexpected "
+                    "messages through a trusted channel before responding."
+                ),
+                "quiz_id": "privacy-safety-quiz",
+            }
+        ],
+    },
+}
 
 _quizzes: dict[str, dict[str, Any]] = {
     "needs-wants-quiz": {
@@ -107,42 +105,40 @@ _quizzes: dict[str, dict[str, Any]] = {
 }
 
 
-def reset_stores() -> None:
-    with _lock:
-        _modules.clear()
-        _lesson_completion.clear()
-        _attempts.clear()
-        _seeded_content()
+# ---------------------------------------------------------------------------
+# Public API — all stateful calls delegate to repository
+# ---------------------------------------------------------------------------
+
+
+def _get_repo() -> LearningRepository:
+    """Return the active repository (swappable in tests)."""
+    return learning_repository
 
 
 def list_modules(user_id: str) -> list[dict[str, Any]]:
-    _seeded_content()
+    completed = _get_repo().get_completed_lessons(user_id)
     result: list[dict[str, Any]] = []
-    completed = _lesson_completion.get(user_id, set())
-    with _lock:
-        for module in sorted(_modules.values(), key=lambda item: item["order"]):
-            lessons = _lesson_summaries(module, completed)
-            progress = _module_progress(module, completed)
-            result.append(
-                {
-                    "module_id": module["module_id"],
-                    "title": module["title"],
-                    "description": module["description"],
-                    "order": module["order"],
-                    "lesson_count": len(lessons),
-                    "lessons": lessons,
-                    "progress_percent": progress,
-                }
-            )
+    for module in sorted(_modules.values(), key=lambda item: item["order"]):
+        lessons = _lesson_summaries(module, completed)
+        result.append(
+            {
+                "module_id": module["module_id"],
+                "title": module["title"],
+                "description": module["description"],
+                "order": module["order"],
+                "lesson_count": len(lessons),
+                "lessons": lessons,
+                "progress_percent": _module_progress(module, completed),
+            }
+        )
     return result
 
 
 def get_module(user_id: str, module_id: str) -> dict[str, Any] | None:
-    _seeded_content()
     module = _modules.get(module_id)
     if module is None:
         return None
-    completed = _lesson_completion.get(user_id, set())
+    completed = _get_repo().get_completed_lessons(user_id)
     lessons = _lesson_summaries(module, completed)
     return {
         "module_id": module["module_id"],
@@ -180,8 +176,7 @@ def _module_progress(module: dict[str, Any], completed: set[str]) -> int:
 
 
 def list_lessons(user_id: str, module_id: str | None = None) -> list[dict[str, Any]]:
-    _seeded_content()
-    completed = _lesson_completion.get(user_id, set())
+    completed = _get_repo().get_completed_lessons(user_id)
     lessons: list[dict[str, Any]] = []
     for module in sorted(_modules.values(), key=lambda item: item["order"]):
         if module_id is not None and module["module_id"] != module_id:
@@ -191,12 +186,11 @@ def list_lessons(user_id: str, module_id: str | None = None) -> list[dict[str, A
 
 
 def get_lesson(user_id: str, lesson_id: str) -> dict[str, Any] | None:
-    _seeded_content()
-    completed = _lesson_completion.get(user_id, set())
+    completed = _get_repo().get_completed_lessons(user_id)
     for module in _modules.values():
         for lesson in module["lessons"]:
             if lesson["lesson_id"] == lesson_id:
-                detail = {
+                return {
                     "lesson_id": lesson["lesson_id"],
                     "module_id": module["module_id"],
                     "title": lesson["title"],
@@ -207,20 +201,17 @@ def get_lesson(user_id: str, lesson_id: str) -> dict[str, Any] | None:
                     "content": lesson["content"],
                     "quiz_id": lesson.get("quiz_id"),
                 }
-                return detail
     return None
 
 
 def mark_lesson_complete(user_id: str, lesson_id: str) -> dict[str, Any] | None:
     if get_lesson(user_id, lesson_id) is None:
         return None
-    with _lock:
-        _lesson_completion.setdefault(user_id, set()).add(lesson_id)
+    _get_repo().mark_lesson_complete(user_id, lesson_id)
     return get_lesson(user_id, lesson_id)
 
 
 def get_quiz(quiz_id: str) -> dict[str, Any] | None:
-    _seeded_content()
     quiz = _quizzes.get(quiz_id)
     if quiz is None:
         return None
@@ -279,7 +270,7 @@ def submit_quiz(user_id: str, quiz_id: str, answers: list[dict[str, str]]) -> di
         raise HTTPException(status_code=400, detail="Answers are required for every question.")
 
     score = round(100 * correct_answers / total) if total else 0
-    attempt = {
+    attempt: dict[str, Any] = {
         "attempt_id": str(uuid4()),
         "quiz_id": quiz_id,
         "user_id": user_id,
@@ -290,21 +281,16 @@ def submit_quiz(user_id: str, quiz_id: str, answers: list[dict[str, str]]) -> di
         "results": results,
         "submitted_at": _utc_now(),
     }
-    with _lock:
-        _attempts.setdefault(user_id, []).append(attempt)
+    _get_repo().save_attempt(attempt)
     return attempt
 
 
 def get_attempt(user_id: str, attempt_id: str) -> dict[str, Any] | None:
-    for attempt in _attempts.get(user_id, []):
-        if attempt["attempt_id"] == attempt_id:
-            return attempt
-    return None
+    return _get_repo().get_attempt(user_id, attempt_id)
 
 
 def get_progress(user_id: str) -> dict[str, Any]:
-    _seeded_content()
-    completed = _lesson_completion.get(user_id, set())
+    completed = _get_repo().get_completed_lessons(user_id)
     total_lessons = sum(len(module["lessons"]) for module in _modules.values())
     completed_count = sum(
         lesson_id in completed
@@ -312,7 +298,7 @@ def get_progress(user_id: str) -> dict[str, Any]:
         for lesson in module["lessons"]
         if (lesson_id := lesson["lesson_id"])
     )
-    attempts = _attempts.get(user_id, [])
+    attempts = _get_repo().list_attempts_for_user(user_id)
     passed = sum(bool(attempt["passed"]) for attempt in attempts)
     return {
         "user_id": user_id,
@@ -324,7 +310,9 @@ def get_progress(user_id: str) -> dict[str, Any]:
     }
 
 
-# Compatibility class for service-oriented callers and unit tests.
+# ---------------------------------------------------------------------------
+# Compatibility class — keeps existing router and unit-test call-sites intact
+# ---------------------------------------------------------------------------
 class LearningService:
     def list_modules(self, user_id: str) -> list[dict[str, Any]]:
         return list_modules(user_id)
