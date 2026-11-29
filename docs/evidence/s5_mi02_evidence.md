@@ -131,22 +131,23 @@ Tenant security is strictly enforced at the SQL database layer via parameterized
 
 ```sql
 WHERE (
-    (%(user_id)s IS NOT NULL AND (
-        c.metadata->>'user_id' = %(user_id)s
-        OR c.metadata->>'uploaded_by' = %(user_id)s
+    (%(user_id)s::text IS NOT NULL AND (
+        c.metadata->>'user_id' = %(user_id)s::text
+        OR c.metadata->>'uploaded_by' = %(user_id)s::text
     ))
     OR (
-        %(include_public)s = TRUE
+        %(include_public)s::boolean = TRUE
         AND (c.metadata->>'user_id' IS NULL OR c.metadata->>'user_id' = '')
-        AND (c.metadata->>'is_private' IS NULL OR c.metadata->>'is_private' != 'true')
+        AND (c.metadata->>'uploaded_by' IS NULL OR c.metadata->>'uploaded_by' = '')
+        AND (c.metadata->>'is_private' IS NULL OR LOWER(c.metadata->>'is_private') != 'true')
     )
 )
 ```
 
 ### Security Guarantees:
-1. **Public Queries (`user_id=None`):** Excludes all user-private documents (`c.metadata->>'user_id' IS NULL`).
-2. **User-Scoped Queries (`user_id="usr_xyz"`):** Retrieves public educational corpus chunks plus chunks explicitly owned by `"usr_xyz"`.
-3. **Cross-Tenant Leakage Prevention:** The live integration test checks that User A cannot retrieve User B's documents; its execution status for this worktree is recorded in Section 7.
+1. **Public Queries (`user_id=None`):** Excludes all user-owned (`user_id` or `uploaded_by`) and private (`is_private = 'true'`) documents.
+2. **User-Scoped Queries (`user_id="usr_xyz"`):** Retrieves genuinely public educational corpus chunks plus chunks owned or uploaded by `"usr_xyz"` (`user_id` or `uploaded_by`).
+3. **Cross-Tenant Leakage Prevention:** Both `test_live_postgres_hybrid_retrieval_and_tenant_isolation` and `test_live_postgres_uploaded_by_only_tenant_isolation` verify across vector, keyword, and hybrid channels that User A and anonymous queries cannot retrieve User B's `user_id`-owned or `uploaded_by`-only documents.
 4. **Zero String Formatting:** All user inputs, filters, limits, and vector payloads are bound via psycopg query parameters.
 
 ---

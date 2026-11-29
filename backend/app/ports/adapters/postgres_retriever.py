@@ -43,6 +43,21 @@ MIN_CANDIDATE_LIMIT = 20
 MAX_QUERY_LENGTH = 4000
 MAX_TOP_K = 100
 
+# Shared database-boundary tenant isolation predicate used identically by both
+# vector and keyword retrieval SQL queries. All values remain bound parameters.
+_TENANT_ACCESS_PREDICATE = """(
+    (%(user_id)s::text IS NOT NULL AND (
+        c.metadata->>'user_id' = %(user_id)s::text
+        OR c.metadata->>'uploaded_by' = %(user_id)s::text
+    ))
+    OR (
+        %(include_public)s::boolean = TRUE
+        AND (c.metadata->>'user_id' IS NULL OR c.metadata->>'user_id' = '')
+        AND (c.metadata->>'uploaded_by' IS NULL OR c.metadata->>'uploaded_by' = '')
+        AND (c.metadata->>'is_private' IS NULL OR LOWER(c.metadata->>'is_private') != 'true')
+    )
+)"""
+
 
 # ---------------------------------------------------------------------------
 # Exception Hierarchy
@@ -318,7 +333,7 @@ class PostgresRetriever(Retriever):
 
         # 2. Parameterized SQL with database-level tenant isolation
         # Cosine distance operator <=> uses ix_document_chunks_embedding_hnsw index
-        sql = """
+        sql = f"""
             SELECT
                 c.chunk_id,
                 c.document_id,
@@ -327,18 +342,7 @@ class PostgresRetriever(Retriever):
                 c.metadata,
                 (c.embedding <=> %(query_vector)s::vector) AS distance
             FROM finex.document_chunks c
-            WHERE (
-                -- Tenant isolation: own chunks or global public corpus
-                (%(user_id)s::text IS NOT NULL AND (
-                    c.metadata->>'user_id' = %(user_id)s::text
-                    OR c.metadata->>'uploaded_by' = %(user_id)s::text
-                ))
-                OR (
-                    %(include_public)s::boolean = TRUE
-                    AND (c.metadata->>'user_id' IS NULL OR c.metadata->>'user_id' = '')
-                    AND (c.metadata->>'is_private' IS NULL OR c.metadata->>'is_private' != 'true')
-                )
-            )
+            WHERE {_TENANT_ACCESS_PREDICATE}
             AND (
                 %(index_name)s::text IS NULL
                 OR c.metadata->>'index_name' = %(index_name)s::text
@@ -431,7 +435,7 @@ class PostgresRetriever(Retriever):
 
         # Parameterized query utilizing generated search_vector and GIN index.
         # WITH query_ts ensures empty token queries (e.g. stop-words-only) return cleanly.
-        sql = """
+        sql = f"""
             WITH query_ts AS (
                 SELECT plainto_tsquery('english', %(query)s) AS tsq
             )
@@ -445,18 +449,7 @@ class PostgresRetriever(Retriever):
             FROM finex.document_chunks c, query_ts q
             WHERE q.tsq != ''::tsquery
               AND c.search_vector @@ q.tsq
-              AND (
-                  -- Tenant isolation: own chunks or global public corpus
-                  (%(user_id)s::text IS NOT NULL AND (
-                      c.metadata->>'user_id' = %(user_id)s::text
-                      OR c.metadata->>'uploaded_by' = %(user_id)s::text
-                  ))
-                  OR (
-                      %(include_public)s::boolean = TRUE
-                      AND (c.metadata->>'user_id' IS NULL OR c.metadata->>'user_id' = '')
-                      AND (c.metadata->>'is_private' IS NULL OR c.metadata->>'is_private' != 'true')
-                  )
-              )
+              AND {_TENANT_ACCESS_PREDICATE}
               AND (
                   %(index_name)s::text IS NULL
                   OR c.metadata->>'index_name' = %(index_name)s::text

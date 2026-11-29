@@ -239,10 +239,12 @@ def test_tenant_isolation_public_corpus_sql():
 
     # Check vector query tenant filter
     assert "c.metadata->>'user_id' IS NULL" in vector_sql
+    assert "c.metadata->>'uploaded_by' IS NULL" in vector_sql
     assert vector_params["user_id"] is None
 
     # Check keyword query tenant filter
     assert "c.metadata->>'user_id' IS NULL" in keyword_sql
+    assert "c.metadata->>'uploaded_by' IS NULL" in keyword_sql
     assert keyword_params["user_id"] is None
 
 
