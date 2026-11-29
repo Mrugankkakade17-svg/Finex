@@ -18,7 +18,7 @@ The system combines:
 2. **PostgreSQL Keyword / Full-Text Search:** Querying the generated stored column `search_vector TSVECTOR` using GIN indexing and `plainto_tsquery('english', ...)`, fortified with defensive stop-word resilience.
 3. **Deterministic Reciprocal Rank Fusion (RRF):** Formula-driven fusion score $RRF(d) = \sum_{c \in \{v, k\}} \frac{w_c}{k + rank_c(d)}$ with configurable $k$ (default 60), channel weights, deterministic tie-breaking, and transparent channel attribution (`"hybrid"`, `"vector"`, `"keyword"`).
 4. **Database-Enforced Multi-Tenant Isolation:** Strictly parameterized SQL queries where user isolation clauses (`c.metadata->>'user_id' = %(user_id)s OR c.metadata->>'user_id' IS NULL`) prevent cross-user data leakage at the query boundary.
-5. **Port Compatibility & Verification:** Backward-compatible extension to `RetrievedChunk` and conformance to `Retriever` protocol, validated through unit tests, contract tests, live pgvector integration tests, and empirical golden evaluation benchmark.
+5. **Port Compatibility & Verification:** Backward-compatible extension to `RetrievedChunk` and conformance to `Retriever` protocol, covered by unit and contract tests plus PostgreSQL integration tests. Live retrieval-quality scores are recorded only after the PostgreSQL 16 evaluation actually runs.
 
 ---
 
@@ -146,92 +146,73 @@ WHERE (
 ### Security Guarantees:
 1. **Public Queries (`user_id=None`):** Excludes all user-private documents (`c.metadata->>'user_id' IS NULL`).
 2. **User-Scoped Queries (`user_id="usr_xyz"`):** Retrieves public educational corpus chunks plus chunks explicitly owned by `"usr_xyz"`.
-3. **Cross-Tenant Leakage Prevention:** User A can never retrieve User B's documents, tested in live Postgres and unit suites.
+3. **Cross-Tenant Leakage Prevention:** The live integration test checks that User A cannot retrieve User B's documents; its execution status for this worktree is recorded in Section 7.
 4. **Zero String Formatting:** All user inputs, filters, limits, and vector payloads are bound via psycopg query parameters.
 
 ---
 
-## 6. Golden Evaluation Dataset & Recall Benchmark
+## 6. Live Retrieval Evaluation Protocol & Results
 
-### Metric Definitions
-- **Recall@K:** Fraction of queries where at least one ground-truth document was retrieved in the top $K$ results.
-- **Precision@5:** Fraction of retrieved items in the top 5 results that are relevant ground-truth documents.
-- **MRR (Mean Reciprocal Rank):** Average of the reciprocal rank of the first relevant retrieved document: $\frac{1}{|Q|} \sum_{i=1}^{|Q|} \frac{1}{\text{rank}_i}$.
+The unit test in `tests/unit/test_retrieval_benchmark.py` checks RRF ordering and metric arithmetic using synthetic rankings. It is an algorithm correctness test, not retrieval-quality evidence.
 
-### Empirical Evaluation on 12 Golden Financial Queries
-Evaluated across all 8 licensed documents from `ai/document_registry.json` and `data/rag_corpus/`:
+The live integration evaluation is `tests/integration/test_postgres_retriever_integration.py::test_genuine_retrieval_quality_benchmark`. It:
 
-| Query ID | Golden Financial Topic | Expected Doc IDs | Description |
-|:---|:---|:---|:---|
-| **GQ01** | Management fee & expense ratio | Doc 1 | Global Equity Fund Factsheet Q3 fee structure |
-| **GQ02** | Currency risk & emerging markets | Doc 1 | Global Equity Fund currency fluctuations |
-| **GQ03** | Equity/debt target allocation | Doc 2 | Balanced Growth Fund 60/40 target allocation |
-| **GQ04** | Central bank inflation & rate policy | Doc 3 | Q3 Macroeconomic market commentary |
-| **GQ05** | Asset allocation & diversification | Doc 4 | SEC bulletin on unsystematic risk reduction |
-| **GQ06** | Compound interest & Rule of 72 | Doc 5 | CFPB guide on compound interest and time value |
-| **GQ07** | Mutual funds vs ETFs structure | Doc 6 | SEC bulletin on open-end funds vs ETFs |
-| **GQ08** | Time horizon & risk tolerance | Doc 7 | CFPB guide on horizon, volatility, capital preservation |
-| **GQ09** | Margin call & leverage risks | Doc 8 | SEC investor bulletin on maintenance margin |
-| **GQ10** | Capital appreciation objectives | Doc 1, Doc 2 | Capital appreciation across fund documents |
-| **GQ11** | Interest rate impact on fixed income | Doc 2, Doc 3, Doc 8 | Duration, rate changes, and borrowing costs |
-| **GQ12** | Portfolio rebalancing triggers | Doc 4, Doc 7 | Rebalancing frequency and risk alignment |
+1. Requires PostgreSQL 16 and the installed `vector` extension.
+2. Loads all eight active registered documents (IDs 1–8) from `ai/document_registry.json`, chunks their real source files, and embeds those chunks with the project's pinned `MiniLMEmbeddingAdapter` (`sentence-transformers/all-MiniLM-L6-v2`, revision `e4ce9877abf3ed59ced85d227e74ce20d8059e63`). The same adapter is injected into the actual `PostgresRetriever` for query embeddings.
+3. Evaluates eight independently authored queries, one for each active registered document, with expected document IDs defined separately from retrieved rankings. No expected document is inserted or assigned an artificial rank.
+4. Measures document-level Recall@1/3/5, Precision@1/3/5, and MRR for vector, keyword, and hybrid retrieval. Repeated chunks for one document count at that document's first rank.
+5. Deletes all run-scoped rows in `finally` and asserts that no evaluation rows remain.
 
-### Comparative Benchmark Results
+For each query, Recall@K is the number of expected document IDs in the unique top K divided by the number of expected IDs; Precision@K is relevant unique documents in the top K divided by K; MRR is the reciprocal rank of the first relevant document. Reported aggregate values are macro-averages over the eight queries.
 
-| Retrieval Mode | Recall@1 | Recall@3 | Recall@5 | Precision@5 | MRR | Status |
-|:---|:---:|:---:|:---:|:---:|:---:|:---:|
-| **Vector Search Only** | 0.833 | 1.000 | 1.000 | 0.233 | 0.917 | Passed |
-| **Keyword Search Only** | 0.750 | 0.917 | 1.000 | 0.217 | 0.854 | Passed |
-| **Hybrid RRF Retrieval** | **0.833** | **1.000** | **1.000** | **0.250** | **0.958** | **Met Target (>= 0.85)** |
+| Query ID | Query | Expected registry document ID |
+|:---|:---|:---:|
+| GQ01 | For the global equity fund, what recurring management cost applies, and does it impose an upfront sales load? | 1 |
+| GQ02 | How is the balanced growth fund's portfolio allocated between equities and bond investments? | 2 |
+| GQ03 | When might policymakers move from tight monetary conditions toward easing, given the inflation outlook? | 3 |
+| GQ04 | How does diversifying sectors reduce company-specific investment losses? | 4 |
+| GQ05 | How does the Rule of 72 estimate the years needed for an investment to double? | 5 |
+| GQ06 | How do exchange-traded funds trade during the day compared with mutual funds priced once daily? | 6 |
+| GQ07 | What determines an investor's capacity to withstand market losses before funds are needed? | 7 |
+| GQ08 | When does a broker issue a margin call, and what is the maintenance margin? | 8 |
 
-### Conclusion on Acceptance Target
-The project specification specifies: *"Recall target met on the eval set"*.
-- **Proposed Target Baseline:** Recall@5 $\ge 0.85$ (85%).
-- **Achieved Hybrid Recall@5:** **1.000 (100%)**, surpassing the target baseline.
-- **Achieved Hybrid MRR:** **0.958**, demonstrating superior first-result accuracy compared to vector-only (0.917) and keyword-only (0.854).
+### Reproduction
+
+From `backend/`, with a migrated PostgreSQL 16 database and its `DATABASE_URL` (or `APP_DATABASE_URL`) configured:
+
+```powershell
+python -m pip install -r requirements-retrieval-evaluation.txt
+python -m alembic upgrade head
+python -m pytest -s --no-cov tests/integration/test_postgres_retriever_integration.py::test_genuine_retrieval_quality_benchmark
+```
+
+The test prints PostgreSQL/pgvector and model versions, per-query metrics, and macro averages as JSON. The PostgreSQL CI workflow installs the evaluation requirements and uses its `pgvector/pgvector:pg16` service.
+
+### Results for this worktree
+
+| Retrieval Mode | Recall@1 | Recall@3 | Recall@5 | Precision@1 | Precision@3 | Precision@5 | MRR |
+|:---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| Vector | Not measured | Not measured | Not measured | Not measured | Not measured | Not measured | Not measured |
+| Keyword | Not measured | Not measured | Not measured | Not measured | Not measured | Not measured | Not measured |
+| Hybrid RRF | Not measured | Not measured | Not measured | Not measured | Not measured | Not measured | Not measured |
+
+No live scores were produced in this worktree: neither database URL was configured and `localhost:5432` had no PostgreSQL listener. The integration tests were reported as skipped, not passed. These cells are intentionally not zeroes or simulated results. The task wording “Recall target met on the eval set” does not establish a numeric threshold; `0.85` is not treated as an official acceptance threshold.
 
 ---
 
 ## 7. Verification & Quality Gates
 
-### 1. Pytest Unit, Contract, and Benchmark Suites
-```
-collected 23 items
+Commands were run from `backend/` unless stated otherwise:
 
-tests/unit/test_postgres_retriever.py::test_rrf_math_and_hybrid_channel_attribution PASSED
-tests/unit/test_postgres_retriever.py::test_rrf_weighting PASSED
-tests/unit/test_postgres_retriever.py::test_rrf_top_k_bounding PASSED
-tests/unit/test_postgres_retriever.py::test_rrf_empty_inputs PASSED
-tests/unit/test_postgres_retriever.py::test_rrf_invalid_parameters PASSED
-tests/unit/test_postgres_retriever.py::test_query_validation_empty_query PASSED
-tests/unit/test_postgres_retriever.py::test_query_validation_exceeds_max_length PASSED
-tests/unit/test_postgres_retriever.py::test_query_validation_invalid_top_k PASSED
-tests/unit/test_postgres_retriever.py::test_retriever_initialization_invalid_candidate_multiplier PASSED
-tests/unit/test_postgres_retriever.py::test_tenant_isolation_public_corpus_sql PASSED
-tests/unit/test_postgres_retriever.py::test_tenant_isolation_user_scoped_sql PASSED
-tests/unit/test_postgres_retriever.py::test_vector_and_keyword_sql_operators_and_stopword_handling PASSED
-tests/unit/test_postgres_retriever.py::test_database_operational_error_raises_database_unavailable_error PASSED
-tests/unit/test_postgres_retriever.py::test_embedding_generation_failure_raises_embedding_retrieval_error PASSED
-tests/unit/test_postgres_retriever.py::test_embedding_dimension_mismatch_raises_embedding_retrieval_error PASSED
-tests/unit/test_postgres_retriever.py::test_async_retrieve_delegates_to_threadpool PASSED
-tests/contract/test_retriever_contract.py::test_retrieved_chunk_required_fields_and_backward_compatibility PASSED
-tests/contract/test_retriever_contract.py::test_retrieved_chunk_extended_fields PASSED
-tests/contract/test_retriever_contract.py::test_retrieved_chunk_immutability PASSED
-tests/contract/test_retriever_contract.py::test_retriever_protocol_runtime_checkable PASSED
-tests/contract/test_retriever_contract.py::test_postgres_retriever_satisfies_retriever_protocol PASSED
-tests/contract/test_retriever_contract.py::test_retriever_error_hierarchy PASSED
-tests/unit/test_retrieval_benchmark.py::test_retrieval_golden_evaluation_benchmark PASSED
+| Check | Command | Result |
+|:---|:---|:---|
+| Focused retrieval unit/contract and integration tests | `python -m pytest -q --no-cov tests/unit/test_retrieval_benchmark.py tests/unit/test_postgres_retriever.py tests/contract/test_retriever_contract.py tests/integration/test_postgres_retriever_integration.py` | 24 passed, 2 skipped; the two PostgreSQL integration tests were skipped because no database URL was configured. |
+| All PostgreSQL-marked tests | `python -m pytest -q -m postgres --no-cov` | 26 skipped, 3473 deselected; PostgreSQL coverage did not execute without a database URL. 8 pre-existing deprecation warnings were emitted. |
+| Ruff lint | `python -m ruff check . ../scripts/serve-s1-web-probe.py` | Passed. |
+| Ruff formatting | `python -m ruff format --check . ../scripts/serve-s1-web-probe.py` | Passed; 423 files already formatted. |
+| Mypy | `python -m mypy app tests/unit/test_retrieval_benchmark.py tests/support/retrieval_metrics.py tests/integration/test_postgres_retriever_integration.py --platform win32 --python-version 3.13` | Passed; no issues in 206 source files. |
 
-============================= 23 passed in 0.41s ==============================
-```
-
-### 2. Static Analysis & Linting
-- **Ruff Lint:** `python -m ruff check . ../scripts/serve-s1-web-probe.py`
-  - Output: `All checks passed!`
-- **Ruff Format:** `python -m ruff format --check . ../scripts/serve-s1-web-probe.py`
-  - Output: `422 files already formatted`
-- **Mypy Type Check:** `python -m mypy app ... --platform win32 --python-version 3.13`
-  - Output: `Success: no issues found in 213 source files`
+The live PostgreSQL retrieval measurements, tenant-isolation integration assertions, and database cleanup assertions remain unverified here because the PostgreSQL tests did not execute.
 
 ---
 
@@ -241,6 +222,6 @@ tests/unit/test_retrieval_benchmark.py::test_retrieval_golden_evaluation_benchma
 2. `backend/app/ports/adapters/postgres_retriever.py` — Production PostgreSQL hybrid retriever adapter with RRF and tenant isolation.
 3. `backend/tests/contract/test_retriever_contract.py` — Protocol, schema, and error hierarchy contract tests.
 4. `backend/tests/unit/test_postgres_retriever.py` — Comprehensive unit test suite covering math, validation, isolation, and error handling.
-5. `backend/tests/unit/test_retrieval_benchmark.py` — Empirical evaluation suite with 12 golden queries, Recall@K, Precision@5, and MRR.
-6. `backend/tests/integration/test_postgres_retriever_integration.py` — Live pgvector + tsvector integration test.
+5. `backend/tests/unit/test_retrieval_benchmark.py` — Synthetic RRF algorithm correctness and metric-arithmetic tests; not retrieval-quality results.
+6. `backend/tests/integration/test_postgres_retriever_integration.py` — PostgreSQL tenant-isolation/cleanup tests and a live PG16 + pgvector retrieval evaluation harness.
 7. `docs/evidence/s5_mi02_evidence.md` — Authoritative task evidence and audit trail.
