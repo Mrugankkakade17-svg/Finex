@@ -43,4 +43,3 @@ def test_learning_migration_creates_and_downgrades_tables(
     migration.downgrade()
     statements = [call.args[0] for call in recorder.execute.call_args_list]
     assert statements[-1] == "DROP TABLE IF EXISTS finex.learning_modules"
-
