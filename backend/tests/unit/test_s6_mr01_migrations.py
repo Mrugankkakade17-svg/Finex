@@ -32,11 +32,7 @@ def _columns(args: tuple[object, ...]) -> set[str]:
 
 
 def _constraints(args: tuple[object, ...]) -> dict[str, object]:
-    return {
-        item.name: item
-        for item in args
-        if hasattr(item, "name") and not hasattr(item, "type")
-    }
+    return {item.name: item for item in args if hasattr(item, "name") and not hasattr(item, "type")}
 
 
 def test_migration_revision_and_parent(monkeypatch: pytest.MonkeyPatch) -> None:
