@@ -9,7 +9,8 @@
   is stored as `url_hash`; `ON CONFLICT (url_hash) DO NOTHING` makes reruns safe.
 - Added focused tests for RSS and Atom parsing, relative Atom links, Atom's
   default alternate relation, timezone conversion, bad input, failure isolation,
-  URL hash stability, and duplicate insert handling.
+  publication-date precedence over Atom `updated`, URL hash stability, and
+  duplicate insert handling.
 
 ## Verification
 
@@ -23,7 +24,7 @@ python -m ruff format --check .
 441 files already formatted
 
 python -m pytest -q -o addopts='' tests/test_s6_mr02_ingest_news.py
-14 passed in 0.29s
+15 passed in 0.30s
 ```
 
 The full command `python -m pytest -q` remains incomplete. An earlier attempt
