@@ -9,7 +9,7 @@ from typing import Sequence, Union
 from alembic import op
 
 revision: str = "s5mr02_fx012"
-down_revision: Union[str, Sequence[str], None] = "s5pa01_ai_conversations"
+down_revision: Union[str, Sequence[str], None] = "s4li02_retirement_plans"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
