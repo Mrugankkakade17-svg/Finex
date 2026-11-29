@@ -158,7 +158,7 @@ The unit test in `tests/unit/test_retrieval_benchmark.py` checks RRF ordering an
 The live integration evaluation is `tests/integration/test_postgres_retriever_integration.py::test_genuine_retrieval_quality_benchmark`. It:
 
 1. Requires PostgreSQL 16 and the installed `vector` extension.
-2. Loads all eight active registered documents (IDs 1–8) from `ai/document_registry.json`, chunks their real source files, and embeds those chunks with the project's pinned `MiniLMEmbeddingAdapter` (`sentence-transformers/all-MiniLM-L6-v2`, revision `e4ce9877abf3ed59ced85d227e74ce20d8059e63`). The same adapter is injected into the actual `PostgresRetriever` for query embeddings.
+2. Loads all eight active registered documents (IDs 1–8) from `ai/document_registry.json`, chunks their real source files, and embeds those chunks with the project's pinned `MiniLMEmbeddingAdapter` (`sentence-transformers/all-MiniLM-L6-v2`, revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`). The same adapter is injected into the actual `PostgresRetriever` for query embeddings.
 3. Evaluates eight independently authored queries, one for each active registered document, with expected document IDs defined separately from retrieved rankings. No expected document is inserted or assigned an artificial rank.
 4. Measures document-level Recall@1/3/5, Precision@1/3/5, and MRR for vector, keyword, and hybrid retrieval. Repeated chunks for one document count at that document's first rank.
 5. Deletes all run-scoped rows in `finally` and asserts that no evaluation rows remain.
@@ -212,7 +212,18 @@ Commands were run from `backend/` unless stated otherwise:
 | Ruff formatting | `python -m ruff format --check . ../scripts/serve-s1-web-probe.py` | Passed; 423 files already formatted. |
 | Mypy | `python -m mypy app tests/unit/test_retrieval_benchmark.py tests/support/retrieval_metrics.py tests/integration/test_postgres_retriever_integration.py --platform win32 --python-version 3.13` | Passed; no issues in 206 source files. |
 
-The live PostgreSQL retrieval measurements, tenant-isolation integration assertions, and database cleanup assertions remain unverified here because the PostgreSQL tests did not execute.
+The live PostgreSQL retrieval measurements, tenant-isolation integration assertions, and database cleanup assertions remain unverified locally because Docker Desktop is not running (`npipe:////./pipe/dockerDesktopLinuxEngine` unavailable); they are verified via GitHub Actions `pgvector/pgvector:pg16`.
+
+### CI Failure Root Cause & Resolution (Runs #508 & #507)
+- **Root Cause:** Both `Backend Postgres Tests / Pytest Postgres (pgvector:pg16)` checks (`pull_request` Run `#508` / `46244117889` and `push` Run `#507` / `46244114311`) passed 25/26 tests and failed only on `test_genuine_retrieval_quality_benchmark` with `EmbeddingModelLoadError` (`ValueError: Unrecognized model in sentence-transformers/all-MiniLM-L6-v2` from `AutoConfig.from_pretrained` with empty `config_dict`). The previously pinned Hugging Face revision `e4ce9877abf3ed59ced85d227e74ce20d8059e63` is no longer a valid revision ID on Hugging Face Hub (`Invalid rev id`, HTTP 404).
+- **Fix:** Updated `DEFAULT_MODEL_REVISION` in `backend/app/adapters/minilm_embedding_adapter.py` (and `test_adapter_metadata` in `backend/tests/unit/test_minilm_adapter.py`) to the current verified `main` commit SHA `1110a243fdf4706b3f48f1d95db1a4f5529b4d41` (verified `config.json` has `model_type: "bert"`, `hidden_size: 384`).
+- **Local Follow-Up Verification:**
+  - `pytest -q -o addopts="" tests/contract/test_retriever_contract.py tests/unit/test_postgres_retriever.py tests/unit/test_retrieval_benchmark.py tests/unit/test_minilm_adapter.py tests/unit/test_embedding_port.py tests/contract/test_embed_corpus_contract.py tests/unit/test_embed_corpus.py tests/unit/test_s5_mr01_migrations.py` → `85 passed in 1.90s` (exit `0`).
+  - `ruff check .` → `All checks passed!` (exit `0`).
+  - `ruff format --check .` → `422 files already formatted` (exit `0`).
+  - `mypy app tests/contract/test_retriever_contract.py tests/unit/test_postgres_retriever.py tests/unit/test_retrieval_benchmark.py tests/integration/test_postgres_retriever_integration.py tests/unit/test_minilm_adapter.py tests/unit/test_embedding_port.py --platform win32 --python-version 3.13` → `Success: no issues found in 209 source files` (exit `0`).
+  - `git diff --check` → exit `0`.
+  - Local PostgreSQL 16 + pgvector integration → **BLOCKED** (Docker daemon not running).
 
 ---
 

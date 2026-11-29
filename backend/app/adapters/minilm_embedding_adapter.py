@@ -41,7 +41,7 @@ from app.ports.embedding_port import (
 )
 
 DEFAULT_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
-DEFAULT_MODEL_REVISION = "e4ce9877abf3ed59ced85d227e74ce20d8059e63"
+DEFAULT_MODEL_REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 EXPECTED_DIMENSION = 384
 MODEL_LICENSE = "Apache-2.0"
 

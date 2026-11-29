@@ -67,7 +67,7 @@ def test_adapter_with_fake_backend_dimension_and_norm():
 def test_adapter_metadata():
     adapter = MiniLMEmbeddingAdapter(
         model_name="sentence-transformers/all-MiniLM-L6-v2",
-        model_version="e4ce9877abf3ed59ced85d227e74ce20d8059e63",
+        model_version=DEFAULT_MODEL_REVISION,
         use_fake=True,
     )
     meta = adapter.get_metadata()
