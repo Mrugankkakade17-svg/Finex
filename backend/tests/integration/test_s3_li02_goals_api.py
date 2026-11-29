@@ -1,6 +1,7 @@
 """Integration and contract tests for S3-LI02 goals CRUD, contributions, and progress."""
 
-from datetime import datetime, timezone
+import calendar
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Generator
@@ -58,17 +59,13 @@ def test_goals_contributions_progress_crud_and_user_isolation(
     client, db_path = goal_api_client
     user_a = _auth_headers("s3-li02-user-a")
     user_b = _auth_headers("s3-li02-user-b")
-
-    # Use dynamic UTC dates 12 months apart so as_of_date matches server-side
-    # date.today() used by record_contribution() and months_remaining == 12.
-    today_utc = datetime.now(timezone.utc).date()
-    try:
-        target = today_utc.replace(year=today_utc.year + 1)
-    except ValueError:
-        target = today_utc.replace(year=today_utc.year + 1, day=28)
-    as_of_date = today_utc.isoformat()
-    target_date = target.isoformat()
-    contrib_date = as_of_date
+    today = datetime.now(timezone.utc).date()
+    target_date_str = date(
+        today.year + 1,
+        today.month,
+        min(today.day, calendar.monthrange(today.year + 1, today.month)[1]),
+    ).isoformat()
+    today_str = today.isoformat()
 
     # 1. Create a zero-return goal with explicit target_date
     created = client.post(
@@ -81,13 +78,13 @@ def test_goals_contributions_progress_crud_and_user_isolation(
             "horizon_years": 1,
             "monthly_contribution": 50,
             "expected_annual_return_pct": 0,
-            "target_date": target_date,
+            "target_date": target_date_str,
         },
     )
     assert created.status_code == 200
     created_data = created.json()["data"]
     goal_id = created_data["goal_id"]
-    assert created_data["target_date"] == target_date
+    assert created_data["target_date"] == target_date_str
     assert Decimal(created_data["projected_final_amount"]) == Decimal("600.00")
 
     # 2. Empty contributions state and initial progress check with as_of_date
@@ -97,7 +94,7 @@ def test_goals_contributions_progress_crud_and_user_isolation(
 
     initial_progress = client.get(
         f"/api/v1/goals/{goal_id}/progress",
-        params={"as_of_date": as_of_date},
+        params={"as_of_date": today_str},
         headers=user_a,
     )
     assert initial_progress.status_code == 200
@@ -113,7 +110,7 @@ def test_goals_contributions_progress_crud_and_user_isolation(
         headers=user_a,
         json={
             "amount": "600.00",
-            "contribution_date": contrib_date,
+            "contribution_date": today_str,
             "note": "Initial bonus deposit",
         },
     )
@@ -134,7 +131,7 @@ def test_goals_contributions_progress_crud_and_user_isolation(
         client.post(
             f"/api/v1/goals/{goal_id}/contributions",
             headers=user_b,
-            json={"amount": 100, "contribution_date": contrib_date},
+            json={"amount": 100, "contribution_date": today_str},
         ).status_code
         == 404
     )
@@ -167,7 +164,7 @@ def test_goals_contributions_progress_crud_and_user_isolation(
     # 6. Edge-date validation & query behavior (same-day, overdue, invalid leap date)
     same_day = client.get(
         f"/api/v1/goals/{goal_id}/progress",
-        params={"as_of_date": target_date},
+        params={"as_of_date": target_date_str},
         headers=user_a,
     )
     assert same_day.status_code == 200
@@ -224,7 +221,7 @@ def test_goals_contributions_progress_crud_and_user_isolation(
     bad_contrib = client.post(
         f"/api/v1/goals/{goal_id}/contributions",
         headers=user_a,
-        json={"amount": -10, "contribution_date": "2026-11-28"},
+        json={"amount": -10, "contribution_date": today_str},
     )
     assert bad_contrib.status_code == 422
 
