@@ -1,6 +1,10 @@
 """
 Router for Sprint 5: Privacy Controls, Consent Review, Data Export & Deletion Requests.
 Enforces non-destructive audit history and explicit confirmation.
+
+Learning data (lesson progress and quiz attempts) is included in EXPORT and
+erased on DELETE via LearningRepository, satisfying the GDPR coverage
+requirement introduced by S5-MR02.
 """
 
 from datetime import datetime, timezone
@@ -8,9 +12,11 @@ from typing import Dict, List
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from app.auth.principal import Principal, get_current_principal
 from app.core.responses import APIResponse
+from app.repositories.learning_repository import learning_repository
 from app.schemas.sprint5_privacy_spending import (
     ConsentAuditRecord,
     PrivacyActionRequest,
@@ -26,6 +32,7 @@ router = APIRouter(
 # Consent history and privacy requests are isolated by authenticated principal.
 _audit_history: Dict[str, List[ConsentAuditRecord]] = {}
 _privacy_requests: Dict[tuple[str, str], PrivacyActionResponse] = {}
+_privacy_export_bundles: Dict[tuple[str, str], dict] = {}
 
 
 def _history_for_user(user_id: str) -> List[ConsentAuditRecord]:
@@ -84,9 +91,18 @@ def handle_privacy_action(
         msg = "Consent successfully revoked. Data collection paused."
         url = None
     elif action_req.action == "EXPORT":
+        # Keep the snapshot tied to the authenticated user and request ID so the
+        # returned download URL serves the data captured for this export request.
+        _privacy_export_bundles[(principal.user_id, req_id)] = {
+            "request_id": req_id,
+            "exported_at": now_iso,
+            "learning": learning_repository.export_user_data(principal.user_id),
+        }
         msg = "Data export bundle queued. Ready for secure download."
         url = f"/api/v1/privacy/export-bundle/{req_id}.json"
     else:  # DELETE
+        # Erase learning progress and quiz attempts as part of GDPR erasure.
+        learning_repository.delete_user_data(principal.user_id)
         msg = (
             "Controlled account erasure requested. "
             "Retained under auditable quarantine per compliance rules."
@@ -107,4 +123,20 @@ def handle_privacy_action(
         message="Privacy action recorded",
         data=response_data.model_dump(),
         correlation_id=correlation_id,
+    )
+
+
+@router.get("/export-bundle/{request_id}.json", summary="Download a privacy export bundle")
+def download_privacy_export_bundle(
+    request_id: str,
+    request: Request,
+    principal: Principal = Depends(get_current_principal),
+):
+    """Return the export snapshot only to the user who requested it."""
+    bundle = _privacy_export_bundles.get((principal.user_id, request_id))
+    if bundle is None:
+        raise HTTPException(status_code=404, detail="Export bundle not found")
+    return JSONResponse(
+        content=bundle,
+        headers={"Content-Disposition": f'attachment; filename="{request_id}.json"'},
     )

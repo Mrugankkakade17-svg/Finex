@@ -36,6 +36,7 @@ from app.routers.consent_profile import router as consent_profile_router
 from app.routers.demo import router as demo_router
 from app.routers.goals import router as goals_router
 from app.routers.health import router as health_router
+from app.routers.learning import router as learning_router
 from app.routers.local_application import router as local_application_router
 from app.routers.local_foundation import router as local_foundation_router
 from app.routers.local_portfolio import router as local_portfolio_router
@@ -149,6 +150,7 @@ def create_app(
     application.include_router(goals_router)
     application.include_router(privacy_router)
     application.include_router(spending_router)
+    application.include_router(learning_router)
     application.include_router(ai_assistant_router)
     application.include_router(alerts_router)
     application.include_router(ops_hardening_router)
