@@ -60,7 +60,7 @@ def test_list_modules_returns_envelope(learning_client: TestClient) -> None:
     resp = learning_client.get("/api/v1/learning/modules", headers=_auth("u1"))
     assert resp.status_code == 200
     data = resp.json()
-    assert data["status"] == "success"
+    assert data["success"] is True
     assert isinstance(data["data"], list)
     assert len(data["data"]) >= 1
 

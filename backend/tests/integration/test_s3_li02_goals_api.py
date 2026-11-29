@@ -1,5 +1,6 @@
 """Integration and contract tests for S3-LI02 goals CRUD, contributions, and progress."""
 
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Generator
@@ -58,11 +59,15 @@ def test_goals_contributions_progress_crud_and_user_isolation(
     user_a = _auth_headers("s3-li02-user-a")
     user_b = _auth_headers("s3-li02-user-b")
 
-    # Use fixed future dates that are always 12 months apart so the test
-    # never becomes stale relative to the current date.
-    # target_date is 12 months after as_of_date, so months_remaining == 12.
-    as_of_date = "2027-11-28"
-    target_date = "2028-11-28"
+    # Use dynamic UTC dates 12 months apart so as_of_date matches server-side
+    # date.today() used by record_contribution() and months_remaining == 12.
+    today_utc = datetime.now(timezone.utc).date()
+    try:
+        target = today_utc.replace(year=today_utc.year + 1)
+    except ValueError:
+        target = today_utc.replace(year=today_utc.year + 1, day=28)
+    as_of_date = today_utc.isoformat()
+    target_date = target.isoformat()
     contrib_date = as_of_date
 
     # 1. Create a zero-return goal with explicit target_date
