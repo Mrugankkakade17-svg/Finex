@@ -384,7 +384,7 @@ class TestCitationVerification:
             "",
             123,
             {"chunk_id": "chunk-asset-alloc-01"},
-            {"invalid_key": "chunk-volatility-02"},
+            {"unrecognized_field": "chunk-volatility-02"},
         ]
         verified = citation_verifier.verify_citations(candidates, sample_retrieved_chunks)
         assert len(verified) == 1
