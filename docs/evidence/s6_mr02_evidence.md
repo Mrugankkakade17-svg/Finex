@@ -7,8 +7,9 @@
 - Added `backend/app/jobs/ingest_news.py` to fetch configured feeds and insert into
   the S6-MR01 `finex.news_articles` table. SHA-256 of the canonical article URL
   is stored as `url_hash`; `ON CONFLICT (url_hash) DO NOTHING` makes reruns safe.
-- Added focused tests for RSS and Atom parsing, timezone conversion, bad input,
-  failure isolation, URL hash stability, and duplicate insert handling.
+- Added focused tests for RSS and Atom parsing, relative Atom links, Atom's
+  default alternate relation, timezone conversion, bad input, failure isolation,
+  URL hash stability, and duplicate insert handling.
 
 ## Verification
 
@@ -19,18 +20,21 @@ python -m ruff check .
 All checks passed!
 
 python -m pytest -q -o addopts='' tests/test_s6_mr02_ingest_news.py
-12 passed in 0.20s
+14 passed in 0.25s
 ```
 
-The full command `python -m pytest -q` was attempted twice. The first run
-reached 72% of the collected tests without reporting a failure, but was stopped
-because the full suite was taking too long. A diagnostic rerun collected 3,584
-tests, passed its initial store-contract cases, then made no progress at
+The full command `python -m pytest -q` remains incomplete. An earlier attempt
+reached 72% before being stopped because it was taking too long. A later
+diagnostic run collected 3,584 tests, then stalled at
 `tests/contract/test_auth_contract.py::TestSuccessEnvelope::test_google_callback_success_shape`.
-That run was stopped after waiting for progress. The full-suite result remains
-incomplete and is not claimed as passing. No live RSS service or PostgreSQL
-database was used in the focused tests; the provider network and insert writer
-were exercised with deterministic test doubles.
+Running that single test with pytest's faulthandler showed it blocked while
+Starlette's `TestClient` initialized AnyIO's asyncio portal: Python 3.14.7 was
+waiting in Windows `socket.accept()` while creating the Proactor event loop's
+internal socket pair. This local environment limitation prevented the full
+suite from reaching completion; the full suite is not reported as passing.
+No live RSS service or PostgreSQL database was used in the focused tests; the
+provider network and insert writer were exercised with deterministic test
+doubles.
 
 ## Feed configuration
 
