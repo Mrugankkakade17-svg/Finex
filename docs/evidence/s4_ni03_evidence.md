@@ -22,6 +22,9 @@
      - Interactive Life Events builder (`data-testid="life-events-panel"`) supporting up to 25 future inflows/outflows with present-value adjustment preview (`data-testid="whatif-events-breakdown"`).
      - Interactive SVG **Baseline vs Life-Event Trajectory Chart** (`data-testid="whatif-comparison-chart"`) showing scenario `p10–p90` / `p25–p75` bands, scenario `p50`, baseline `p50`, vertical life-event markers (`data-testid="life-event-marker"`), month scrubber (`#twin-month-scrubber`), and accessible **Comparison Table** toggle (`data-testid="toggle-whatif-table"` / `data-testid="whatif-comparison-table"`).
    - Wired API integration (`GET /api/v1/twin`, `POST /api/v1/twin/what-if`) with Bearer token forwarding and owner-scoped 401/403/422 handling.
+   - Uses the shared active-platform bearer-token helper, with session-storage fallback, for local and real API sessions.
+   - Ignores superseded snapshot requests and only clears loading state for the latest snapshot request.
+   - Disables all scenario controls while a What-If submission is pending, keeping results associated with the submitted input snapshot.
 
 2. **[frontend-react/src/App.tsx](../../frontend-react/src/App.tsx) & [frontend-react/src/components/LocalApplicationShell.tsx](../../frontend-react/src/components/LocalApplicationShell.tsx)** *(PR #183 Review Resolution)*
    - Registered the guarded `/digital-twin` route inside `<LocalApplicationGuard>` in `App.tsx`.
@@ -52,16 +55,15 @@ npm.cmd run build
   - Exited with code `0` (no errors).
 - **Targeted `App.digitalTwin` + `DigitalTwinPage` suites (`npm.cmd test -- --watchAll=false src/App.digitalTwin.test.tsx src/pages/DigitalTwinPage.test.tsx`):**
   - `Test Suites: 2 passed, 2 total`
-  - `Tests: 15 passed, 15 total`
-  - `Time: 11.98 s`
+  - `Tests: 18 passed, 18 total`
 - **Full Jest test suite (`npm.cmd test -- --watchAll=false --maxWorkers=2`):**
   - `Test Suites: 43 passed, 43 total`
-  - `Tests: 899 passed, 899 total`
+  - `Tests: 902 passed, 902 total`
   - `Snapshots: 0 total`
-  - `Time: 41.333 s`
+  - `Time: 53.136 s`
 - **Production build (`npm.cmd run build`):**
   - `Compiled successfully.`
-  - `build/static/js/main.7fd94e4e.js` (`272.02 kB` gzip)
+  - `build/static/js/main.affb9b25.js` (`272.13 kB` gzip)
   - `build/static/css/main.d3edfb0d.css` (`7.19 kB` gzip)
 
 ## 3. Git & PR Reference

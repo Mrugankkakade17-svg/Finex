@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getActivePlatformBearerToken } from '../services/platformApi';
 import {
   AlertTriangle,
   BarChart3,
@@ -137,7 +138,7 @@ export interface DigitalTwinServiceConfig {
 }
 
 export interface DigitalTwinClient {
-  getSnapshot: (asOfDate?: string) => Promise<TwinSnapshot>;
+  getSnapshot: (asOfDate?: string, signal?: AbortSignal) => Promise<TwinSnapshot>;
   simulateWhatIf: (input: WhatIfScenarioInput) => Promise<WhatIfScenarioResult>;
 }
 
@@ -217,12 +218,12 @@ let fixtureSnapshotStore: TwinSnapshot | null = {
 function defaultAuthToken(): string | null {
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
-      return window.sessionStorage.getItem('finex_access_token');
+      return getActivePlatformBearerToken() ?? window.sessionStorage.getItem('finex_access_token');
     }
   } catch {
-    return null;
+    return getActivePlatformBearerToken();
   }
-  return null;
+  return getActivePlatformBearerToken();
 }
 
 export function getDigitalTwinConfig(): DigitalTwinServiceConfig {
@@ -964,14 +965,14 @@ async function twinApiRequest(
 }
 
 export const digitalTwinService: DigitalTwinClient = {
-  getSnapshot: async (asOfDate?: string): Promise<TwinSnapshot> => {
+  getSnapshot: async (asOfDate?: string, signal?: AbortSignal): Promise<TwinSnapshot> => {
     const config = getDigitalTwinConfig();
     if (config.mode === 'api') {
       const qs =
         asOfDate && asOfDate.trim().length > 0
           ? `?as_of_date=${encodeURIComponent(asOfDate.trim())}`
           : '';
-      const { status, ok, payload } = await twinApiRequest(`/api/v1/twin${qs}`);
+      const { status, ok, payload } = await twinApiRequest(`/api/v1/twin${qs}`, { signal });
       if (status === 401 || status === 403) {
         throw new Error(
           'Authentication required to access your owner-scoped digital twin snapshot.'
@@ -1384,15 +1385,25 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
     initialWhatIfInput?.horizonMonths ?? DEFAULT_WHAT_IF_INPUT.horizonMonths
   );
   const [showTable, setShowTable] = useState<boolean>(false);
+  const snapshotRequestIdRef = useRef(0);
+  const snapshotAbortControllerRef = useRef<AbortController | null>(null);
 
   const config = getDigitalTwinConfig();
 
   const loadSnapshot = useCallback(
     async (overrideDate?: string) => {
+      const requestId = ++snapshotRequestIdRef.current;
+      snapshotAbortControllerRef.current?.abort();
+      const controller =
+        typeof AbortController === 'function' ? new AbortController() : null;
+      snapshotAbortControllerRef.current = controller;
       setLoading(true);
       setError(null);
       try {
-        const loaded = await client.getSnapshot(overrideDate);
+        const loaded = await client.getSnapshot(overrideDate, controller?.signal);
+        if (requestId !== snapshotRequestIdRef.current) {
+          return;
+        }
         setSnapshot(loaded);
 
         if (config.mode === 'fixture' && loaded.figures.length > 0) {
@@ -1406,12 +1417,17 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
           setWhatIfResult((prev) => prev ?? initialResult);
         }
       } catch (err) {
+        if (requestId !== snapshotRequestIdRef.current) {
+          return;
+        }
         setError(
           err instanceof Error ? err.message : 'Unable to load digital twin snapshot right now.'
         );
         setSnapshot(null);
       } finally {
-        setLoading(false);
+        if (requestId === snapshotRequestIdRef.current) {
+          setLoading(false);
+        }
       }
     },
     [client, config.mode, initialWhatIfInput]
@@ -2021,6 +2037,7 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
                 type="number"
                 min={1}
                 step="any"
+                disabled={simulating}
                 value={Number.isFinite(whatIfInput.initialValue) ? whatIfInput.initialValue : ''}
                 onChange={(e) => updateNumericField('initialValue', e.target.value)}
                 style={{
@@ -2044,6 +2061,7 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
               <select
                 id="twin-currency"
                 value={whatIfInput.currency}
+                disabled={simulating}
                 onChange={(e) => setWhatIfInput((prev) => ({ ...prev, currency: e.target.value }))}
                 style={{
                   width: '100%',
@@ -2073,6 +2091,7 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
                 id="twin-expected-return"
                 type="number"
                 step="0.5"
+                disabled={simulating}
                 value={
                   Number.isFinite(whatIfInput.expectedReturnPct)
                     ? whatIfInput.expectedReturnPct
@@ -2102,6 +2121,7 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
                 type="number"
                 min={0}
                 step="0.5"
+                disabled={simulating}
                 value={Number.isFinite(whatIfInput.volatilityPct) ? whatIfInput.volatilityPct : ''}
                 onChange={(e) => updateNumericField('volatilityPct', e.target.value)}
                 style={{
@@ -2129,6 +2149,7 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
                 type="number"
                 min={1}
                 max={1200}
+                disabled={simulating}
                 value={Number.isFinite(whatIfInput.horizonMonths) ? whatIfInput.horizonMonths : ''}
                 onChange={(e) => updateNumericField('horizonMonths', e.target.value)}
                 style={{
@@ -2154,6 +2175,7 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
                 type="number"
                 min={1}
                 max={50000}
+                disabled={simulating}
                 value={Number.isFinite(whatIfInput.numPaths) ? whatIfInput.numPaths : ''}
                 onChange={(e) => updateNumericField('numPaths', e.target.value)}
                 style={{
@@ -2178,6 +2200,7 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
                 id="twin-seed"
                 type="number"
                 min={0}
+                disabled={simulating}
                 value={Number.isFinite(whatIfInput.seed) ? whatIfInput.seed : ''}
                 onChange={(e) => updateNumericField('seed', e.target.value)}
                 style={{
@@ -2226,6 +2249,7 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
                   id="life-event-label"
                   type="text"
                   placeholder="e.g. Tuition or Bonus"
+                  disabled={simulating}
                   value={newEventLabel}
                   onChange={(e) => setNewEventLabel(e.target.value)}
                   style={{
@@ -2250,6 +2274,7 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
                   id="life-event-month"
                   type="number"
                   min={1}
+                  disabled={simulating}
                   value={newEventMonth}
                   onChange={(e) => setNewEventMonth(e.target.value)}
                   style={{
@@ -2274,6 +2299,7 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
                   id="life-event-amount"
                   type="number"
                   step="any"
+                  disabled={simulating}
                   value={newEventAmount}
                   onChange={(e) => setNewEventAmount(e.target.value)}
                   style={{
@@ -2294,6 +2320,7 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
               data-testid="add-life-event-btn"
               className="btn-secondary"
               onClick={handleAddLifeEvent}
+              disabled={simulating}
               style={{ fontSize: '0.8rem', padding: '7px 12px', justifyContent: 'center' }}
             >
               <Plus size={14} /> Add Life Event
@@ -2338,6 +2365,7 @@ export const DigitalTwinPage: React.FC<DigitalTwinPageProps> = ({
                       className="btn-secondary"
                       aria-label={`Remove ${evt.label}`}
                       onClick={() => handleRemoveLifeEvent(evt.id)}
+                      disabled={simulating}
                       style={{ padding: '5px 8px', color: '#fca5a5' }}
                     >
                       <Trash2 size={13} />

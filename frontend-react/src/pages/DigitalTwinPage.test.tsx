@@ -1,5 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { setActiveLocalSessionToken } from '../services/platformApi';
 import {
   DEFAULT_TWIN_SNAPSHOT,
   DEFAULT_WHAT_IF_INPUT,
@@ -98,6 +99,7 @@ describe('DigitalTwinPage UI states, SIMULATED banner & API contracts', () => {
   afterEach(() => {
     resetDigitalTwinServiceConfig();
     resetFixtureDigitalTwinSnapshot(DEFAULT_TWIN_SNAPSHOT);
+    setActiveLocalSessionToken(null);
   });
 
   test('always renders SIMULATED banner and handles loading and retryable error states', async () => {
@@ -210,6 +212,128 @@ describe('DigitalTwinPage UI states, SIMULATED banner & API contracts', () => {
     expect(await screen.findByTestId('whatif-validation-error')).toHaveTextContent(
       'Life event "Emergency home repair" month must be between 1 and horizon (6 months).'
     );
+  });
+
+  test('ignores superseded snapshot loads and keeps loading tied to the active request', async () => {
+    let resolveFirst!: (snapshot: typeof DEFAULT_TWIN_SNAPSHOT) => void;
+    const mockClient: DigitalTwinClient = {
+      getSnapshot: jest
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirst = resolve;
+            })
+        ),
+      simulateWhatIf: jest.fn(),
+    };
+
+    const { rerender } = render(<DigitalTwinPage client={mockClient} />);
+    expect(screen.getByTestId('twin-loading')).toBeInTheDocument();
+
+    rerender(
+      <DigitalTwinPage
+        client={{
+          getSnapshot: jest.fn().mockResolvedValue({
+            ...DEFAULT_TWIN_SNAPSHOT,
+            asOfDate: '2026-11-29',
+          }),
+          simulateWhatIf: jest.fn(),
+        }}
+      />
+    );
+    expect(await screen.findByTestId('twin-snapshot-section')).toBeInTheDocument();
+    expect(screen.getByTestId('twin-snapshot-section')).toHaveTextContent('2026-11-29');
+
+    resolveFirst({
+      ...DEFAULT_TWIN_SNAPSHOT,
+      asOfDate: '2026-11-20',
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('twin-loading')).not.toBeInTheDocument();
+      expect(screen.getByTestId('twin-snapshot-section')).toHaveTextContent('2026-11-29');
+    });
+  });
+
+  test('disables scenario fields while the submitted what-if request is pending', async () => {
+    let resolveSimulation!: (result: ReturnType<typeof runDeterministicWhatIf>) => void;
+    const mockClient: DigitalTwinClient = {
+      getSnapshot: jest.fn().mockResolvedValue(DEFAULT_TWIN_SNAPSHOT),
+      simulateWhatIf: jest.fn().mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolveSimulation = resolve;
+          })
+      ),
+    };
+
+    render(<DigitalTwinPage client={mockClient} />);
+    await screen.findByTestId('twin-snapshot-section');
+
+    fireEvent.click(screen.getByTestId('run-whatif-btn'));
+    expect(screen.getByLabelText('Starting Value')).toBeDisabled();
+    expect(screen.getByLabelText('Horizon (Months)')).toBeDisabled();
+    expect(screen.getByLabelText('Event Label')).toBeDisabled();
+    expect(screen.getByTestId('run-whatif-btn')).toBeDisabled();
+
+    resolveSimulation(runDeterministicWhatIf(DEFAULT_WHAT_IF_INPUT));
+    await waitFor(() => {
+      expect(screen.getByTestId('run-whatif-btn')).not.toBeDisabled();
+      expect(screen.getByLabelText('Starting Value')).not.toBeDisabled();
+    });
+  });
+
+  test('uses the active local platform bearer token when API session storage is empty', async () => {
+    setActiveLocalSessionToken('memory-local-twin-token');
+    const mockFetch = jest.fn().mockResolvedValue({
+      status: 200,
+      ok: true,
+      json: async () => ({
+        success: true,
+        message: 'Digital twin snapshot retrieved',
+        data: {
+          as_of_date: '2026-11-28',
+          figures: [],
+          combined_net_worth: null,
+          combined_net_worth_note: 'Not calculated',
+          runway: {
+            cash_amount: '0',
+            cash_label: 'persistent paper account cash',
+            monthly_expenses_estimate: '0',
+            monthly_expenses_period_days: 90,
+            estimated_months: null,
+            as_of_date: '2026-11-28',
+            status: 'INSUFFICIENT_SPENDING_HISTORY',
+          },
+          liabilities: {
+            reported_amount: null,
+            currency: null,
+            items: [],
+            complete: false,
+            note: 'Liability records are unavailable.',
+          },
+          excluded_sources: [],
+        },
+        meta: { dataStatus: 'CACHED' },
+      }),
+    });
+
+    configureDigitalTwinService({
+      mode: 'api',
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    render(<DigitalTwinPage />);
+
+    expect(await screen.findByTestId('twin-empty')).toBeInTheDocument();
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/twin'),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer memory-local-twin-token',
+        }),
+      })
+    );
+    setActiveLocalSessionToken(null);
   });
 
   test('integrates with /api/v1/twin and /api/v1/twin/what-if in API mode with Bearer auth and isolation errors', async () => {
