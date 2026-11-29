@@ -14,6 +14,7 @@ const links = [
   { path: '/watchlist', label: 'Watchlist' },
   { path: '/paper-trading', label: 'Paper Trading' },
   { path: '/suitability', label: 'Suitability' },
+  { path: '/digital-twin', label: 'Digital Twin' },
   { path: '/goals', label: 'Goal Planning' },
   { path: '/spending', label: 'Spending Trends' },
   { path: '/chat', label: 'AI Assistant' },
