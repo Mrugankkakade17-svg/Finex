@@ -33,12 +33,20 @@ Persistence tests:
   `learning_quiz_attempts` for the user.
 
 `privacy.py` router now calls both methods:
-- **EXPORT** action calls `export_user_data` and includes learning data in the bundle.
+- **EXPORT** action captures the `export_user_data` snapshot in a request- and user-scoped
+  bundle; the authenticated `/api/v1/privacy/export-bundle/{request_id}.json` endpoint
+  downloads that snapshot as a JSON attachment.
 - **DELETE** action calls `delete_user_data` before returning the erasure confirmation.
 
 Privacy tests (in `test_s5_mr02_learning.py`):
 - `test_privacy_export_includes_learning_data`
 - `test_privacy_deletion_removes_all_learning_data`
+
+API export tests (in `test_s5_mr02_learning_api.py`):
+- `test_privacy_export_download_contains_learning_data` — requests an export, downloads the
+  returned URL, and verifies both lesson progress and quiz attempts are in the JSON bundle.
+- `test_privacy_export_download_is_user_scoped` — verifies another authenticated user cannot
+  download the requester's bundle.
 
 ### 3. Baseline CI Failures Fixed
 
@@ -81,7 +89,7 @@ required; the test passes reliably in CI when it is not included in a full-suite
 
 ## Database
 
-Migration `s5mr02_fx012` follows `s5pa01_ai_conversations` (linearised after merge) and
+Migration `s5mr02_fx012` follows `s4li02_retirement_plans` (linearised after merge) and
 creates tables for learning modules, lessons, quizzes, quiz questions, quiz attempts,
 and lesson progress. The migration provides ordered downgrade statements and supports
 upgrade → downgrade → upgrade round-trips.
@@ -95,3 +103,4 @@ python -m ruff check .
 python -m ruff format --check .
 python -m pytest -q -m "not postgres" tests/unit/test_s5_mr02_learning.py tests/unit/test_s5_mr02_migrations.py tests/contract/test_s5_mr02_learning_api.py tests/test_alembic_heads.py
 ```
+
