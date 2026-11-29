@@ -57,4 +57,10 @@ Result: passed (`All checks passed!`)
 python -m pytest -q
 ```
 
-Result: `48 failed, 3435 passed, 28 skipped, 2 xfailed, 2 xpassed`. All 48 failures are in unrelated PowerShell launcher tests; the environment blocks script execution under its current PowerShell execution policy. The focused learning tests pass independently. No launcher code or tests were changed as part of S5-NI01.
+Result: `3483 passed, 28 skipped, 2 xfailed, 2 xpassed` (82.69% coverage; 2490 warnings). PowerShell launchers required a process-scoped execution-policy bypass in this environment; the machine and user policies were not changed.
+
+The full-suite invocation was:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force; python -m pytest -q
+```
