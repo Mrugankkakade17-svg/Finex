@@ -5,7 +5,6 @@ from __future__ import annotations
 from uuid import uuid4
 
 from ai.fraud.redaction import redact_sensitive_data
-
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from app.auth.principal import Principal, get_current_principal
 from app.core.responses import APIResponse
