@@ -44,6 +44,9 @@ def test_retirement_projection_is_deterministic_and_inflates_expenses():
         {"retirement_age": 35},
         {"life_expectancy": 65},
         {"monthly_expenses": "NaN"},
+        {"monthly_expenses": "0.001"},
+        {"monthly_expenses": "0.005"},
+        {"current_corpus": "100.001"},
         {"expected_annual_return_pct": "31"},
     ],
 )

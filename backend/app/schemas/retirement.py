@@ -13,7 +13,7 @@ class RetirementPlanCreateRequest(BaseModel):
     life_expectancy: int = Field(default=90, ge=60, le=120)
     current_corpus: Decimal = Field(default=Decimal("0"), ge=0)
     monthly_contribution: Decimal = Field(default=Decimal("0"), ge=0)
-    monthly_expenses: Decimal = Field(gt=0)
+    monthly_expenses: Decimal = Field(ge=Decimal("0.01"))
     expected_annual_return_pct: Decimal = Field(ge=0, le=30)
     inflation_pct: Decimal = Field(ge=0, le=20)
     withdrawal_rate_pct: Decimal = Field(default=Decimal("4"), gt=0, le=10)
@@ -38,6 +38,14 @@ class RetirementPlanCreateRequest(BaseModel):
     def finite_decimal(cls, value: Decimal) -> Decimal:
         if not value.is_finite():
             raise ValueError("Values must be finite decimals.")
+        return value
+
+    @field_validator("current_corpus", "monthly_contribution", "monthly_expenses")
+    @classmethod
+    def monetary_precision(cls, value: Decimal) -> Decimal:
+        exponent = value.normalize().as_tuple().exponent
+        if isinstance(exponent, int) and exponent < -2:
+            raise ValueError("Monetary values must have at most 2 decimal places.")
         return value
 
     @model_validator(mode="after")

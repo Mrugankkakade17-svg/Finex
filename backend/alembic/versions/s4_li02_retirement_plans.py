@@ -1,7 +1,7 @@
 """S4-LI02: Persist principal-owned retirement plans.
 
 Revision ID: s4li02_retirement_plans
-Revises: s4pa01_simulation_runs
+Revises: s5mr01_fx011
 """
 
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import TIMESTAMP
 from alembic import op
 
 revision: str = "s4li02_retirement_plans"
-down_revision: Union[str, Sequence[str], None] = "s4pa01_simulation_runs"
+down_revision: Union[str, Sequence[str], None] = "s5mr01_fx011"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
