@@ -12,6 +12,7 @@ from app.auth.jwt_handler import create_access_token
 from app.config.settings import Settings
 from app.main import create_app
 from app.repositories.learning_repository import LearningRepository
+from app.routers import privacy as privacy_router
 from app.services import learning_service
 
 
@@ -140,3 +141,78 @@ def test_get_unknown_attempt_returns_404(learning_client: TestClient) -> None:
         "/api/v1/learning/attempts/00000000-0000-0000-0000-000000000000", headers=_auth("u1")
     )
     assert resp.status_code == 404
+
+
+def test_privacy_export_download_contains_learning_data(
+    learning_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = LearningRepository(tmp_path / "privacy_export.sqlite3")
+    repo.settings = Settings(app_persistence="sqlite", local_db_path=repo.db_path)
+    monkeypatch.setattr(privacy_router, "learning_repository", repo)
+    repo.mark_lesson_complete("privacy-user", "needs-wants")
+    repo.save_attempt(
+        {
+            "attempt_id": "attempt-export-1",
+            "user_id": "privacy-user",
+            "quiz_id": "needs-wants-quiz",
+            "score": 100,
+            "total_questions": 1,
+            "correct_answers": 1,
+            "passed": True,
+            "results": [
+                {
+                    "question_id": "nw-1",
+                    "selected_option_id": "a",
+                    "correct_option_id": "a",
+                    "is_correct": True,
+                }
+            ],
+            "submitted_at": "2026-11-29T00:00:00Z",
+        }
+    )
+
+    action = learning_client.post(
+        "/api/v1/privacy/action",
+        headers=_auth("privacy-user"),
+        json={"action": "EXPORT", "confirm_explicit": True},
+    )
+    assert action.status_code == 200
+    download_url = action.json()["data"]["download_url"]
+    bundle = learning_client.get(download_url, headers=_auth("privacy-user"))
+    assert bundle.status_code == 200
+    assert "attachment" in bundle.headers["content-disposition"]
+    assert bundle.json()["learning"] == {
+        "completed_lesson_ids": ["needs-wants"],
+        "quiz_attempts": [
+            {
+                "attempt_id": "attempt-export-1",
+                "user_id": "privacy-user",
+                "quiz_id": "needs-wants-quiz",
+                "score": 100,
+                "total_questions": 1,
+                "correct_answers": 1,
+                "passed": True,
+                "results": [
+                    {
+                        "question_id": "nw-1",
+                        "selected_option_id": "a",
+                        "correct_option_id": "a",
+                        "is_correct": True,
+                    }
+                ],
+                "submitted_at": "2026-11-29T00:00:00Z",
+            }
+        ],
+    }
+
+
+def test_privacy_export_download_is_user_scoped(learning_client: TestClient) -> None:
+    action = learning_client.post(
+        "/api/v1/privacy/action",
+        headers=_auth("export-owner"),
+        json={"action": "EXPORT", "confirm_explicit": True},
+    )
+    download_url = action.json()["data"]["download_url"]
+    response = learning_client.get(download_url, headers=_auth("another-user"))
+    assert response.status_code == 404
+
