@@ -270,10 +270,10 @@ def test_tenant_isolation_user_scoped_sql():
     vector_sql, vector_params = executed_queries[0]
     keyword_sql, keyword_params = executed_queries[1]
 
-    assert "c.metadata->>'user_id' = %(user_id)s" in vector_sql
+    assert "c.metadata->>'user_id' = %(user_id)s::text" in vector_sql
     assert vector_params["user_id"] == "usr_42"
 
-    assert "c.metadata->>'user_id' = %(user_id)s" in keyword_sql
+    assert "c.metadata->>'user_id' = %(user_id)s::text" in keyword_sql
     assert keyword_params["user_id"] == "usr_42"
 
 

@@ -329,20 +329,20 @@ class PostgresRetriever(Retriever):
             FROM finex.document_chunks c
             WHERE (
                 -- Tenant isolation: own chunks or global public corpus
-                (%(user_id)s IS NOT NULL AND (
-                    c.metadata->>'user_id' = %(user_id)s
-                    OR c.metadata->>'uploaded_by' = %(user_id)s
+                (%(user_id)s::text IS NOT NULL AND (
+                    c.metadata->>'user_id' = %(user_id)s::text
+                    OR c.metadata->>'uploaded_by' = %(user_id)s::text
                 ))
                 OR (
-                    %(include_public)s = TRUE
+                    %(include_public)s::boolean = TRUE
                     AND (c.metadata->>'user_id' IS NULL OR c.metadata->>'user_id' = '')
                     AND (c.metadata->>'is_private' IS NULL OR c.metadata->>'is_private' != 'true')
                 )
             )
             AND (
-                %(index_name)s IS NULL
-                OR c.metadata->>'index_name' = %(index_name)s
-                OR c.metadata->>'doc_type' = %(index_name)s
+                %(index_name)s::text IS NULL
+                OR c.metadata->>'index_name' = %(index_name)s::text
+                OR c.metadata->>'doc_type' = %(index_name)s::text
             )
             ORDER BY c.embedding <=> %(query_vector)s::vector ASC, c.chunk_id ASC
             LIMIT %(limit)s;
@@ -447,20 +447,20 @@ class PostgresRetriever(Retriever):
               AND c.search_vector @@ q.tsq
               AND (
                   -- Tenant isolation: own chunks or global public corpus
-                  (%(user_id)s IS NOT NULL AND (
-                      c.metadata->>'user_id' = %(user_id)s
-                      OR c.metadata->>'uploaded_by' = %(user_id)s
+                  (%(user_id)s::text IS NOT NULL AND (
+                      c.metadata->>'user_id' = %(user_id)s::text
+                      OR c.metadata->>'uploaded_by' = %(user_id)s::text
                   ))
                   OR (
-                      %(include_public)s = TRUE
+                      %(include_public)s::boolean = TRUE
                       AND (c.metadata->>'user_id' IS NULL OR c.metadata->>'user_id' = '')
                       AND (c.metadata->>'is_private' IS NULL OR c.metadata->>'is_private' != 'true')
                   )
               )
               AND (
-                  %(index_name)s IS NULL
-                  OR c.metadata->>'index_name' = %(index_name)s
-                  OR c.metadata->>'doc_type' = %(index_name)s
+                  %(index_name)s::text IS NULL
+                  OR c.metadata->>'index_name' = %(index_name)s::text
+                  OR c.metadata->>'doc_type' = %(index_name)s::text
               )
             ORDER BY rank_score DESC, c.chunk_id ASC
             LIMIT %(limit)s;
