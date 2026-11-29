@@ -71,9 +71,7 @@ def api() -> Iterator[tuple[TestClient, FakeFraudRepository]]:
 
 def test_analyze_returns_success_envelope_and_persists_redacted_text(api):
     client, repository = api
-    raw_message = (
-        "URGENT: share OTP 827364 or call +91 9812345670 to unblock your account."
-    )
+    raw_message = "URGENT: share OTP 827364 or call +91 9812345670 to unblock your account."
 
     response = client.post("/api/v1/fraud/analyze", json={"message": raw_message})
 
