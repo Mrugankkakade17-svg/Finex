@@ -34,8 +34,8 @@ from app.routers.auth import router as auth_router
 from app.routers.capabilities import router as capabilities_router
 from app.routers.consent_profile import router as consent_profile_router
 from app.routers.demo import router as demo_router
-from app.routers.goals import router as goals_router
 from app.routers.fraud import router as fraud_router
+from app.routers.goals import router as goals_router
 from app.routers.health import router as health_router
 from app.routers.learning import router as learning_router
 from app.routers.local_application import router as local_application_router
