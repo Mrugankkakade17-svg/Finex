@@ -87,6 +87,26 @@ def test_atom_provider_handles_namespaces_and_skips_incomplete_items(
     assert result[0].published_at == datetime(2026, 3, 2, 14, 0, tzinfo=timezone.utc)
 
 
+def test_atom_provider_prefers_published_over_updated_and_normalizes_utc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = b"""<feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><title>Publication timestamp</title>
+      <link href="https://news.example/story"/>
+      <published>2026-03-02T10:00:00-04:00</published>
+      <updated>2026-03-02T15:00:00Z</updated></entry>
+    </feed>"""
+    monkeypatch.setattr(
+        "app.ports.news_provider.urllib.request.urlopen",
+        lambda *_args, **_kwargs: BytesIO(payload),
+    )
+
+    result = RSSNewsProvider().fetch(NewsFeed("AtomWire", "https://news.example/atom"))
+
+    assert len(result) == 1
+    assert result[0].published_at == datetime(2026, 3, 2, 14, 0, tzinfo=timezone.utc)
+
+
 def test_atom_provider_prefers_relative_alternate_over_self_link(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
