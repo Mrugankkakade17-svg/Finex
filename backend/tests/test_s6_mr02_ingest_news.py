@@ -90,20 +90,18 @@ def test_atom_provider_handles_namespaces_and_skips_incomplete_items(
 def test_atom_provider_prefers_relative_alternate_over_self_link(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    payload = b'''<feed xmlns="http://www.w3.org/2005/Atom">
+    payload = b"""<feed xmlns="http://www.w3.org/2005/Atom">
       <entry><title>Relative link</title>
       <link rel="self" href="https://news.example/feeds/market.xml"/>
       <link rel="alternate" href="../stories/1"/>
       <updated>2026-03-02T10:00:00Z</updated></entry>
-    </feed>'''
+    </feed>"""
     monkeypatch.setattr(
         "app.ports.news_provider.urllib.request.urlopen",
         lambda *_args, **_kwargs: BytesIO(payload),
     )
 
-    result = RSSNewsProvider().fetch(
-        NewsFeed("AtomWire", "https://news.example/feeds/market.xml")
-    )
+    result = RSSNewsProvider().fetch(NewsFeed("AtomWire", "https://news.example/feeds/market.xml"))
 
     assert len(result) == 1
     assert result[0].url == "https://news.example/stories/1"
@@ -112,19 +110,17 @@ def test_atom_provider_prefers_relative_alternate_over_self_link(
 def test_atom_provider_treats_link_without_rel_as_alternate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    payload = b'''<feed xmlns="http://www.w3.org/2005/Atom">
+    payload = b"""<feed xmlns="http://www.w3.org/2005/Atom">
       <entry><title>Default alternate</title>
       <link href="/stories/2"/>
       <updated>2026-03-02T10:00:00Z</updated></entry>
-    </feed>'''
+    </feed>"""
     monkeypatch.setattr(
         "app.ports.news_provider.urllib.request.urlopen",
         lambda *_args, **_kwargs: BytesIO(payload),
     )
 
-    result = RSSNewsProvider().fetch(
-        NewsFeed("AtomWire", "https://news.example/feeds/market.xml")
-    )
+    result = RSSNewsProvider().fetch(NewsFeed("AtomWire", "https://news.example/feeds/market.xml"))
 
     assert len(result) == 1
     assert result[0].url == "https://news.example/stories/2"
