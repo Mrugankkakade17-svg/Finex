@@ -340,7 +340,12 @@ class GoalService:
             return None
 
         contributions = self.repository.list_contributions(user_id, existing.goal_id)
-        progress = self.calculate_goal_progress(updated_goal, contributions, as_of_date=as_of_date)
+        effective_as_of = (
+            as_of_date if as_of_date is not None else contribution_in.contribution_date
+        )
+        progress = self.calculate_goal_progress(
+            updated_goal, contributions, as_of_date=effective_as_of
+        )
         return GoalContributionRecordResponse(
             contribution=stored,
             goal=updated_goal,
