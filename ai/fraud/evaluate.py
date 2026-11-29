@@ -18,6 +18,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from ai.fraud.analyser import ScamAnalyser, scam_analyser  # noqa: E402
+from ai.fraud.redaction import redact_sensitive_data  # noqa: E402
 
 DEFAULT_DATASET_PATH = Path(__file__).resolve().parent / "eval_dataset.json"
 
@@ -142,24 +143,26 @@ def run_scam_evaluation(
             tn += 1
         elif not ground_truth_is_scam and predicted_is_scam:
             fp += 1
+            safe_excerpt = redact_sensitive_data(text).redacted_text[:80] + "..."
             failures.append(
                 {
                     "id": sample_id,
                     "type": "FALSE_POSITIVE",
                     "category": category,
-                    "text": text[:80] + "...",
+                    "text": safe_excerpt,
                     "risk_score": result.risk_score,
                     "reasons": result.reasons,
                 }
             )
         elif ground_truth_is_scam and not predicted_is_scam:
             fn += 1
+            safe_excerpt = redact_sensitive_data(text).redacted_text[:80] + "..."
             failures.append(
                 {
                     "id": sample_id,
                     "type": "FALSE_NEGATIVE",
                     "category": category,
-                    "text": text[:80] + "...",
+                    "text": safe_excerpt,
                     "risk_score": result.risk_score,
                     "reasons": result.reasons,
                 }

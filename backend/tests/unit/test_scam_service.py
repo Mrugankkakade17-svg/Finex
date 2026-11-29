@@ -135,3 +135,122 @@ class TestScamService:
             len(fresh_service.list_user_feedback(f"user_thread_{i}")) for i in range(5)
         )
         assert total_partition_sum == 50
+
+
+class TestFeedbackCommentRedaction:
+    """Regression tests verifying that PII in feedback comments is never stored (S6-MI02)."""
+
+    @pytest.fixture
+    def fresh_service(self) -> ScamService:
+        repo = FalsePositiveFeedbackRepository()
+        return ScamService(feedback_repo=repo)
+
+    def test_feedback_phone_number_redacted_in_stored_record(
+        self, fresh_service: ScamService
+    ) -> None:
+        """Phone number in comments must not appear in the stored feedback record."""
+        # Synthetic phone — not a real subscriber number
+        raw_comment = "I believe this was legitimate, please check 9812345670"
+        req = FalsePositiveFeedbackRequest(
+            analysis_id="scam_an_phone01",
+            feedback_category="LEGITIMATE_TRANSACTION",
+            user_comments=raw_comment,
+        )
+        result = fresh_service.submit_false_positive(req, user_id="user_redact_phone")
+
+        # Phone number must not appear in stored or returned comments
+        assert "9812345670" not in (result.user_comments or "")
+        # Redaction marker must be present
+        assert "[REDACTED_PHONE]" in (result.user_comments or "")
+
+    def test_feedback_phone_number_not_in_retrieved_record(
+        self, fresh_service: ScamService
+    ) -> None:
+        """Phone number must not appear when retrieving stored feedback via get_feedback."""
+        raw_comment = "My contact is 9812345670 and this was not a scam"
+        req = FalsePositiveFeedbackRequest(
+            analysis_id="scam_an_phone02",
+            feedback_category="FALSE_ALARM",
+            user_comments=raw_comment,
+        )
+        submitted = fresh_service.submit_false_positive(req, user_id="user_redact_get")
+        retrieved = fresh_service.get_feedback(submitted.feedback_id, user_id="user_redact_get")
+
+        assert retrieved is not None
+        assert "9812345670" not in (retrieved.user_comments or "")
+        assert "[REDACTED_PHONE]" in (retrieved.user_comments or "")
+
+    def test_feedback_otp_redacted_in_stored_record(self, fresh_service: ScamService) -> None:
+        """OTP code in comments must be redacted before feedback record construction."""
+        # Synthetic OTP — not a real credential
+        raw_comment = "The OTP: 827364 was sent by my bank for a valid txn"
+        req = FalsePositiveFeedbackRequest(
+            analysis_id="scam_an_otp01",
+            feedback_category="LEGITIMATE_TRANSACTION",
+            user_comments=raw_comment,
+        )
+        result = fresh_service.submit_false_positive(req, user_id="user_redact_otp")
+
+        assert "827364" not in (result.user_comments or "")
+        assert "[REDACTED_OTP_PIN]" in (result.user_comments or "")
+
+    def test_feedback_otp_not_in_retrieved_record(self, fresh_service: ScamService) -> None:
+        """OTP must not appear when retrieving stored feedback."""
+        raw_comment = "PIN is 3391 — this was my own transaction"
+        req = FalsePositiveFeedbackRequest(
+            analysis_id="scam_an_otp02",
+            feedback_category="FALSE_ALARM",
+            user_comments=raw_comment,
+        )
+        submitted = fresh_service.submit_false_positive(req, user_id="user_otp_get")
+        retrieved = fresh_service.get_feedback(submitted.feedback_id, user_id="user_otp_get")
+
+        assert retrieved is not None
+        assert "3391" not in (retrieved.user_comments or "")
+        assert "[REDACTED_OTP_PIN]" in (retrieved.user_comments or "")
+
+    def test_feedback_none_comments_preserved_as_none(self, fresh_service: ScamService) -> None:
+        """Submitting feedback with no comments must result in None user_comments."""
+        req = FalsePositiveFeedbackRequest(
+            analysis_id="scam_an_none01",
+            feedback_category="OTHER",
+            user_comments=None,
+        )
+        result = fresh_service.submit_false_positive(req, user_id="user_none_comment")
+
+        assert result.user_comments is None
+
+    def test_feedback_clean_text_comment_preserved_intact(self, fresh_service: ScamService) -> None:
+        """Non-sensitive comments must be stored without alteration."""
+        raw_comment = "This was a legitimate grocery store payment"
+        req = FalsePositiveFeedbackRequest(
+            analysis_id="scam_an_clean01",
+            feedback_category="LEGITIMATE_TRANSACTION",
+            user_comments=raw_comment,
+        )
+        result = fresh_service.submit_false_positive(req, user_id="user_clean")
+
+        # No redaction markers for clean text; comment preserved as-is
+        assert result.user_comments == raw_comment
+
+    def test_feedback_user_isolation_preserved_after_redaction_fix(
+        self, fresh_service: ScamService
+    ) -> None:
+        """User isolation must remain intact after the redaction change."""
+        # Alice submits with PII in comments
+        alice_req = FalsePositiveFeedbackRequest(
+            analysis_id="scam_an_iso_alice",
+            feedback_category="FALSE_ALARM",
+            user_comments="Call me at 9876012345",
+        )
+        alice_rec = fresh_service.submit_false_positive(alice_req, user_id="user_iso_alice")
+
+        # Bob cannot access Alice's record
+        bob_fetch = fresh_service.get_feedback(alice_rec.feedback_id, user_id="user_iso_bob")
+        assert bob_fetch is None
+
+        # Alice's record has redacted phone
+        alice_fetch = fresh_service.get_feedback(alice_rec.feedback_id, user_id="user_iso_alice")
+        assert alice_fetch is not None
+        assert "9876012345" not in (alice_fetch.user_comments or "")
+        assert "[REDACTED_PHONE]" in (alice_fetch.user_comments or "")

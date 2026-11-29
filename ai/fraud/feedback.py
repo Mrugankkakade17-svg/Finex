@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from ai.fraud.redaction import redact_sensitive_data
+
 
 @dataclass
 class FalsePositiveFeedbackRecord:
@@ -57,12 +59,18 @@ class FalsePositiveFeedbackRepository:
         feedback_id = f"fb_{uuid.uuid4().hex[:12]}"
         created_at = datetime.now(timezone.utc).isoformat()
 
+        # Redact PII/secrets from free-text comments before storage.
+        # Original unredacted comments are never persisted.
+        safe_comments = (
+            redact_sensitive_data(user_comments).redacted_text if user_comments else None
+        )
+
         record = FalsePositiveFeedbackRecord(
             feedback_id=feedback_id,
             analysis_id=analysis_id.strip(),
             user_id=user_id.strip(),
             feedback_category=feedback_category.strip(),
-            user_comments=user_comments.strip() if user_comments else None,
+            user_comments=safe_comments,
             created_at=created_at,
             status="SUBMITTED",
         )
