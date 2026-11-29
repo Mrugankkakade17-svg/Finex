@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from ai.fraud.redaction import redact_sensitive_data
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+
 from app.auth.principal import Principal, get_current_principal
 from app.core.responses import APIResponse
 from app.repositories.fraud_repository import FraudRepositoryError, fraud_repository
