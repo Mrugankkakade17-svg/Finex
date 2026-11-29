@@ -20,7 +20,7 @@ def test_alembic_has_exactly_one_head() -> None:
         f"Alembic must have exactly one head revision, found {len(heads)}: {heads}. "
         "Create an Alembic merge migration to resolve parallel branch heads."
     )
-    assert heads[0] == "s5mr01_fx011"
+    assert heads[0] == "s5pa01_ai_conversations"
 
     # Verify the merge revision parents
     merge_revision = script_dir.get_revision("s3_merge_fx006_heads")
