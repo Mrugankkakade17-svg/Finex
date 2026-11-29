@@ -1,7 +1,7 @@
 """S5-MR02: learning modules, lessons, quizzes, attempts, and progress.
 
 Revision ID: s5mr02_fx012
-Revises: s5pa01_ai_conversations
+Revises: s4li02_retirement_plans
 """
 
 from typing import Sequence, Union
@@ -108,3 +108,4 @@ def downgrade() -> None:
     op.execute("DROP TABLE IF EXISTS finex.learning_quizzes")
     op.execute("DROP TABLE IF EXISTS finex.learning_lessons")
     op.execute("DROP TABLE IF EXISTS finex.learning_modules")
+
