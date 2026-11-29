@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Protocol
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,14 +52,29 @@ def _child_text(element: ET.Element, *names: str) -> str | None:
     return None
 
 
-def _article_url(element: ET.Element) -> str | None:
-    for child in element:
-        if _local_name(child.tag) == "link":
-            href = child.attrib.get("href", "").strip()
-            value = href or "".join(child.itertext()).strip()
-            if value:
-                return value
-    return _child_text(element, "guid", "link")
+def _article_url(element: ET.Element, feed_url: str) -> str | None:
+    links = [child for child in element if _local_name(child.tag) == "link"]
+
+    # Atom links without rel are alternate links by definition. Prefer them over
+    # self/enclosure links, and resolve relative references against the feed URL.
+    for child in links:
+        href = child.attrib.get("href", "").strip()
+        rel = child.attrib.get("rel", "alternate").strip().lower()
+        if href and rel == "alternate":
+            return urljoin(feed_url, href)
+
+    # RSS links usually carry the URL as element text rather than an href.
+    for child in links:
+        value = "".join(child.itertext()).strip()
+        if value:
+            return urljoin(feed_url, value)
+
+    # Some RSS feeds expose only a permalink GUID. Non-URL GUIDs are rejected
+    # by the HTTP(S) validation in fetch().
+    guid = _child_text(element, "guid")
+    if guid:
+        return urljoin(feed_url, guid)
+    return None
 
 
 def _published_at(value: str | None) -> datetime | None:
@@ -112,13 +127,14 @@ class RSSNewsProvider:
         articles: list[NewsArticle] = []
         for element in elements:
             title = _child_text(element, "title")
-            url = _article_url(element)
+            url = _article_url(element, feed.url)
             published = _published_at(
                 _child_text(element, "pubdate", "published", "updated", "date")
             )
             if not title or not url or not published:
                 continue
-            if urlparse(url).scheme not in {"http", "https"}:
+            article_url = urlparse(url)
+            if article_url.scheme not in {"http", "https"} or not article_url.netloc:
                 continue
             summary = _child_text(element, "description", "summary", "content:encoded", "content")
             articles.append(
