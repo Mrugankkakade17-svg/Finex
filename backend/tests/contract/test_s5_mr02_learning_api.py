@@ -215,4 +215,3 @@ def test_privacy_export_download_is_user_scoped(learning_client: TestClient) -> 
     download_url = action.json()["data"]["download_url"]
     response = learning_client.get(download_url, headers=_auth("another-user"))
     assert response.status_code == 404
-
