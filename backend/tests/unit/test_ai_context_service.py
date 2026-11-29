@@ -15,6 +15,7 @@ Verifies:
 from __future__ import annotations
 
 import asyncio
+import threading
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any, List, Optional
@@ -24,6 +25,7 @@ import pytest
 
 from app.auth.principal import Principal
 from app.models.user import UserModel
+from app.repositories.risk_repository import RiskRepository
 from app.schemas.portfolio import (
     AllocationItem,
     AssetClass,
@@ -219,6 +221,25 @@ def _make_sample_goal_progress(
     )
 
 
+def _mock_risk_repository(
+    assessments: Optional[List[dict[str, Any]]] = None,
+) -> MagicMock:
+    repository = MagicMock()
+    scoped_assessments = assessments or []
+    repository.get_latest_assessment = MagicMock(
+        side_effect=lambda user_id: max(
+            (
+                assessment
+                for assessment in scoped_assessments
+                if str(assessment.get("user_id")) == str(user_id)
+            ),
+            key=lambda assessment: assessment.get("assessment_id", 0),
+            default=None,
+        )
+    )
+    return repository
+
+
 # ---------------------------------------------------------------------------
 # Test Suite: AIContextService
 # ---------------------------------------------------------------------------
@@ -291,23 +312,24 @@ class TestAIContextServiceMultiTenantIsolation:
         goal_service_mock.calculate_goal_progress = MagicMock(side_effect=mock_calc_progress)
 
         # Mock risk strictly partitioned by user_id
-        risk_repo_mock = MagicMock()
-        risk_repo_mock._assessments = {
-            1: {
-                "assessment_id": 1,
-                "user_id": user_a_id,
-                "risk_profile": "AGGRESSIVE",
-                "score": 85.0,
-                "questionnaire_version": "v1",
-            },
-            2: {
-                "assessment_id": 2,
-                "user_id": user_b_id,
-                "risk_profile": "CONSERVATIVE",
-                "score": 30.0,
-                "questionnaire_version": "v1",
-            },
-        }
+        risk_repo_mock = _mock_risk_repository(
+            [
+                {
+                    "assessment_id": 1,
+                    "user_id": user_a_id,
+                    "risk_profile": "AGGRESSIVE",
+                    "score": 85.0,
+                    "questionnaire_version": "v1",
+                },
+                {
+                    "assessment_id": 2,
+                    "user_id": user_b_id,
+                    "risk_profile": "CONSERVATIVE",
+                    "score": 30.0,
+                    "questionnaire_version": "v1",
+                },
+            ]
+        )
 
         user_repo_mock = MagicMock()
         service = AIContextService(
@@ -417,8 +439,7 @@ class TestAIContextServiceReadOnlyInvariant:
         goal_mock.update_goal = MagicMock()
         goal_mock.delete_goal = MagicMock()
 
-        risk_mock = MagicMock()
-        risk_mock._assessments = {}
+        risk_mock = _mock_risk_repository()
         risk_mock.create_assessment = MagicMock()
 
         user_mock = MagicMock()
@@ -463,8 +484,7 @@ class TestAIContextServiceReadOnlyInvariant:
         goal_mock = MagicMock()
         goal_mock.list_goals = MagicMock(return_value=[])
 
-        risk_mock = MagicMock()
-        risk_mock._assessments = {}
+        risk_mock = _mock_risk_repository()
 
         user_mock = MagicMock()
         user_mock.get_profile = MagicMock(return_value=None)
@@ -594,7 +614,8 @@ class TestAIContextPortfolioAssembly:
         assert ctx.has_portfolio is False
         assert ctx.portfolios_count == 0
         assert ctx.status == "UNAVAILABLE"
-        assert any("Portfolio service temporarily unavailable" in note for note in ctx.notes)
+        assert any("Portfolio data is temporarily unavailable" in note for note in ctx.notes)
+        assert "Database connection timed out" not in str(ctx.model_dump())
 
     @pytest.mark.asyncio
     async def test_portfolio_holdings_exception_fallback(self) -> None:
@@ -618,6 +639,8 @@ class TestAIContextPortfolioAssembly:
         assert port.holdings_count == 0
         assert port.top_holdings == []
         assert port.analytics.status == "INSUFFICIENT_DATA"
+        assert any("Holdings are temporarily unavailable" in note for note in ctx.notes)
+        assert "Holdings fetch failed" not in str(ctx.model_dump())
 
     @pytest.mark.asyncio
     async def test_portfolio_summary_exception_fallback(self) -> None:
@@ -651,6 +674,8 @@ class TestAIContextPortfolioAssembly:
         assert port.total_gain_loss_pct == 16.67
         assert port.asset_allocation == []
         assert port.sector_allocation == []
+        assert any("summary could not refresh" in note for note in ctx.notes)
+        assert "Summary calculation failed" not in str(ctx.model_dump())
 
     @pytest.mark.asyncio
     async def test_portfolio_zero_cost_and_negative_gain(self) -> None:
@@ -758,7 +783,19 @@ class TestAIContextGoalAssembly:
 
         assert ctx.has_goals is False
         assert ctx.status == "UNAVAILABLE"
-        assert any("Goal service temporarily unavailable" in note for note in ctx.notes)
+        assert any("Goal data is temporarily unavailable" in note for note in ctx.notes)
+        assert "Database lock error" not in str(ctx.model_dump())
+
+    def test_goal_progress_failure_is_unavailable(self) -> None:
+        goal_mock = MagicMock()
+        goal_mock.list_goals = MagicMock(return_value=[_make_sample_goal()])
+        goal_mock.list_contributions = MagicMock(side_effect=RuntimeError("private goal detail"))
+
+        context = AIContextService(goal_service=goal_mock).assemble_goal_context("goal-owner")
+
+        assert context.status == "UNAVAILABLE"
+        assert context.goals == []
+        assert "private goal detail" not in str(context.model_dump())
 
     def test_goal_completed_count_and_zero_target(self) -> None:
         """Goal marked is_completed increments completed_goals_count and zero target is handled."""
@@ -812,16 +849,17 @@ class TestAIContextRiskAssembly:
 
     def test_complete_risk_assessment_record(self) -> None:
         uid = "usr_risk_complete"
-        risk_repo_mock = MagicMock()
-        risk_repo_mock._assessments = {
-            1: {
-                "assessment_id": 1,
-                "user_id": uid,
-                "risk_profile": "BALANCED",
-                "score": 65.0,
-                "questionnaire_version": "v1",
-            }
-        }
+        risk_repo_mock = _mock_risk_repository(
+            [
+                {
+                    "assessment_id": 1,
+                    "user_id": uid,
+                    "risk_profile": "BALANCED",
+                    "score": 65.0,
+                    "questionnaire_version": "v1",
+                }
+            ]
+        )
 
         service = AIContextService(risk_repository=risk_repo_mock)
         ctx = service.assemble_risk_context(uid)
@@ -860,8 +898,7 @@ class TestAIContextRiskAssembly:
             risk_profile="CONSERVATIVE",
         )
 
-        risk_repo_mock = MagicMock()
-        risk_repo_mock._assessments = {}
+        risk_repo_mock = _mock_risk_repository()
         user_repo_mock = MagicMock()
         user_repo_mock.get_profile = MagicMock(return_value=user)
 
@@ -881,8 +918,7 @@ class TestAIContextRiskAssembly:
 
     def test_unassessed_user_state(self) -> None:
         uid = "usr_risk_none"
-        risk_repo_mock = MagicMock()
-        risk_repo_mock._assessments = {}
+        risk_repo_mock = _mock_risk_repository()
         user_repo_mock = MagicMock()
         user_repo_mock.get_profile = MagicMock(return_value=None)
 
@@ -910,16 +946,46 @@ class TestAIContextRiskAssembly:
 
         assert ctx.has_assessment is False
         assert ctx.status == "UNAVAILABLE"
-        assert any("Risk provider error" in note for note in ctx.assumptions_and_limitations)
+        assert any(
+            "Risk assessment is temporarily unavailable" in note
+            for note in ctx.assumptions_and_limitations
+        )
+        assert "Risk ML endpoint timeout" not in str(ctx.model_dump())
 
-    def test_risk_repository_exception_fallback(self) -> None:
-        """Risk repository exception gracefully falls back to user repository or NOT_ASSESSED."""
+    def test_risk_repository_failure_preserves_user_profile_fallback(self) -> None:
+        user = UserModel(
+            id=12345,
+            name="Risk Fallback",
+            email="risk-fallback@example.com",
+            hashed_password="hashed",
+            risk_profile="CONSERVATIVE",
+        )
+        risk_repo_mock = MagicMock()
+        risk_repo_mock.get_latest_assessment = MagicMock(
+            side_effect=RuntimeError("assessment store unavailable")
+        )
+        user_repo_mock = MagicMock()
+        user_repo_mock.get_profile = MagicMock(return_value=user)
+
+        context = AIContextService(
+            risk_repository=risk_repo_mock,
+            user_repository=user_repo_mock,
+        ).assemble_risk_context("12345")
+
+        assert context.status == "ASSESSED"
+        assert context.risk_category == "CONSERVATIVE"
+        assert context.risk_score is None
+        assert any(
+            "questionnaire assessment could not be loaded" in note
+            for note in context.assumptions_and_limitations
+        )
+        assert "assessment store unavailable" not in str(context.model_dump())
+
+    def test_risk_repository_exception_is_unavailable_without_profile(self) -> None:
+        """A repository failure must not be reported as a verified unassessed state."""
         uid = "usr_risk_repo_err"
         risk_repo_mock = MagicMock()
-        # Accessing _assessments raises an exception
-        type(risk_repo_mock)._assessments = property(
-            lambda self: (_ for _ in ()).throw(RuntimeError("DB error"))
-        )
+        risk_repo_mock.get_latest_assessment = MagicMock(side_effect=RuntimeError("DB error"))
         user_repo_mock = MagicMock()
         user_repo_mock.get_profile = MagicMock(return_value=None)
 
@@ -927,13 +993,13 @@ class TestAIContextRiskAssembly:
         ctx = service.assemble_risk_context(uid)
 
         assert ctx.has_assessment is False
-        assert ctx.status == "NOT_ASSESSED"
+        assert ctx.status == "UNAVAILABLE"
+        assert "DB error" not in str(ctx.model_dump())
 
-    def test_risk_user_repository_exception_fallback(self) -> None:
-        """User repository exception in risk assembly gracefully falls back to NOT_ASSESSED."""
+    def test_risk_user_repository_exception_is_unavailable(self) -> None:
+        """A user-profile lookup failure must not be reported as NOT_ASSESSED."""
         uid = "12345"
-        risk_repo_mock = MagicMock()
-        risk_repo_mock._assessments = {}
+        risk_repo_mock = _mock_risk_repository()
         user_repo_mock = MagicMock()
         user_repo_mock.get_profile = MagicMock(side_effect=RuntimeError("User DB query crashed"))
 
@@ -941,7 +1007,87 @@ class TestAIContextRiskAssembly:
         ctx = service.assemble_risk_context(uid)
 
         assert ctx.has_assessment is False
-        assert ctx.status == "NOT_ASSESSED"
+        assert ctx.status == "UNAVAILABLE"
+        assert "User DB query crashed" not in str(ctx.model_dump())
+
+    def test_missing_assessment_score_does_not_invent_zero(self) -> None:
+        risk_repo_mock = MagicMock()
+        risk_repo_mock.get_latest_assessment = MagicMock(
+            return_value={
+                "assessment_id": 1,
+                "user_id": "123",
+                "risk_profile": "Moderate",
+                "questionnaire_version": "v1",
+            }
+        )
+        user_repo_mock = MagicMock()
+        user_repo_mock.get_profile = MagicMock(return_value=None)
+
+        service = AIContextService(
+            risk_repository=risk_repo_mock,
+            user_repository=user_repo_mock,
+        )
+        context = service.assemble_risk_context("123")
+
+        assert context.status == "ASSESSED"
+        assert context.has_assessment is True
+        assert context.risk_score is None
+        assert context.risk_category == "Moderate"
+
+    def test_assessment_without_score_or_category_is_unavailable(self) -> None:
+        risk_repo_mock = MagicMock()
+        risk_repo_mock.get_latest_assessment = MagicMock(
+            return_value={"assessment_id": 1, "user_id": "123"}
+        )
+
+        context = AIContextService(
+            risk_repository=risk_repo_mock,
+            user_repository=MagicMock(get_profile=MagicMock(return_value=None)),
+        ).assemble_risk_context("123")
+
+        assert context.status == "UNAVAILABLE"
+        assert context.has_assessment is False
+        assert context.risk_score is None
+
+    @pytest.mark.parametrize(
+        "provider_result",
+        [
+            {"score": float("nan"), "risk_profile": "Moderate"},
+            {"score": 101.0, "risk_profile": "Aggressive"},
+            {
+                "score": 42.0,
+                "risk_profile": "Moderate",
+                "dimension_scores": {"capacity": float("inf")},
+            },
+            ["not", "an", "object"],
+        ],
+    )
+    def test_malformed_custom_risk_provider_result_is_unavailable(
+        self, provider_result: Any
+    ) -> None:
+        service = AIContextService(risk_provider=lambda _: provider_result)
+
+        context = service.assemble_risk_context("provider-user")
+
+        assert context.status == "UNAVAILABLE"
+        assert context.has_assessment is False
+        assert context.risk_score is None
+
+    def test_risk_repository_exposes_latest_assessment_per_user(self) -> None:
+        repository = RiskRepository()
+        repository.create_assessment(1, "v1", 25.0, "Conservative", [])
+        repository.create_assessment(2, "v1", 70.0, "Aggressive", [])
+        repository.create_assessment(1, "v1", 55.0, "Moderate", [])
+
+        latest = repository.get_latest_assessment("1")
+
+        assert latest is not None
+        assert latest["assessment_id"] == 3
+        assert latest["score"] == 55.0
+        other_owner_assessment = repository.get_latest_assessment("2")
+        assert other_owner_assessment is not None
+        assert other_owner_assessment["score"] == 70.0
+        assert repository.get_latest_assessment("3") is None
 
 
 class TestAIContextOverallAssembly:
@@ -966,15 +1112,16 @@ class TestAIContextOverallAssembly:
             return_value=_make_sample_goal_progress("g1", "Goal")
         )
 
-        risk_repo_mock = MagicMock()
-        risk_repo_mock._assessments = {
-            1: {
-                "assessment_id": 1,
-                "user_id": uid,
-                "risk_profile": "BALANCED",
-                "score": 50.0,
-            }
-        }
+        risk_repo_mock = _mock_risk_repository(
+            [
+                {
+                    "assessment_id": 1,
+                    "user_id": uid,
+                    "risk_profile": "BALANCED",
+                    "score": 50.0,
+                }
+            ]
+        )
 
         service = AIContextService(
             portfolio_service=portfolio_mock,
@@ -1000,8 +1147,7 @@ class TestAIContextOverallAssembly:
         goal_mock = MagicMock()
         goal_mock.list_goals = MagicMock(return_value=[])
 
-        risk_repo_mock = MagicMock()
-        risk_repo_mock._assessments = {}
+        risk_repo_mock = _mock_risk_repository()
         user_mock = MagicMock()
         user_mock.get_profile = MagicMock(return_value=None)
 
@@ -1033,8 +1179,7 @@ class TestAIContextOverallAssembly:
             return_value=_make_sample_goal_progress("g1", "Goal")
         )
 
-        risk_repo_mock = MagicMock()
-        risk_repo_mock._assessments = {}
+        risk_repo_mock = _mock_risk_repository()
         user_mock = MagicMock()
         user_mock.get_profile = MagicMock(return_value=None)
 
@@ -1052,6 +1197,57 @@ class TestAIContextOverallAssembly:
         assert ctx.goals.has_goals is True
         assert ctx.risk.has_assessment is False
 
+    @pytest.mark.asyncio
+    async def test_unavailable_sections_are_not_reported_as_empty(self) -> None:
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(
+            side_effect=RuntimeError("postgres://private-connection-detail")
+        )
+        goal_mock = MagicMock()
+        goal_mock.list_goals = MagicMock(side_effect=RuntimeError("private goal detail"))
+
+        def broken_risk_provider(_: str) -> None:
+            raise RuntimeError("private provider detail")
+
+        service = AIContextService(
+            portfolio_service=portfolio_mock,
+            goal_service=goal_mock,
+            risk_repository=_mock_risk_repository(),
+            user_repository=MagicMock(get_profile=MagicMock(return_value=None)),
+            risk_provider=broken_risk_provider,
+        )
+
+        context = await service.assemble_ai_context("123")
+
+        assert context.overall_status == "PARTIAL"
+        assert context.portfolio.status == "UNAVAILABLE"
+        assert context.goals.status == "UNAVAILABLE"
+        assert context.risk.status == "UNAVAILABLE"
+        serialized = context.model_dump_json()
+        assert "private-connection-detail" not in serialized
+        assert "private goal detail" not in serialized
+        assert "private provider detail" not in serialized
+
+    @pytest.mark.asyncio
+    async def test_invalid_root_as_of_date_is_rejected_before_assembly(self) -> None:
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[])
+        goal_mock = MagicMock()
+        goal_mock.list_goals = MagicMock(return_value=[])
+
+        service = AIContextService(
+            portfolio_service=portfolio_mock,
+            goal_service=goal_mock,
+            risk_repository=_mock_risk_repository(),
+            user_repository=MagicMock(get_profile=MagicMock(return_value=None)),
+        )
+
+        with pytest.raises(ValueError, match="ISO calendar date"):
+            await service.assemble_ai_context("123", as_of_date="2024-02-31")
+
+        portfolio_mock.list_portfolios.assert_not_awaited()
+        goal_mock.list_goals.assert_not_called()
+
     def test_factory_and_singleton(self) -> None:
         factory_service = get_ai_context_service()
         assert isinstance(factory_service, AIContextService)
@@ -1062,7 +1258,7 @@ class TestAIContextOverallAssembly:
         service = AIContextService(
             portfolio_service=MagicMock(list_portfolios=AsyncMock(return_value=[])),
             goal_service=MagicMock(list_goals=MagicMock(return_value=[])),
-            risk_repository=MagicMock(_assessments={}),
+            risk_repository=_mock_risk_repository(),
             user_repository=MagicMock(get_profile=MagicMock(return_value=None)),
         )
 
@@ -1073,6 +1269,32 @@ class TestAIContextOverallAssembly:
         for i, ctx in enumerate(results):
             assert ctx.user_id == user_ids[i]
             assert ctx.overall_status == "EMPTY"
+
+    @pytest.mark.asyncio
+    async def test_root_assembles_sync_context_sections_concurrently(self) -> None:
+        section_barrier = threading.Barrier(2)
+
+        def list_goals(_: str) -> list[GoalResponse]:
+            section_barrier.wait(timeout=2)
+            return []
+
+        def risk_provider(_: str) -> None:
+            section_barrier.wait(timeout=2)
+            return None
+
+        service = AIContextService(
+            portfolio_service=MagicMock(list_portfolios=AsyncMock(return_value=[])),
+            goal_service=MagicMock(list_goals=MagicMock(side_effect=list_goals)),
+            risk_repository=_mock_risk_repository(),
+            user_repository=MagicMock(get_profile=MagicMock(return_value=None)),
+            risk_provider=risk_provider,
+        )
+
+        context = await asyncio.wait_for(service.assemble_ai_context("parallel-user"), timeout=3)
+
+        assert context.goals.status == "EMPTY"
+        assert context.risk.status == "NOT_ASSESSED"
+        assert context.overall_status == "EMPTY"
 
     def test_default_helpers(self) -> None:
         """_default_returns and _default_var helper functions return expected schema structures."""

@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +73,26 @@ class RiskRepository:
         self._next_assessment_id += 1
 
         return assessment
+
+    def get_latest_assessment(self, user_id: int | str) -> dict[str, Any] | None:
+        """Return a copy of the latest assessment for one user, if present."""
+        if isinstance(user_id, bool) or not isinstance(user_id, (int, str)):
+            raise ValueError("user_id must be an integer or non-empty string.")
+        normalized_user_id = str(user_id).strip()
+        if not normalized_user_id:
+            raise ValueError("user_id must be an integer or non-empty string.")
+
+        assessments = (
+            assessment
+            for assessment in self._assessments.values()
+            if str(assessment.get("user_id", "")).strip() == normalized_user_id
+        )
+        latest = max(
+            assessments,
+            key=lambda assessment: assessment.get("assessment_id", 0),
+            default=None,
+        )
+        return deepcopy(latest) if latest is not None else None
 
 
 risk_repository = RiskRepository()

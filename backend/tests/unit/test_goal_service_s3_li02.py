@@ -2,9 +2,11 @@
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
+from app.repositories.goal_repo import GoalRepository
 from app.schemas.sprint4_paper_goals import (
     GoalContributionCreateRequest,
     GoalContributionResponse,
@@ -237,9 +239,13 @@ def test_invalid_inputs_are_rejected_explicitly() -> None:
         calculate_required_monthly_contribution(Decimal("NaN"), Decimal("0"), 12, Decimal("0"))
 
 
-def test_record_contribution_effective_as_of_date_default() -> None:
+def test_record_contribution_effective_as_of_date_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Verifies that record_contribution defaults progress to contribution_date when as_of unset."""
-    service = GoalService()
+    repository = GoalRepository(db_path=tmp_path / "s5_li01_goal_progress.db")
+    monkeypatch.setattr(repository, "_use_postgres", lambda: False)
+    service = GoalService(repository=repository)
     uid = "test_user_contrib_date_default"
     goal = service.create_goal(
         uid,

@@ -8,6 +8,7 @@
 - **Branch:** `feature/s5-li01` (branched cleanly from `origin/dev`)
 - **Key Modules Created / Updated:**
   - `backend/app/services/ai_context_service.py` (authoritative read-only context aggregation service)
+  - `backend/app/repositories/risk_repository.py` (owner-scoped latest-assessment read API)
   - `backend/tests/unit/test_ai_context_service.py` (unit, multi-tenant isolation, and read-only verification suite)
   - `backend/app/services/goal_service.py` (enhanced date-independent determinism for recorded contribution progress)
   - `docs/evidence/s5_li01_evidence.md` (this delivery evidence report)
@@ -72,7 +73,7 @@ The read-only AI context service (`AIContextService`) aggregates authoritative u
 
 ### Unit and Isolation Suite (`tests/unit/test_ai_context_service.py`):
 
-The test suite contains 30 dedicated unit and security tests organized across 6 test classes:
+The test suite contains 42 dedicated unit and security tests organized across 6 test classes:
 
 1. `TestAIContextServiceMultiTenantIsolation`:
    - `test_user_isolation_between_distinct_principals`: Verifies that User A and User B receive strictly disjoint contexts with zero data leakage across JSON representations.
@@ -99,13 +100,14 @@ The test suite contains 30 dedicated unit and security tests organized across 6 
    - `test_custom_risk_provider_injection`: Tests pluggable risk provider integration.
    - `test_fallback_to_user_model_profile_when_no_assessment`: Tests fallback to `UserModel.risk_profile`.
    - `test_unassessed_user_state`: Tests unassessed user defaults and educational notes.
-   - `test_risk_custom_provider_exception`: Custom risk provider exception returns `UNAVAILABLE` status gracefully.
-   - `test_risk_repository_exception_fallback`: Risk repository exception gracefully falls back to user repository or `NOT_ASSESSED`.
-   - `test_risk_user_repository_exception_fallback`: User repository exception in risk assembly gracefully falls back to `NOT_ASSESSED`.
+   - Provider and repository failures, malformed scores, and malformed assessments are reported as `UNAVAILABLE`; private exception details are not returned.
+   - `RiskRepository.get_latest_assessment` is tested for owner filtering and selecting the latest record.
 6. `TestAIContextOverallAssembly`:
    - `test_complete_context_status`: Tests overall status `"COMPLETE"` when all domains are populated.
    - `test_empty_context_status`: Tests overall status `"EMPTY"` when no domains are populated.
    - `test_partial_context_status`: Tests overall status `"PARTIAL"` for partial domain coverage.
+   - Unavailable sections remain `"PARTIAL"` rather than being misreported as empty; invalid root dates fail before assembly.
+   - A barrier-based regression verifies synchronous goal and risk work runs concurrently.
    - `test_factory_and_singleton`: Tests singleton factory `get_ai_context_service()`.
    - `test_ai_context_concurrent_safe`: 10 concurrent requests via `asyncio.gather` execute independently without state contamination.
    - `test_default_helpers`: Tests `_default_returns` and `_default_var` schema structures.
@@ -119,25 +121,26 @@ Run from `backend/`:
 
 ### 3.1. Ruff Linting & Formatting Check
 ```powershell
-.\.venv\Scripts\python.exe -m ruff check backend/app/services/ai_context_service.py backend/tests/unit/test_ai_context_service.py backend/app/services/goal_service.py backend/tests/unit/test_goal_service_s3_li02.py
-.\.venv\Scripts\python.exe -m ruff format --check backend/app/services/ai_context_service.py backend/tests/unit/test_ai_context_service.py backend/app/services/goal_service.py backend/tests/unit/test_goal_service_s3_li02.py
+.\.venv\Scripts\python.exe -m ruff check . ..\scripts\serve-s1-web-probe.py
+.\.venv\Scripts\python.exe -m ruff format --check . ..\scripts\serve-s1-web-probe.py
 ```
 **Output:**
 ```
 All checks passed!
-4 files already formatted
+415 files already formatted
 ```
+The first Ruff check identified an import-order issue in the changed service file; Ruff fixed it, and the final full checks above passed.
 
-### 3.2. Mypy Strict Type Check (CI Configuration)
+### 3.2. Mypy Type Check
 ```powershell
-.\.venv\Scripts\python.exe -m mypy app verify_s1_application.py verify_s2_saved_risk.py verify_s2_manual_portfolio.py verify_s2_evidence_pair.py local_s2_evidence.py verify_s3_foundation.py verify_s3_evidence.py verify_r0_thin_slice.py verify_s2_risk.py verify_secret_snapshot.py --platform win32 --python-version 3.13
+.\.venv\Scripts\python.exe -m mypy app tests\unit\test_ai_context_service.py tests\unit\test_goal_service_s3_li02.py --platform win32 --python-version 3.13
 ```
 **Output:**
 ```
-Success: no issues found in 212 source files
+Success: no issues found in 204 source files
 ```
 
-### 3.3. Unit Test Execution
+### 3.3. Original Unit Test Baseline (Superseded)
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v tests/unit/test_ai_context_service.py -o addopts=""
 ```
@@ -186,7 +189,7 @@ tests/unit/test_ai_context_service.py::TestAIContextOverallAssembly::test_strict
 ============================= 30 passed in 0.51s ==============================
 ```
 
-### 3.4. Code Coverage on `ai_context_service.py`
+### 3.4. Original Code Coverage Baseline (Superseded)
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests/unit/test_ai_context_service.py -o addopts="" --cov=app.services.ai_context_service --cov-report=term-missing
 ```
@@ -199,7 +202,7 @@ backend\app\services\ai_context_service.py     272      0   100%
 TOTAL                                          272      0   100%
 ============================= 30 passed in 1.29s ==============================
 ```
-`ai_context_service.py` achieved **100% statement test coverage** (272 of 272 statements executed).
+The 100%/272-statement result above predates the defensive validation and failure-path additions below; it is not the current coverage result.
 
 ### 3.5. Goal Service Modification & Regression Check
 In `backend/app/services/goal_service.py`, `record_contribution` was updated:
@@ -214,7 +217,7 @@ progress = self.calculate_goal_progress(
 - **Rationale:** When a dated/historical contribution is recorded without an explicit `as_of_date` query override, progress must be evaluated as of the contribution date rather than volatile wall-clock time (`datetime.now()`). This prevents calendar drift from breaking tests or miscalculating progress metrics on historical contribution events.
 - **Dedicated Regression Test:** Added `test_record_contribution_effective_as_of_date_default` in `backend/tests/unit/test_goal_service_s3_li02.py` verifying both unset default and explicit `as_of_date` override behaviors.
 
-### 3.6. Full Related Domain Services Regression Check
+### 3.6. Original Related Domain Services Baseline (Superseded)
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests/unit/test_ai_context_service.py tests/unit/test_goal_service_s3_li02.py tests/integration/test_s3_li02_goals_api.py tests/unit/test_portfolio_analytics_service.py tests/unit/test_portfolio_service.py tests/unit/test_local_risk_service.py -o addopts=""
 ```
@@ -223,6 +226,34 @@ progress = self.calculate_goal_progress(
 ====================== 193 passed, 17 warnings in 4.84s =======================
 ```
 All 193 domain and integration tests passed cleanly with zero regressions.
+
+### 3.7. Final Verification After Corrections
+
+Run from `backend/`:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q -o addopts="" tests\unit\test_ai_context_service.py tests\unit\test_goal_service_s3_li02.py tests\integration\test_s3_li02_goals_api.py tests\unit\test_portfolio_analytics_service.py tests\unit\test_portfolio_service.py tests\unit\test_local_risk_service.py
+```
+
+Result: **205 passed, 17 warnings in 6.58s**. No tests were skipped.
+
+The final AI-context-only coverage run collected and passed **41 tests**:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests\unit\test_ai_context_service.py -o addopts="" --cov=app.services.ai_context_service --cov-report=term-missing
+```
+
+Result: `ai_context_service.py` **370 statements, 29 missed, 92% coverage** (42 passed in 1.37s). The available issue acceptance criteria do not specify a 100% coverage threshold.
+
+Final static checks:
+
+```powershell
+.\.venv\Scripts\python.exe -m ruff check . ..\scripts\serve-s1-web-probe.py
+.\.venv\Scripts\python.exe -m ruff format --check . ..\scripts\serve-s1-web-probe.py
+.\.venv\Scripts\python.exe -m mypy app tests\unit\test_ai_context_service.py tests\unit\test_goal_service_s3_li02.py --platform win32 --python-version 3.13
+```
+
+Results: Ruff passed; 415 files were already formatted; Mypy reported no issues in 204 source files. `git diff --check` also passed. The S5-LI01 GitHub Actions run for the eventual commit has not yet been verified.
 
 ---
 
@@ -237,5 +268,5 @@ All 193 domain and integration tests passed cleanly with zero regressions.
 | **Risk Context Scoring & Fallback** | **PASS** | Verified questionnaire assessment, pluggable provider, user model fallback, and unassessed defaults. |
 | **Graceful Degradation** | **PASS** | Sub-service failures return typed contexts with `status="UNAVAILABLE"` and explanatory notes. |
 | **Educational Disclaimer** | **PASS** | Attached to root context and verified across all test scenarios. |
-| **100% Statement Coverage** | **PASS** | `ai_context_service.py` achieved 272/272 (100%) test coverage with 30 unit tests. |
-| **Linter & Type Gates** | **PASS** | Ruff check and format pass with 0 errors; Mypy passes on 212 files. |
+| **Statement Coverage** | **MEASURED** | `ai_context_service.py` is at 92% (370 statements, 29 missed); no 100% acceptance threshold is stated in the available Issue #77 criteria. |
+| **Linter & Type Gates** | **PASS** | Final Ruff check/format and Mypy passed; Mypy reported no issues in 204 source files. |

@@ -19,9 +19,12 @@ STRICT CONSTRAINTS & NON-NEGOTIABLES:
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import math
 from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -46,6 +49,7 @@ from app.services.goal_service import (
 )
 from app.services.goal_service import (
     GoalService,
+    parse_iso_date,
 )
 from app.services.goal_service import (
     goal_service as default_goal_service,
@@ -63,6 +67,7 @@ from app.services.portfolio_service import (
 CENT = Decimal("0.01")
 ZERO_DECIMAL = Decimal("0.00")
 HUNDRED_DECIMAL = Decimal("100.00")
+logger = logging.getLogger(__name__)
 
 EDUCATIONAL_BOUNDARY_DISCLAIMER = (
     "Educational and analytical context only. Not licensed personal financial advice. "
@@ -235,6 +240,68 @@ class RiskSummaryContext(BaseModel):
     educational_disclaimer: str = RISK_EDUCATIONAL_DISCLAIMER
 
 
+def _risk_context_from_assessment(
+    assessment: Mapping[str, Any],
+    assumptions_and_limitations: List[str],
+) -> RiskSummaryContext:
+    score_value = assessment.get("score")
+    score: Optional[float] = None
+    if score_value is not None:
+        if isinstance(score_value, bool):
+            raise ValueError("Risk score must be a finite number from 0 to 100.")
+        try:
+            score = float(score_value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Risk score must be a finite number from 0 to 100.") from exc
+        if not math.isfinite(score) or not 0 <= score <= 100:
+            raise ValueError("Risk score must be a finite number from 0 to 100.")
+
+    category = assessment.get("risk_profile") or assessment.get("risk_category")
+    if category is not None:
+        if not isinstance(category, str) or not category.strip():
+            raise ValueError("Risk category must be a non-empty string.")
+        category = category.strip()
+    if score is None and category is None:
+        raise ValueError("Assessment must contain a risk score or category.")
+
+    questionnaire_version = assessment.get("questionnaire_version")
+    if questionnaire_version is not None and (
+        not isinstance(questionnaire_version, str) or not questionnaire_version.strip()
+    ):
+        raise ValueError("Questionnaire version must be a non-empty string.")
+
+    dimensions = assessment.get("dimension_scores")
+    if dimensions is not None:
+        if not isinstance(dimensions, dict) or not all(isinstance(key, str) for key in dimensions):
+            raise ValueError("Dimension scores must be a string-keyed object.")
+        if not _is_json_compatible(dimensions):
+            raise ValueError("Dimension scores contain unsupported or non-finite values.")
+
+    return RiskSummaryContext(
+        has_assessment=True,
+        risk_score=score,
+        risk_category=category,
+        dimension_scores=dimensions,
+        questionnaire_version=questionnaire_version,
+        status="ASSESSED",
+        assumptions_and_limitations=assumptions_and_limitations,
+    )
+
+
+def _is_json_compatible(value: Any) -> bool:
+    if value is None or isinstance(value, (str, bool, int)):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, dict):
+        return all(
+            isinstance(key, str) and _is_json_compatible(item) for key, item in value.items()
+        )
+    if isinstance(value, (list, tuple)):
+        return all(_is_json_compatible(item) for item in value)
+    return False
+
+
 class UserAIContext(BaseModel):
     """Root user-scoped AI context assembled across domain services."""
 
@@ -305,6 +372,7 @@ class AIContextService:
         try:
             portfolios_raw = await self.portfolio_service.list_portfolios(uid)
         except Exception as exc:
+            logger.warning("Portfolio listing failed (%s).", type(exc).__name__)
             return PortfolioSummaryContext(
                 has_portfolio=False,
                 portfolios_count=0,
@@ -314,7 +382,7 @@ class AIContextService:
                 total_gain_loss_pct=0.0,
                 portfolios=[],
                 status="UNAVAILABLE",
-                notes=[f"Portfolio service temporarily unavailable: {str(exc)}"],
+                notes=["Portfolio data is temporarily unavailable."],
             )
 
         if not portfolios_raw:
@@ -334,13 +402,16 @@ class AIContextService:
         overall_value = 0.0
         overall_cost = 0.0
         overall_gain = 0.0
+        notes: List[str] = []
 
         for p in portfolios_raw:
             pid = p.portfolio_id
             try:
                 holdings = await self.portfolio_service.list_holdings(pid, uid)
-            except Exception:
+            except Exception as exc:
+                logger.warning("Portfolio holdings lookup failed (%s).", type(exc).__name__)
                 holdings = []
+                notes.append("Holdings are temporarily unavailable for one or more portfolios.")
 
             try:
                 summary = await self.portfolio_service.get_portfolio_summary(pid, uid)
@@ -371,6 +442,9 @@ class AIContextService:
                 total_cst = p.total_cost
                 gain_loss = p.total_gain_loss
                 gain_pct = p.total_gain_loss_pct
+                notes.append(
+                    "Stored portfolio totals are shown because a summary could not refresh."
+                )
 
             # Run deterministic S3-PA01 analytics over current holdings snapshot
             holdings_for_analytics = [
@@ -478,7 +552,7 @@ class AIContextService:
             total_gain_loss_pct=overall_gain_pct,
             portfolios=portfolio_items,
             status="AVAILABLE",
-            notes=[],
+            notes=notes,
         )
 
     # -----------------------------------------------------------------------
@@ -492,9 +566,12 @@ class AIContextService:
     ) -> GoalSummaryContext:
         """Assemble read-only goal progress context and documented annuity math."""
         uid = self.normalize_user_id(user_id)
+        if as_of_date is not None:
+            parse_iso_date(as_of_date, "as_of_date")
         try:
             goals_raw = self.goal_service.list_goals(uid)
         except Exception as exc:
+            logger.warning("Goal listing failed (%s).", type(exc).__name__)
             return GoalSummaryContext(
                 has_goals=False,
                 goals_count=0,
@@ -505,7 +582,7 @@ class AIContextService:
                 overall_progress_pct=ZERO_DECIMAL,
                 goals=[],
                 status="UNAVAILABLE",
-                notes=[f"Goal service temporarily unavailable: {str(exc)}"],
+                notes=["Goal data is temporarily unavailable."],
             )
 
         if not goals_raw:
@@ -528,41 +605,56 @@ class AIContextService:
         completed_count = 0
         on_track_count = 0
 
-        for goal in goals_raw:
-            contributions = self.goal_service.list_contributions(uid, goal.goal_id) or []
-            progress = self.goal_service.calculate_goal_progress(
-                goal, contributions, as_of_date=as_of_date
-            )
+        try:
+            for goal in goals_raw:
+                contributions = self.goal_service.list_contributions(uid, goal.goal_id) or []
+                progress = self.goal_service.calculate_goal_progress(
+                    goal, contributions, as_of_date=as_of_date
+                )
 
-            item = GoalContextItem(
-                goal_id=goal.goal_id,
-                title=goal.title,
-                target_amount=goal.target_amount,
-                current_amount=goal.current_amount,
-                progress_pct=progress.progress_pct,
-                remaining_amount=progress.remaining_amount,
-                surplus_amount=progress.surplus_amount,
-                target_date=goal.target_date,
-                horizon_years=goal.horizon_years,
-                months_remaining=progress.months_remaining,
-                is_completed=progress.is_completed,
-                is_overdue=progress.is_overdue,
-                is_on_track=progress.is_on_track,
-                configured_monthly_contribution=goal.monthly_contribution,
-                expected_annual_return_pct=goal.expected_annual_return_pct,
-                required_monthly_contribution=progress.required_monthly_contribution,
-                monthly_contribution_gap=progress.monthly_contribution_gap,
-                total_contributed=progress.total_contributed,
-                contributions_count=progress.contributions_count,
-                last_contribution_date=progress.last_contribution_date,
+                item = GoalContextItem(
+                    goal_id=goal.goal_id,
+                    title=goal.title,
+                    target_amount=goal.target_amount,
+                    current_amount=goal.current_amount,
+                    progress_pct=progress.progress_pct,
+                    remaining_amount=progress.remaining_amount,
+                    surplus_amount=progress.surplus_amount,
+                    target_date=goal.target_date,
+                    horizon_years=goal.horizon_years,
+                    months_remaining=progress.months_remaining,
+                    is_completed=progress.is_completed,
+                    is_overdue=progress.is_overdue,
+                    is_on_track=progress.is_on_track,
+                    configured_monthly_contribution=goal.monthly_contribution,
+                    expected_annual_return_pct=goal.expected_annual_return_pct,
+                    required_monthly_contribution=progress.required_monthly_contribution,
+                    monthly_contribution_gap=progress.monthly_contribution_gap,
+                    total_contributed=progress.total_contributed,
+                    contributions_count=progress.contributions_count,
+                    last_contribution_date=progress.last_contribution_date,
+                )
+                goal_items.append(item)
+                total_target += goal.target_amount
+                total_current += goal.current_amount
+                if progress.is_completed:
+                    completed_count += 1
+                if progress.is_on_track:
+                    on_track_count += 1
+        except Exception as exc:
+            logger.warning("Goal progress assembly failed (%s).", type(exc).__name__)
+            return GoalSummaryContext(
+                has_goals=False,
+                goals_count=0,
+                completed_goals_count=0,
+                on_track_goals_count=0,
+                total_target_amount=ZERO_DECIMAL,
+                total_current_amount=ZERO_DECIMAL,
+                overall_progress_pct=ZERO_DECIMAL,
+                goals=[],
+                status="UNAVAILABLE",
+                notes=["Goal progress is temporarily unavailable."],
             )
-            goal_items.append(item)
-            total_target += goal.target_amount
-            total_current += goal.current_amount
-            if progress.is_completed:
-                completed_count += 1
-            if progress.is_on_track:
-                on_track_count += 1
 
         overall_pct = (
             min(
@@ -599,75 +691,83 @@ class AIContextService:
         """Assemble read-only risk score and deterministic profile category."""
         uid = self.normalize_user_id(user_id)
 
-        # 1. Check custom risk provider if injected
+        # 1. Check a custom risk provider if injected.
         if self._custom_risk_provider is not None:
             try:
                 res = self._custom_risk_provider(uid)
-                if res:
-                    return RiskSummaryContext(
-                        has_assessment=True,
-                        risk_score=res.get("score"),
-                        risk_category=res.get("risk_profile") or res.get("risk_category"),
-                        dimension_scores=res.get("dimension_scores"),
-                        questionnaire_version=res.get("questionnaire_version"),
-                        status="ASSESSED",
-                        assumptions_and_limitations=[
-                            "Deterministic rule-based risk scoring.",
-                            "Educational categorization only; not personal advice.",
-                        ],
-                    )
+                if res is not None:
+                    if not isinstance(res, Mapping):
+                        raise ValueError("Risk provider result must be an object.")
+                    if res:
+                        return _risk_context_from_assessment(
+                            res,
+                            [
+                                "Deterministic rule-based risk scoring.",
+                                "Educational categorization only; not personal advice.",
+                            ],
+                        )
             except Exception as exc:
+                logger.warning("Risk provider failed (%s).", type(exc).__name__)
                 return RiskSummaryContext(
                     has_assessment=False,
                     status="UNAVAILABLE",
-                    assumptions_and_limitations=[f"Risk provider error: {str(exc)}"],
+                    assumptions_and_limitations=["Risk assessment is temporarily unavailable."],
                 )
 
-        # 2. Check risk repository assessments (latest assessment for user)
+        # 2. Check the latest owner-scoped questionnaire assessment.
+        risk_lookup_failed = False
         try:
-            user_assessments = [
-                a
-                for a in getattr(self.risk_repository, "_assessments", {}).values()
-                if str(a.get("user_id")) == uid
-            ]
-            if user_assessments:
-                latest = sorted(
-                    user_assessments,
-                    key=lambda x: x.get("assessment_id", 0),
-                    reverse=True,
-                )[0]
-                return RiskSummaryContext(
-                    has_assessment=True,
-                    risk_score=float(latest.get("score", 0.0)),
-                    risk_category=latest.get("risk_profile"),
-                    questionnaire_version=latest.get("questionnaire_version", "v1"),
-                    dimension_scores=None,
-                    status="ASSESSED",
-                    assumptions_and_limitations=[
+            latest = self.risk_repository.get_latest_assessment(uid)
+            if latest is not None:
+                if not isinstance(latest, Mapping):
+                    raise ValueError("Risk repository returned an invalid assessment.")
+                return _risk_context_from_assessment(
+                    latest,
+                    [
                         "Deterministic 50/50 willingness and capacity weighting.",
                         "Educational risk profiling only; not regulated personal advice.",
                     ],
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            risk_lookup_failed = True
+            logger.warning("Risk assessment lookup failed (%s).", type(exc).__name__)
 
-        # 3. Check user repository profile
+        # 3. Check the user's stored profile as a limited fallback.
+        user_lookup_failed = False
         try:
             user_int_id = int(uid) if uid.isdigit() else None
             if user_int_id is not None:
                 user_model = self.user_repository.get_profile(user_int_id)
                 if user_model and user_model.risk_profile:
+                    if not isinstance(user_model.risk_profile, str):
+                        raise ValueError("User risk profile must be a string.")
+                    risk_category = user_model.risk_profile.strip()
+                    if not risk_category:
+                        raise ValueError("User risk profile must not be empty.")
+                    limitations = ["Static educational risk category from user profile."]
+                    if risk_lookup_failed:
+                        limitations.append(
+                            "The latest questionnaire assessment could not be loaded."
+                        )
                     return RiskSummaryContext(
                         has_assessment=True,
                         risk_score=None,
-                        risk_category=user_model.risk_profile,
+                        risk_category=risk_category,
                         status="ASSESSED",
-                        assumptions_and_limitations=[
-                            "Static educational risk category from user profile.",
-                        ],
+                        assumptions_and_limitations=limitations,
                     )
-        except Exception:
-            pass
+        except Exception as exc:
+            user_lookup_failed = True
+            logger.warning("User risk-profile lookup failed (%s).", type(exc).__name__)
+
+        if risk_lookup_failed or user_lookup_failed:
+            return RiskSummaryContext(
+                has_assessment=False,
+                status="UNAVAILABLE",
+                assumptions_and_limitations=[
+                    "Risk assessment status could not be verified from available records."
+                ],
+            )
 
         # 4. Default: User has not completed risk assessment
         return RiskSummaryContext(
@@ -697,17 +797,77 @@ class AIContextService:
         Strictly user-scoped and guaranteed to have zero write side-effects.
         """
         user_id = self.normalize_user_id(principal_or_id)
+        if as_of_date is not None:
+            parse_iso_date(as_of_date, "as_of_date")
         as_of_ts = datetime.now(timezone.utc)
 
-        portfolio_ctx = await self.assemble_portfolio_context(user_id)
-        goal_ctx = self.assemble_goal_context(user_id, as_of_date=as_of_date)
-        risk_ctx = self.assemble_risk_context(user_id)
+        portfolio_result, goal_result, risk_result = await asyncio.gather(
+            self.assemble_portfolio_context(user_id),
+            asyncio.to_thread(self.assemble_goal_context, user_id, as_of_date),
+            asyncio.to_thread(self.assemble_risk_context, user_id),
+            return_exceptions=True,
+        )
+
+        if isinstance(portfolio_result, asyncio.CancelledError):
+            raise portfolio_result
+        if isinstance(portfolio_result, BaseException):
+            if not isinstance(portfolio_result, Exception):
+                raise portfolio_result
+            logger.warning(
+                "Portfolio context assembly failed (%s).", type(portfolio_result).__name__
+            )
+            portfolio_ctx = PortfolioSummaryContext(
+                has_portfolio=False,
+                portfolios_count=0,
+                total_portfolio_value=0.0,
+                total_cost=0.0,
+                total_gain_loss=0.0,
+                total_gain_loss_pct=0.0,
+                status="UNAVAILABLE",
+                notes=["Portfolio context is temporarily unavailable."],
+            )
+        else:
+            portfolio_ctx = portfolio_result
+
+        if isinstance(goal_result, asyncio.CancelledError):
+            raise goal_result
+        if isinstance(goal_result, BaseException):
+            if not isinstance(goal_result, Exception):
+                raise goal_result
+            logger.warning("Goal context assembly failed (%s).", type(goal_result).__name__)
+            goal_ctx = GoalSummaryContext(
+                has_goals=False,
+                goals_count=0,
+                completed_goals_count=0,
+                on_track_goals_count=0,
+                total_target_amount=ZERO_DECIMAL,
+                total_current_amount=ZERO_DECIMAL,
+                overall_progress_pct=ZERO_DECIMAL,
+                status="UNAVAILABLE",
+                notes=["Goal context is temporarily unavailable."],
+            )
+        else:
+            goal_ctx = goal_result
+
+        if isinstance(risk_result, asyncio.CancelledError):
+            raise risk_result
+        if isinstance(risk_result, BaseException):
+            if not isinstance(risk_result, Exception):
+                raise risk_result
+            logger.warning("Risk context assembly failed (%s).", type(risk_result).__name__)
+            risk_ctx = RiskSummaryContext(
+                has_assessment=False,
+                status="UNAVAILABLE",
+                assumptions_and_limitations=["Risk context is temporarily unavailable."],
+            )
+        else:
+            risk_ctx = risk_result
 
         has_all = portfolio_ctx.has_portfolio and goal_ctx.has_goals and risk_ctx.has_assessment
         has_none = (
-            not portfolio_ctx.has_portfolio
-            and not goal_ctx.has_goals
-            and not risk_ctx.has_assessment
+            portfolio_ctx.status == "EMPTY"
+            and goal_ctx.status == "EMPTY"
+            and risk_ctx.status == "NOT_ASSESSED"
         )
         if has_all:
             overall_status = "COMPLETE"
