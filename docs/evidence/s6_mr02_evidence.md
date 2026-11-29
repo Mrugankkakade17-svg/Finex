@@ -19,8 +19,11 @@ Run from `backend`:
 python -m ruff check .
 All checks passed!
 
+python -m ruff format --check .
+441 files already formatted
+
 python -m pytest -q -o addopts='' tests/test_s6_mr02_ingest_news.py
-14 passed in 0.25s
+14 passed in 0.29s
 ```
 
 The full command `python -m pytest -q` remains incomplete. An earlier attempt
