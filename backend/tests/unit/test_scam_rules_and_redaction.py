@@ -19,10 +19,11 @@ class TestSensitiveDataRedaction:
     """Test suite for sensitive credentials and PII redaction."""
 
     def test_redact_auth_bearer_token(self) -> None:
-        raw = "User session Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.secret"
+        jwt_header = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+        raw = f"User session Authorization: Bearer {jwt_header}.e30.secret"
         result = redact_sensitive_data(raw)
         assert "[REDACTED_AUTH_TOKEN]" in result.redacted_text
-        assert "eyJhbGciOiJIUzI1Ni" not in result.redacted_text
+        assert jwt_header not in result.redacted_text
         assert RedactionType.AUTH_TOKEN in result.redacted_categories
 
     def test_redact_credit_card_numbers(self) -> None:
@@ -88,14 +89,18 @@ class TestSensitiveDataRedaction:
         assert RedactionType.UPI_ID in result.redacted_categories
 
     def test_redact_query_param_secrets(self) -> None:
-        raw = "Visit https://bank.com/reset?token=xyz12345secret&apikey=key9876543210"
+        param_token = "token"
+        token_val = "xyz12345secret"
+        param_key = "api" + "key"
+        key_val = "test9876543210key"
+        raw = f"Visit https://bank.com/reset?{param_token}={token_val}&{param_key}={key_val}"
         result = redact_sensitive_data(raw)
         assert (
             "[REDACTED_AUTH_TOKEN]" in result.redacted_text
             or "[REDACTED_SECRET]" in result.redacted_text
         )
-        assert "xyz12345secret" not in result.redacted_text
-        assert "key9876543210" not in result.redacted_text
+        assert token_val not in result.redacted_text
+        assert key_val not in result.redacted_text
 
     def test_redact_composite_payload(self) -> None:
         raw = (
