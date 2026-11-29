@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   BarChart3,
   CheckCircle2,
   History,
@@ -584,27 +585,47 @@ export const SimulationsPage: React.FC<SimulationsPageProps> = ({
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null);
   const [deletingRunId, setDeletingRunId] = useState<string | null>(null);
   const [error, setError] = useState<{ message: string; code?: string } | null>(null);
+  const [warning, setWarning] = useState<{ message: string; code?: string } | null>(null);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [chartView, setChartView] = useState<'chart' | 'table'>('chart');
+  const activeRunRequestSeqRef = useRef<number>(0);
 
   const formValidation = useMemo(() => parseAndValidateForm(formValues), [formValues]);
 
+  const applyRunDetailToForm = useCallback((detail: SimulationRunDetail) => {
+    setFormValues({
+      initialValue: String(detail.config.initial_value),
+      annualizedReturnPct: String(roundAnalytics(detail.config.annualized_return * 100)),
+      annualizedVolatilityPct: String(
+        roundAnalytics(detail.config.annualized_volatility * 100),
+      ),
+      timeHorizonYears: String(detail.config.time_horizon_years),
+      numPaths: String(detail.config.num_paths),
+      stepsPerYear: String(detail.config.steps_per_year),
+      seed: String(detail.actual_seed),
+      periodicContribution: String(detail.config.periodic_contribution),
+      compounding: detail.config.compounding,
+    });
+  }, []);
+
   const loadInitialData = useCallback(
     async (signal?: AbortSignal) => {
+      const seq = ++activeRunRequestSeqRef.current;
       setLoading(true);
       setError(null);
+      setWarning(null);
       try {
         const [caps, runs] = await Promise.all([
           service.getCapabilities(signal),
           service.listRuns(20, signal),
         ]);
-        if (signal?.aborted) return;
+        if (signal?.aborted || seq !== activeRunRequestSeqRef.current) return;
         setCapabilities(caps);
         setSavedRuns(runs);
 
         if (runs.length > 0) {
           const firstDetail = await service.getRun(runs[0].run_id, signal);
-          if (signal?.aborted) return;
+          if (signal?.aborted || seq !== activeRunRequestSeqRef.current) return;
           setActiveRun(firstDetail);
         } else {
           setActiveRun(null);
@@ -612,6 +633,7 @@ export const SimulationsPage: React.FC<SimulationsPageProps> = ({
       } catch (err) {
         if (
           signal?.aborted ||
+          seq !== activeRunRequestSeqRef.current ||
           (err instanceof SimulationsApiError && err.code === 'REQUEST_CANCELLED')
         ) {
           return;
@@ -627,7 +649,7 @@ export const SimulationsPage: React.FC<SimulationsPageProps> = ({
           });
         }
       } finally {
-        if (!signal?.aborted) {
+        if (!signal?.aborted && seq === activeRunRequestSeqRef.current) {
           setLoading(false);
         }
       }
@@ -648,13 +670,14 @@ export const SimulationsPage: React.FC<SimulationsPageProps> = ({
       setValidationErrors(parsed.errors);
       return;
     }
+    const seq = ++activeRunRequestSeqRef.current;
     setValidationErrors([]);
     setError(null);
+    setWarning(null);
     setRunning(true);
 
     try {
       const created = await service.createRun(parsed.request);
-      setActiveRun(created);
       const summaryItem: SimulationRunSummary = {
         run_id: created.run_id,
         created_at: created.created_at,
@@ -666,7 +689,11 @@ export const SimulationsPage: React.FC<SimulationsPageProps> = ({
         summaryItem,
         ...prev.filter((item) => item.run_id !== created.run_id),
       ]);
+      if (seq === activeRunRequestSeqRef.current) {
+        setActiveRun(created);
+      }
     } catch (err) {
+      if (seq !== activeRunRequestSeqRef.current) return;
       if (err instanceof SimulationsApiError) {
         setError({ message: err.message, code: err.code });
       } else {
@@ -680,25 +707,17 @@ export const SimulationsPage: React.FC<SimulationsPageProps> = ({
   };
 
   const handleLoadRun = async (runId: string) => {
+    const seq = ++activeRunRequestSeqRef.current;
     setError(null);
+    setWarning(null);
     setLoadingDetailId(runId);
     try {
       const detail = await service.getRun(runId);
+      if (seq !== activeRunRequestSeqRef.current) return;
       setActiveRun(detail);
-      setFormValues({
-        initialValue: String(detail.config.initial_value),
-        annualizedReturnPct: String(roundAnalytics(detail.config.annualized_return * 100)),
-        annualizedVolatilityPct: String(
-          roundAnalytics(detail.config.annualized_volatility * 100),
-        ),
-        timeHorizonYears: String(detail.config.time_horizon_years),
-        numPaths: String(detail.config.num_paths),
-        stepsPerYear: String(detail.config.steps_per_year),
-        seed: String(detail.actual_seed),
-        periodicContribution: String(detail.config.periodic_contribution),
-        compounding: detail.config.compounding,
-      });
+      applyRunDetailToForm(detail);
     } catch (err) {
+      if (seq !== activeRunRequestSeqRef.current) return;
       if (err instanceof SimulationsApiError) {
         setError({ message: err.message, code: err.code });
       } else {
@@ -707,25 +726,18 @@ export const SimulationsPage: React.FC<SimulationsPageProps> = ({
         });
       }
     } finally {
-      setLoadingDetailId(null);
+      if (seq === activeRunRequestSeqRef.current) {
+        setLoadingDetailId(null);
+      }
     }
   };
 
   const handleDeleteRun = async (runId: string) => {
     setError(null);
+    setWarning(null);
     setDeletingRunId(runId);
     try {
       await service.deleteRun(runId);
-      const remaining = savedRuns.filter((item) => item.run_id !== runId);
-      setSavedRuns(remaining);
-      if (activeRun?.run_id === runId) {
-        if (remaining.length > 0) {
-          const nextDetail = await service.getRun(remaining[0].run_id);
-          setActiveRun(nextDetail);
-        } else {
-          setActiveRun(null);
-        }
-      }
     } catch (err) {
       if (err instanceof SimulationsApiError) {
         setError({ message: err.message, code: err.code });
@@ -734,8 +746,45 @@ export const SimulationsPage: React.FC<SimulationsPageProps> = ({
           message: err instanceof Error ? err.message : 'Unable to delete simulation run.',
         });
       }
-    } finally {
       setDeletingRunId(null);
+      return;
+    }
+
+    const remaining = savedRuns.filter((item) => item.run_id !== runId);
+    setSavedRuns(remaining);
+    setDeletingRunId(null);
+
+    if (activeRun?.run_id !== runId) {
+      return;
+    }
+
+    const seq = ++activeRunRequestSeqRef.current;
+    setActiveRun(null);
+
+    if (remaining.length === 0) {
+      return;
+    }
+
+    const nextRunId = remaining[0].run_id;
+    setLoadingDetailId(nextRunId);
+    try {
+      const nextDetail = await service.getRun(nextRunId);
+      if (seq !== activeRunRequestSeqRef.current) return;
+      setActiveRun(nextDetail);
+      applyRunDetailToForm(nextDetail);
+    } catch (err) {
+      if (seq !== activeRunRequestSeqRef.current) return;
+      const reason =
+        err instanceof Error ? err.message : 'Unable to load the next saved simulation.';
+      const code = err instanceof SimulationsApiError ? err.code : undefined;
+      setWarning({
+        message: `Simulation run was deleted, but loading the next saved run failed: ${reason}`,
+        code,
+      });
+    } finally {
+      if (seq === activeRunRequestSeqRef.current) {
+        setLoadingDetailId(null);
+      }
     }
   };
 
@@ -1343,6 +1392,31 @@ export const SimulationsPage: React.FC<SimulationsPageProps> = ({
               onRetry={() => void loadInitialData()}
               testId="simulations-error"
             />
+          )}
+
+          {!loading && warning && (
+            <div
+              role="alert"
+              data-testid="simulations-warning"
+              style={{
+                marginBottom: '14px',
+                padding: '12px 14px',
+                borderRadius: '10px',
+                background: 'rgba(201, 122, 16, 0.12)',
+                border: '1px solid rgba(201, 122, 16, 0.35)',
+                color: 'var(--status-warning, #C97A10)',
+                fontSize: '0.84rem',
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '8px',
+              }}
+            >
+              <AlertTriangle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: '2px' }} />
+              <div>
+                <strong>Fallback load warning:</strong> {warning.message}
+                {warning.code ? ` (${warning.code})` : ''}
+              </div>
+            </div>
           )}
 
           {!loading && !error && !activeRun && (

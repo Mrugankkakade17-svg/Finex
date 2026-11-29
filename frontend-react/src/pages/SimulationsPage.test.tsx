@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createApiClient } from '../services/apiClient';
 import { clearActiveAuthSession } from '../services/authService';
 import { setActiveLocalSessionToken } from '../services/platformApi';
@@ -402,6 +402,143 @@ describe('SimulationsPage UI & S4-PA01 HTTP contract', () => {
     expect(await screen.findByTestId('simulations-error')).toHaveTextContent(
       'Authentication is required to run or inspect saved simulations.',
     );
+    expect(screen.getByTestId('assumptions-panel')).toBeVisible();
+  });
+
+  test('ignores stale historical run response when a newer run is loaded quickly (race condition)', async () => {
+    const runA = makeRunDetail({ run_id: 'run-a', actual_seed: 11 });
+    const runB = makeRunDetail({
+      run_id: 'run-b',
+      actual_seed: 77,
+      config: makeConfig({ initial_value: 33000, seed: 77 }),
+    });
+    const runC = makeRunDetail({
+      run_id: 'run-c',
+      actual_seed: 99,
+      config: makeConfig({ initial_value: 55000, seed: 99 }),
+    });
+
+    let resolveRunB!: (detail: SimulationRunDetail) => void;
+    let resolveRunC!: (detail: SimulationRunDetail) => void;
+
+    const api = makeMockApi({
+      listRuns: jest.fn(async () => [runA, runB, runC].map((r) => ({
+        run_id: r.run_id,
+        created_at: r.created_at,
+        actual_seed: r.actual_seed,
+        config: r.config,
+        summary: r.summary,
+      }))),
+      getRun: jest.fn((runId: string) => {
+        if (runId === 'run-b') {
+          return new Promise<SimulationRunDetail>((resolve) => {
+            resolveRunB = resolve;
+          });
+        }
+        if (runId === 'run-c') {
+          return new Promise<SimulationRunDetail>((resolve) => {
+            resolveRunC = resolve;
+          });
+        }
+        return Promise.resolve(runA);
+      }),
+    });
+
+    render(<SimulationsPage api={api} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('assumptions-seed-badge')).toHaveTextContent('Seed: 11');
+    });
+
+    const loadButtons = screen.getAllByRole('button', { name: 'Load Run' });
+    // Trigger slow Run B, then immediately trigger fast Run C
+    fireEvent.click(loadButtons[1]);
+    fireEvent.click(loadButtons[2]);
+
+    await act(async () => {
+      resolveRunC(runC);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('assumptions-seed-badge')).toHaveTextContent('Seed: 99');
+      expect(screen.getByLabelText('Initial Capital (USD)')).toHaveValue(55000);
+    });
+
+    // Late resolution of stale Run B must NOT overwrite Run C
+    await act(async () => {
+      resolveRunB(runB);
+    });
+
+    expect(screen.getByTestId('assumptions-seed-badge')).toHaveTextContent('Seed: 99');
+    expect(screen.getByLabelText('Initial Capital (USD)')).toHaveValue(55000);
+    expect(screen.queryByText(/Seed: 77/)).not.toBeInTheDocument();
+  });
+
+  test('clears deleted active run immediately and shows warning when fallback run load fails', async () => {
+    const run1 = makeRunDetail({
+      run_id: 'run-del-1',
+      actual_seed: 11,
+      summary: {
+        ...makeRunDetail().summary,
+        median_final_value: 29200,
+      },
+    });
+    const run2Summary: SimulationRunSummary = {
+      run_id: 'run-next-2',
+      created_at: '2026-11-28T13:00:00+00:00',
+      actual_seed: 22,
+      config: makeConfig({ initial_value: 45000, seed: 22 }),
+      summary: {
+        ...makeRunDetail().summary,
+        median_final_value: 51000,
+      },
+    };
+
+    const api = makeMockApi({
+      listRuns: jest.fn(async () => [
+        {
+          run_id: run1.run_id,
+          created_at: run1.created_at,
+          actual_seed: run1.actual_seed,
+          config: run1.config,
+          summary: run1.summary,
+        },
+        run2Summary,
+      ]),
+      getRun: jest.fn(async (runId: string) => {
+        if (runId === 'run-del-1') {
+          return run1;
+        }
+        throw new SimulationsApiError('Next run fetch timed out', 'REQUEST_TIMEOUT', {
+          status: 504,
+        });
+      }),
+      deleteRun: jest.fn(async (runId: string) => ({ run_id: runId, deleted: true })),
+    });
+
+    render(<SimulationsPage api={api} />);
+    await waitFor(() => {
+      expect(screen.getByTestId('assumptions-seed-badge')).toHaveTextContent('Seed: 11');
+      expect(screen.getByTestId('simulation-summary')).toHaveTextContent('$29,200.00');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete run run-del-1' }));
+
+    await waitFor(() => {
+      expect(api.deleteRun).toHaveBeenCalledWith('run-del-1');
+      // Deleted active run must be cleared immediately
+      expect(screen.queryByTestId('simulation-summary')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('simulation-fan-chart')).not.toBeInTheDocument();
+      // Must NOT show a misleading deletion error
+      expect(screen.queryByTestId('simulations-error')).not.toBeInTheDocument();
+      // Must surface a separate fallback-load warning
+      expect(screen.getByTestId('simulations-warning')).toHaveTextContent(
+        /Simulation run was deleted, but loading the next saved run failed: Next run fetch timed out/,
+      );
+    });
+
+    // Empty state + remaining saved run + always-visible assumptions remain intact
+    expect(screen.getByTestId('simulations-empty')).toBeInTheDocument();
+    expect(screen.getByTestId('saved-runs-list')).toHaveTextContent('Seed 22');
     expect(screen.getByTestId('assumptions-panel')).toBeVisible();
   });
 });
