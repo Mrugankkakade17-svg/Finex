@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Bot, Send, BookOpen, AlertCircle, Loader2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Bot, Send, BookOpen, AlertCircle, Loader2, History, ChevronRight } from 'lucide-react';
 import { finexApiClient } from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
 
@@ -18,6 +18,15 @@ interface Message {
   content: string;
   citations?: Citation[];
   isRefusal?: boolean;
+  isFallback?: boolean;
+  disclaimer?: string;
+}
+
+interface ConversationSummary {
+  conversation_id: string;
+  title: string;
+  message_count: number;
+  updated_at: string;
 }
 
 export const ChatPage: React.FC = () => {
@@ -35,6 +44,66 @@ export const ChatPage: React.FC = () => {
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [history, setHistory] = useState<ConversationSummary[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState('');
+  const [conversationId, setConversationId] = useState<string | undefined>();
+  const [requestError, setRequestError] = useState('');
+
+  useEffect(() => {
+    const loadHistory = async () => {
+      setHistoryLoading(true);
+      setHistoryError('');
+      try {
+        const response = await finexApiClient.request('/api/v1/ai/conversations?limit=20');
+        if (!response.ok) throw new Error(`Server returned ${response.status}`);
+        const result = await response.json();
+        setHistory(Array.isArray(result.data) ? result.data : []);
+      } catch {
+        setHistoryError('Conversation history is temporarily unavailable.');
+      } finally {
+        setHistoryLoading(false);
+      }
+    };
+    loadHistory();
+  }, []);
+
+  const loadConversation = async (id: string) => {
+    setRequestError('');
+    setLoading(true);
+    try {
+      const response = await finexApiClient.request(`/api/v1/ai/conversations/${encodeURIComponent(id)}`);
+      if (!response.ok) throw new Error(`Server returned ${response.status}`);
+      const result = await response.json();
+      const conversation = result.data;
+      setConversationId(id);
+      setMessages(
+        (conversation.messages || []).map((message: {
+          message_id: string;
+          role: 'user' | 'assistant';
+          content: string;
+          metadata?: {
+            citations?: Citation[];
+            intent?: string;
+            safe_fallback_used?: boolean;
+            limitations_disclaimer?: string;
+          };
+        }) => ({
+          id: message.message_id,
+          role: message.role,
+          content: message.content,
+          citations: message.metadata?.citations,
+          isRefusal: message.metadata?.intent === 'REFUSAL_FINANCIAL_ADVICE',
+          isFallback: message.metadata?.safe_fallback_used === true,
+          disclaimer: message.metadata?.limitations_disclaimer,
+        })),
+      );
+    } catch {
+      setRequestError('Unable to load that conversation. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSend = async () => {
     const trimmed = input.trim();
@@ -49,6 +118,7 @@ export const ChatPage: React.FC = () => {
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setLoading(true);
+    setRequestError('');
 
     try {
       const response = await finexApiClient.request('/api/v1/ai/chat', {
@@ -56,7 +126,10 @@ export const ChatPage: React.FC = () => {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ message: trimmed }),
+        body: JSON.stringify({
+          message: trimmed,
+          ...(conversationId ? { conversation_id: conversationId } : {}),
+        }),
       });
 
       if (!response.ok) {
@@ -65,6 +138,7 @@ export const ChatPage: React.FC = () => {
 
       const result = await response.json();
       const aiData = result.data;
+      setConversationId(aiData.conversation_id);
 
       const botReply: Message = {
         id: (Date.now() + 1).toString(),
@@ -72,16 +146,21 @@ export const ChatPage: React.FC = () => {
         content: aiData.answer_text,
         citations: aiData.citations,
         isRefusal: aiData.intent === 'REFUSAL_FINANCIAL_ADVICE',
+        isFallback: aiData.safe_fallback_used === true,
+        disclaimer: aiData.limitations_disclaimer,
       };
 
       setMessages((prev) => [...prev, botReply]);
     } catch {
+      setRequestError('The AI service is unavailable. A safe educational fallback was shown.');
       const fallbackReply: Message = {
         id: (Date.now() + 1).toString(),
         role: 'assistant',
         content:
           'Educational guidance: Portfolio risk and asset allocation are computed deterministically. Spreading capital across diverse asset classes helps manage market volatility while building long-term financial rhythm.',
         citations: [{ source_title: 'FinEx Curriculum v1', section: 'Asset Allocation' }],
+        isFallback: true,
+        disclaimer: 'Safe educational fallback: AI provider unavailable. Not personalized financial advice.',
       };
       setMessages((prev) => [...prev, fallbackReply]);
     } finally {
@@ -114,16 +193,35 @@ export const ChatPage: React.FC = () => {
       </div>
 
       {/* Chat Conversation Container */}
-      <div
-        className="glass-card"
-        style={{
-          flex: 1,
-          padding: '24px',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-      >
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px' }}>
+        <div
+          className="glass-card"
+          style={{
+            flex: '1 1 620px',
+            padding: '24px',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            minWidth: 0,
+          }}
+        >
+        {requestError && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: '12px',
+              borderRadius: '10px',
+              border: '1px solid #FDA29B',
+              background: '#FEF3F2',
+              color: '#B42318',
+              padding: '10px 12px',
+              fontSize: '0.82rem',
+            }}
+          >
+            <AlertCircle size={14} style={{ marginRight: '6px', verticalAlign: 'middle' }} />
+            {requestError}
+          </div>
+        )}
         <div
           style={{
             flex: 1,
@@ -188,6 +286,27 @@ export const ChatPage: React.FC = () => {
               </div>
               <div style={{ fontSize: '0.96rem', lineHeight: 1.55 }}>{msg.content}</div>
 
+              {msg.isFallback && (
+                <div
+                  role="status"
+                  style={{
+                    marginTop: '10px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    borderRadius: '999px',
+                    border: '1px solid #FDB022',
+                    background: '#FFFAEB',
+                    color: '#B54708',
+                    padding: '5px 9px',
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  <AlertCircle size={12} /> Fallback answer used
+                </div>
+              )}
+
               {msg.citations && msg.citations.length > 0 && (
                 <div
                   style={{
@@ -208,6 +327,17 @@ export const ChatPage: React.FC = () => {
                       {c.section ? `— ${c.section}` : ''}
                     </div>
                   ))}
+                </div>
+              )}
+              {msg.disclaimer && (
+                <div
+                  style={{
+                    marginTop: '8px',
+                    fontSize: '0.72rem',
+                    color: 'var(--color-text-muted)',
+                  }}
+                >
+                  {msg.disclaimer}
                 </div>
               )}
             </div>
@@ -262,6 +392,97 @@ export const ChatPage: React.FC = () => {
           <AlertCircle size={13} /> AI responses provide educational decision support, not
           guaranteed financial advice.
         </div>
+      </div>
+        <aside
+          className="glass-card"
+          style={{ flex: '1 1 280px', maxWidth: '280px', padding: '18px', maxHeight: '520px', overflowY: 'auto' }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+            <BookOpen size={16} />
+            <h3 style={{ margin: 0, fontSize: '1rem' }}>Citations panel</h3>
+          </div>
+          {messages
+            .slice()
+            .reverse()
+            .find((message) => message.role === 'assistant' && message.citations?.length)
+            ?.citations?.map((citation, index) => (
+              <div
+                key={`${citation.chunk_id || citation.source_title}-${index}`}
+                style={{
+                  marginBottom: '8px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--color-surface-divider)',
+                  padding: '9px',
+                  fontSize: '0.78rem',
+                }}
+              >
+                <strong>{citation.source_title}</strong>
+                {citation.section && (
+                  <div style={{ color: 'var(--color-text-muted)', marginTop: '3px' }}>
+                    {citation.section}
+                  </div>
+                )}
+                {citation.excerpt && (
+                  <div style={{ color: 'var(--color-text-muted)', marginTop: '5px', lineHeight: 1.4 }}>
+                    {citation.excerpt}
+                  </div>
+                )}
+              </div>
+            )) || (
+              <div style={{ color: 'var(--color-text-muted)', fontSize: '0.82rem', marginBottom: '14px' }}>
+                No citations for the latest answer.
+              </div>
+            )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
+            <History size={16} />
+            <h3 style={{ margin: 0, fontSize: '1rem' }}>Conversation history</h3>
+          </div>
+          {historyLoading && (
+            <div style={{ color: 'var(--color-text-muted)', fontSize: '0.82rem' }}>
+              Loading conversations...
+            </div>
+          )}
+          {!historyLoading && historyError && (
+            <div role="status" style={{ color: '#B42318', fontSize: '0.82rem' }}>
+              {historyError}
+            </div>
+          )}
+          {!historyLoading && !historyError && history.length === 0 && (
+            <div style={{ color: 'var(--color-text-muted)', fontSize: '0.82rem' }}>
+              No saved conversations yet.
+            </div>
+          )}
+          {!historyLoading && history.map((item) => (
+            <button
+              key={item.conversation_id}
+              type="button"
+              onClick={() => loadConversation(item.conversation_id)}
+              style={{
+                width: '100%',
+                border: '1px solid var(--color-surface-divider)',
+                borderRadius: '10px',
+                background:
+                  conversationId === item.conversation_id
+                    ? 'var(--color-surface-elevated)'
+                    : 'transparent',
+                color: 'var(--color-text)',
+                marginBottom: '8px',
+                padding: '10px',
+                textAlign: 'left',
+                cursor: 'pointer',
+              }}
+              aria-label={`Open conversation ${item.title}`}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+                <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>{item.title}</span>
+                <ChevronRight size={14} />
+              </div>
+              <span style={{ color: 'var(--color-text-muted)', fontSize: '0.72rem' }}>
+                {item.message_count} messages
+              </span>
+            </button>
+          ))}
+        </aside>
       </div>
     </div>
   );
