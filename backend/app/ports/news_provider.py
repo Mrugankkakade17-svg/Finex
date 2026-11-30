@@ -181,4 +181,3 @@ def configured_feeds(value: str | None) -> list[NewsFeed]:
             raise ValueError(f"Invalid RSS feed URL for source {source!r}")
         feeds.append(NewsFeed(source=source, url=url))
     return feeds
-
