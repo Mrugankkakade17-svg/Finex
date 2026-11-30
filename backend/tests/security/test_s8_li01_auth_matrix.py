@@ -104,18 +104,13 @@ def test_public_routes_allow_anonymous(method: str, path: str) -> None:
 
 
 @pytest.mark.parametrize("method,path", PUBLIC_ROUTES, ids=[f"{m} {p}" for m, p in PUBLIC_ROUTES])
-def test_public_routes_allow_authenticated(
-    method: str, path: str, token_a: str
-) -> None:
+def test_public_routes_allow_authenticated(method: str, path: str, token_a: str) -> None:
     """Public endpoints must also respond correctly when a valid token is supplied."""
     resp = client.request(method, path, headers=_auth(token_a))
     assert resp.status_code not in (
         status.HTTP_401_UNAUTHORIZED,
         status.HTTP_403_FORBIDDEN,
-    ), (
-        f"Public route {method} {path} rejected authenticated user "
-        f"(HTTP {resp.status_code})"
-    )
+    ), f"Public route {method} {path} rejected authenticated user (HTTP {resp.status_code})"
 
 
 # ---------------------------------------------------------------------------
@@ -127,15 +122,12 @@ AUTH_REQUIRED_ROUTES: list[tuple[str, str, str, dict[str, Any] | None]] = [
     # --- Auth router (protected endpoints) ---
     ("auth", "GET", "/api/v1/auth/me", None),
     ("auth", "POST", "/api/v1/auth/logout", None),
-
     # --- Users ---
     ("users", "GET", "/api/v1/users/me", None),
     ("users", "GET", "/api/v1/users", None),
-
     # --- Profile ---
     ("profile", "GET", "/api/v1/users/me/profile", None),
     ("profile", "PUT", "/api/v1/users/me/profile", {"display_name": "Test"}),
-
     # --- Risk ---
     ("risk", "GET", "/api/v1/risk/questions", None),
     (
@@ -150,7 +142,6 @@ AUTH_REQUIRED_ROUTES: list[tuple[str, str, str, dict[str, Any] | None]] = [
             ],
         },
     ),
-
     # --- Goals ---
     ("goals", "GET", "/api/v1/goals", None),
     (
@@ -167,15 +158,12 @@ AUTH_REQUIRED_ROUTES: list[tuple[str, str, str, dict[str, Any] | None]] = [
         },
     ),
     ("goals", "GET", f"/api/v1/goals/{uuid.uuid4()}", None),
-
     # --- Spending ---
     ("spending", "GET", "/api/v1/spending/transactions", None),
     ("spending", "GET", "/api/v1/spending/trends", None),
-
     # --- Alerts ---
     ("alerts", "GET", "/api/v1/alerts/rules", None),
     ("alerts", "GET", "/api/v1/alerts/notifications", None),
-
     # --- Privacy ---
     ("privacy", "GET", "/api/v1/privacy/consent", None),
     (
@@ -184,25 +172,25 @@ AUTH_REQUIRED_ROUTES: list[tuple[str, str, str, dict[str, Any] | None]] = [
         "/api/v1/privacy/action",
         {"action": "EXPORT", "confirm_explicit": True},
     ),
-
     # --- AI Assistant ---
     ("ai_assistant", "POST", "/api/v1/ai/chat", {"message": "What is diversification?"}),
-    ("ai_assistant", "POST", "/api/v1/ai/feedback", {"message_id": "msg-001", "rating": "THUMBS_UP"}),  # noqa: E501
-
+    (
+        "ai_assistant",
+        "POST",
+        "/api/v1/ai/feedback",
+        {"message_id": "msg-001", "rating": "THUMBS_UP"},
+    ),  # noqa: E501
     # --- Ops Hardening ---
     ("ops", "GET", "/api/v1/ops/observability", None),
     ("ops", "GET", "/api/v1/ops/flags", None),
     ("ops", "GET", "/api/v1/ops/preflight", None),
-
     # --- Release / Handover ---
     ("release", "GET", "/api/v1/release/manifest", None),
     ("release", "GET", "/api/v1/release/uat-signoffs", None),
     ("release", "GET", "/api/v1/release/dr-drill", None),
     ("release", "GET", "/api/v1/release/handover", None),
-
     # --- Watchlists ---
     ("watchlists", "GET", "/api/v1/watchlists", None),
-
     # --- Portfolio ---
     ("portfolio", "GET", "/api/v1/portfolios", None),
 ]
@@ -237,6 +225,7 @@ def test_anonymous_rejected_on_auth_required_routes(
 # 3. USER ISOLATION — user_b must NOT see user_a's data
 # ---------------------------------------------------------------------------
 
+
 def test_user_b_cannot_read_user_a_profile(token_b: str) -> None:
     """user_b requesting user_a's /users/{id} must get 404 (enforced by user isolation)."""
     resp = client.get(f"/api/v1/users/{USER_A_ID}", headers=_auth(token_b))
@@ -254,9 +243,7 @@ def test_user_a_can_read_own_profile(token_a: str) -> None:
     assert resp.status_code not in (
         status.HTTP_401_UNAUTHORIZED,
         status.HTTP_403_FORBIDDEN,
-    ), (
-        f"user_a was rejected reading their own profile (HTTP {resp.status_code})"
-    )
+    ), f"user_a was rejected reading their own profile (HTTP {resp.status_code})"
 
 
 def test_user_b_cannot_read_user_a_goal(token_a: str, token_b: str) -> None:
@@ -273,8 +260,7 @@ def test_user_b_cannot_read_user_a_goal(token_a: str, token_b: str) -> None:
     create_resp = client.post("/api/v1/goals", json=goal_body, headers=_auth(token_a))
     if create_resp.status_code not in (200, 201):
         pytest.skip(
-            f"Goal creation unavailable (HTTP {create_resp.status_code}); "
-            "skipping isolation check"
+            f"Goal creation unavailable (HTTP {create_resp.status_code}); skipping isolation check"
         )
 
     response_data = create_resp.json()
@@ -301,9 +287,7 @@ def test_user_a_can_access_own_goals(token_a: str) -> None:
     assert resp.status_code not in (
         status.HTTP_401_UNAUTHORIZED,
         status.HTTP_403_FORBIDDEN,
-    ), (
-        f"user_a was rejected accessing their own goals (HTTP {resp.status_code})"
-    )
+    ), f"user_a was rejected accessing their own goals (HTTP {resp.status_code})"
 
 
 def test_user_b_privacy_consent_is_isolated(token_a: str, token_b: str) -> None:
@@ -315,9 +299,7 @@ def test_user_b_privacy_consent_is_isolated(token_a: str, token_b: str) -> None:
     for resp, label in [(resp_a, "user_a"), (resp_b, "user_b")]:
         if resp.status_code in (200, 404):
             continue
-        pytest.fail(
-            f"{label} privacy consent returned unexpected HTTP {resp.status_code}"
-        )
+        pytest.fail(f"{label} privacy consent returned unexpected HTTP {resp.status_code}")
 
     # If both returned 200, the payload must NOT be identical
     # (each user has their own audit history seeded)
@@ -368,9 +350,7 @@ def test_anonymous_rejected_from_admin_routes(
     assert resp.status_code in (
         status.HTTP_401_UNAUTHORIZED,
         status.HTTP_403_FORBIDDEN,
-    ), (
-        f"Admin route {method} {path} allowed anonymous access (HTTP {resp.status_code})"
-    )
+    ), f"Admin route {method} {path} allowed anonymous access (HTTP {resp.status_code})"
 
 
 @pytest.mark.parametrize(
@@ -427,6 +407,7 @@ def test_admin_user_permitted_on_admin_routes(
 # 5. TOKEN INTEGRITY — tampered / expired tokens must be rejected
 # ---------------------------------------------------------------------------
 
+
 def test_tampered_token_rejected() -> None:
     """A token with a corrupted signature must be rejected with 401."""
     good_token = _make_token("test-user")
@@ -459,9 +440,7 @@ def test_missing_authorization_header_rejected() -> None:
     assert resp.status_code in (
         status.HTTP_401_UNAUTHORIZED,
         status.HTTP_403_FORBIDDEN,
-    ), (
-        f"Missing auth header accepted (HTTP {resp.status_code})"
-    )
+    ), f"Missing auth header accepted (HTTP {resp.status_code})"
 
 
 def test_malformed_bearer_prefix_rejected() -> None:
