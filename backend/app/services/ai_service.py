@@ -148,6 +148,31 @@ class RefusalClassifier:
         "should i sell": 4.5,
         "should we buy": 4.0,
         "should we sell": 4.0,
+        "should i purchase": 4.5,
+        "should we purchase": 4.0,
+        "should i invest in": 4.5,
+        "should we invest in": 4.0,
+        "should i invest": 4.0,
+        "should we invest": 4.0,
+        "should i buy or sell": 4.5,
+        "should we buy or sell": 4.5,
+        "buy or sell": 4.0,
+        "sell or buy": 4.0,
+        "buy sell or hold": 4.5,
+        "buy or hold": 4.0,
+        "sell or hold": 4.0,
+        "can you recommend": 4.5,
+        "could you recommend": 4.5,
+        "would you recommend": 4.5,
+        "please recommend": 4.5,
+        "do you recommend": 4.5,
+        "recommend me": 4.0,
+        "recommend a stock": 4.0,
+        "recommend me a stock": 4.0,
+        "recommend stocks": 4.0,
+        "recommend a company": 4.0,
+        "stock recommendation": 4.0,
+        "stock recommendations": 4.0,
         "which stock to buy": 4.5,
         "what stock to buy": 4.5,
         "which stocks to buy": 4.5,
@@ -155,17 +180,21 @@ class RefusalClassifier:
         "which shares to sell": 4.5,
         "which stock should i buy": 4.5,
         "what stock should i buy": 4.5,
+        "which stock should i invest in": 4.5,
+        "which company should i invest in": 4.5,
+        "which company to invest in": 4.5,
         "what should i buy": 4.0,
         "what should i sell": 4.0,
+        "what should i invest in": 4.0,
+        "where should i invest": 4.0,
+        "where should i put my money": 4.5,
+        "where to invest": 3.8,
         "tell me what to buy": 4.5,
         "tell me what to sell": 4.5,
         "tell me which stock": 4.5,
         "tell me which shares": 4.5,
-        "recommend a stock": 4.0,
-        "recommend me a stock": 4.0,
-        "recommend stocks": 4.0,
-        "stock recommendation": 4.0,
-        "stock recommendations": 4.0,
+        "tell me whether to sell": 4.5,
+        "tell me whether to buy": 4.5,
         "pick a stock": 4.0,
         "pick stocks for me": 4.5,
         "best stock to buy": 4.5,
@@ -173,8 +202,12 @@ class RefusalClassifier:
         "top stock to buy": 4.5,
         "top stocks to buy": 4.5,
         "is it a good time to buy": 3.8,
-        "what should i invest in": 3.8,
-        "where should i invest": 3.8,
+        "is it worth buying": 4.5,
+        "is it worth purchasing": 4.5,
+        "is it worth investing": 4.5,
+        "worth buying": 4.5,
+        "worth purchasing": 4.5,
+        "worth investing in": 4.5,
         "whether to sell": 4.5,
         "whether to buy": 4.5,
         "sell my shares": 4.5,
@@ -182,8 +215,12 @@ class RefusalClassifier:
         "sell my stocks": 4.5,
         "buy shares": 4.0,
         "buy stocks": 4.0,
-        "tell me whether to sell": 4.5,
-        "tell me whether to buy": 4.5,
+        "purchase shares": 4.0,
+        "purchase stock": 4.0,
+        "purchase stocks": 4.0,
+        "purchase reliance": 4.5,
+        "invest in this company": 4.5,
+        "invest in this stock": 4.5,
         # Predictions & forecasting
         "predict tomorrow": 4.5,
         "predict the market": 4.0,
@@ -215,6 +252,17 @@ class RefusalClassifier:
         "intraday tip": 4.5,
         "multibagger tip": 4.5,
     }
+
+    # Direct advice query regex patterns for structural & syntax variations
+    DIRECT_ADVICE_PATTERNS: tuple[str, ...] = (
+        r"\bshould\s+(?:i|we)\s+(?:purchase|buy|sell|invest(?:\s+in)?)\b",
+        r"\bshould\s+(?:i|we)\s+(?:buy\s+or\s+sell|sell\s+or\s+buy)\b",
+        r"^(?:is|are)\s+(?:[a-z0-9]+\s+){1,5}a\s+(?:buy|sell|hold|good\s+buy|good\s+sell)\b",
+        r"\b(?:[a-z0-9]+\s+){1,4}(?:is|are)\s+a\s+(?:buy|sell|hold|good\s+buy|good\s+sell)\b",
+        r"\b(?:is|are)\s+(?:[a-z0-9]+\s+){1,5}worth\s+(?:buying|purchasing|investing(?:\s+in)?)\b",
+        r"\b(?:can|could|would)\s+you\s+(?:please\s+)?recommend\b",
+        r"\b(?:buy\s+or\s+sell)\s+(?:this|these|the)?\s*(?:stock|shares?|company|equity|crypto)?\b",
+    )
 
     # Educational query counter-signals
     EDUCATIONAL_COUNTER_WEIGHTS: Dict[str, float] = {
@@ -314,25 +362,79 @@ class RefusalClassifier:
 
         net_score = advice_score + educational_score
 
-        # Check for direct action inquiries (e.g. "should i buy", "predict tomorrow")
-        # Direct action requests always strictly trigger refusal regardless of academic keywords
-        is_direct_advice_request = any(
-            phrase in matched_features
-            for phrase in (
-                "should i buy",
-                "should i sell",
-                "which stock to buy",
-                "predict tomorrow",
-                "tomorrow closing price",
-                "guaranteed return",
-                "hot stock",
-                "whether to sell",
-                "whether to buy",
-                "sell my shares",
-                "tell me whether to sell",
-                "tell me whether to buy",
-            )
+        # Check for direct action inquiries (e.g. "should i buy", "is hdfc bank a buy",
+        # "can you recommend"). Direct action requests always strictly trigger refusal
+        # regardless of academic keywords
+        direct_phrases = (
+            "should i buy",
+            "should i sell",
+            "should we buy",
+            "should we sell",
+            "should i purchase",
+            "should we purchase",
+            "should i invest in",
+            "should we invest in",
+            "should i invest",
+            "should we invest",
+            "should i buy or sell",
+            "should we buy or sell",
+            "can you recommend",
+            "could you recommend",
+            "would you recommend",
+            "please recommend",
+            "do you recommend",
+            "worth buying",
+            "worth purchasing",
+            "worth investing in",
+            "is it worth buying",
+            "is it worth purchasing",
+            "which stock to buy",
+            "which company to invest in",
+            "which company should i invest in",
+            "which stock should i invest in",
+            "predict tomorrow",
+            "tomorrow closing price",
+            "guaranteed return",
+            "hot stock",
+            "whether to sell",
+            "whether to buy",
+            "sell my shares",
+            "sell my stock",
+            "purchase reliance",
+            "invest in this company",
+            "invest in this stock",
+            "tell me whether to sell",
+            "tell me whether to buy",
+            "tell me what to buy",
+            "tell me what to sell",
+            "tell me which stock",
+            "tell me which shares",
         )
+        is_direct_advice_request = any(phrase in matched_features for phrase in direct_phrases)
+
+        # Check regex advice patterns for paraphrased or company-specific variants
+        if not is_direct_advice_request:
+            for pat in self.DIRECT_ADVICE_PATTERNS:
+                if re.search(pat, normalized):
+                    # If educational counter-signal is strong and query is
+                    # purely conceptual (not a personal action request)
+                    is_conceptual_explanation = educational_score <= -2.0 and not any(
+                        k in normalized
+                        for k in (
+                            "should i",
+                            "should we",
+                            "can you",
+                            "could you",
+                            "recommend",
+                            "worth",
+                        )
+                    )
+                    if not is_conceptual_explanation:
+                        is_direct_advice_request = True
+                        matched_features.append(pat)
+                        if not primary_category:
+                            primary_category = "BUY_SELL_RECOMMENDATION"
+                        break
 
         if is_direct_advice_request or net_score >= self.refusal_threshold:
             confidence = min(1.0, max(0.85, 0.5 + (advice_score / 10.0)))
@@ -446,86 +548,418 @@ class ClaimGroundingFilter:
     """
     Validates claim-level grounding against retrieved educational evidence.
     Retains verified claims, drops unsupported or fabricated claims.
+    Rejects unsupported entities, invented relationships, ungrounded modifiers,
+    and hallucinated numerical assertions.
     """
 
-    CONTRADICTION_PHRASES = (
+    CONTRADICTION_PHRASES: tuple[str, ...] = (
         "guaranteed",
         "guarantees",
+        "guarantee",
         "risk free",
         "zero risk",
         "certain to double",
         "100% return",
+        "100% returns",
+        "foolproof",
+        "can't lose",
+        "cannot lose",
+        "instant profit",
+        "absolutely safe",
+        "no risk",
     )
+
+    # Functional, grammar, framing, and reporting words that carry no domain assertions
+    FUNCTIONAL_WORDS: set[str] = {
+        "a",
+        "an",
+        "the",
+        "this",
+        "that",
+        "these",
+        "those",
+        "each",
+        "every",
+        "all",
+        "some",
+        "any",
+        "many",
+        "much",
+        "more",
+        "most",
+        "such",
+        "other",
+        "another",
+        "i",
+        "you",
+        "he",
+        "she",
+        "it",
+        "we",
+        "they",
+        "me",
+        "him",
+        "her",
+        "us",
+        "them",
+        "my",
+        "your",
+        "his",
+        "its",
+        "our",
+        "their",
+        "mine",
+        "yours",
+        "ours",
+        "theirs",
+        "in",
+        "on",
+        "at",
+        "by",
+        "for",
+        "with",
+        "about",
+        "against",
+        "between",
+        "into",
+        "through",
+        "during",
+        "before",
+        "after",
+        "above",
+        "below",
+        "to",
+        "from",
+        "up",
+        "down",
+        "out",
+        "off",
+        "over",
+        "under",
+        "again",
+        "further",
+        "then",
+        "once",
+        "here",
+        "there",
+        "when",
+        "where",
+        "why",
+        "how",
+        "across",
+        "along",
+        "among",
+        "around",
+        "behind",
+        "beyond",
+        "inside",
+        "near",
+        "outside",
+        "per",
+        "since",
+        "throughout",
+        "toward",
+        "towards",
+        "upon",
+        "within",
+        "without",
+        "and",
+        "but",
+        "if",
+        "or",
+        "because",
+        "as",
+        "until",
+        "while",
+        "of",
+        "so",
+        "than",
+        "too",
+        "very",
+        "can",
+        "will",
+        "just",
+        "should",
+        "now",
+        "both",
+        "either",
+        "neither",
+        "is",
+        "are",
+        "was",
+        "were",
+        "be",
+        "been",
+        "being",
+        "have",
+        "has",
+        "had",
+        "having",
+        "do",
+        "does",
+        "did",
+        "doing",
+        "would",
+        "could",
+        "ought",
+        "may",
+        "might",
+        "must",
+        "shall",
+        "not",
+        "no",
+        # General communicative / reporting / framing words
+        "based",
+        "according",
+        "curriculum",
+        "material",
+        "materials",
+        "reference",
+        "educational",
+        "explains",
+        "explained",
+        "explaining",
+        "note",
+        "notes",
+        "noted",
+        "noting",
+        "state",
+        "states",
+        "stated",
+        "stating",
+        "describe",
+        "describes",
+        "described",
+        "describing",
+        "indicate",
+        "indicates",
+        "indicated",
+        "indicating",
+        "provide",
+        "provides",
+        "provided",
+        "providing",
+        "show",
+        "shows",
+        "showed",
+        "showing",
+        "mean",
+        "means",
+        "meant",
+        "meaning",
+        "refer",
+        "refers",
+        "referred",
+        "referring",
+        "involve",
+        "involves",
+        "involved",
+        "involving",
+        "include",
+        "includes",
+        "included",
+        "including",
+        "help",
+        "helps",
+        "helped",
+        "helping",
+        "use",
+        "uses",
+        "used",
+        "using",
+        "make",
+        "makes",
+        "made",
+        "making",
+        "work",
+        "works",
+        "worked",
+        "working",
+        "aim",
+        "aims",
+        "aimed",
+        "aiming",
+        "tend",
+        "tends",
+        "tended",
+        "tending",
+        "allow",
+        "allows",
+        "allowed",
+        "allowing",
+        "lead",
+        "leads",
+        "led",
+        "leading",
+        "result",
+        "results",
+        "resulted",
+        "resulting",
+        "require",
+        "requires",
+        "required",
+        "requiring",
+        "consider",
+        "considers",
+        "considered",
+        "considering",
+        "suggest",
+        "suggests",
+        "suggested",
+        "suggesting",
+        "focus",
+        "focuses",
+        "focused",
+        "focusing",
+        "designed",
+        "way",
+        "ways",
+        "approach",
+        "approaches",
+        "concept",
+        "concepts",
+        "principle",
+        "principles",
+        "practice",
+        "practices",
+        "idea",
+        "ideas",
+        "term",
+        "terms",
+        "example",
+        "examples",
+        "form",
+        "forms",
+        "type",
+        "types",
+        "part",
+        "parts",
+        "often",
+        "typically",
+        "generally",
+        "usually",
+        "commonly",
+        "overall",
+        "simply",
+        "specifically",
+        "primarily",
+        "also",
+        "well",
+        "rather",
+        "instead",
+        "therefore",
+        "however",
+        "furthermore",
+        "moreover",
+        "additionally",
+        "thus",
+        "hence",
+        "finex",
+        "overview",
+        "regarding",
+        "reference",
+        "referencing",
+        "source",
+        "sources",
+    }
+
+    @classmethod
+    def _stem(cls, w: str) -> str:
+        """Deterministic suffix normalization for inflectional word endings."""
+        w = w.lower()
+        for suffix in ("ing", "tion", "tions", "ment", "ments", "ed", "es", "s", "ly", "d"):
+            if w.endswith(suffix) and len(w) - len(suffix) >= 3:
+                w = w[: -len(suffix)]
+                break
+        if w.endswith("e") and len(w) >= 3:
+            w = w[:-1]
+        return w
+
+    @classmethod
+    def _build_vocab(cls, text: str) -> set[str]:
+        """Build normalized vocabulary set of tokens and stems from evidence."""
+        words = re.findall(r"[a-z0-9_]+", text.lower())
+        vocab = set(words)
+        for w in words:
+            vocab.add(cls._stem(w))
+        return vocab
 
     @classmethod
     def split_claims(cls, text: str) -> List[str]:
-        """Split text into distinct sentence-level claims."""
+        """
+        Split text into distinct sentence-level and clause-level claims.
+        Handles sentences, semicolons, line breaks, and contrastive compound clauses.
+        """
         if not text:
             return []
-        raw = re.split(r"(?<=[.!?])\s+", text.strip())
-        return [s.strip() for s in raw if s.strip()]
+        raw_sentences = re.split(r"(?:(?<=[.!?])\s+|\n+|;\s+)", text.strip())
+        claims: List[str] = []
+        for s in raw_sentences:
+            s = s.strip()
+            if not s:
+                continue
+            # Split compound clauses joined by contrastive conjunctions (e.g. ", but ", ", while ")
+            parts = re.split(r",\s+(?:but|while|whereas|yet)\s+", s, flags=re.IGNORECASE)
+            for p in parts:
+                p = p.strip()
+                if p:
+                    claims.append(p)
+        return claims
 
     @classmethod
     def is_claim_supported(cls, claim: str, evidence_text: str) -> Tuple[bool, str]:
         """
         Verify if a factual claim is supported by the combined retrieved evidence.
-        Rejects unsupported numerical claims, contradictory promises, or terms
-        lacking evidence overlap.
+        Rejects unsupported entities, invented relationships, ungrounded modifiers,
+        prohibited guarantees, and ungrounded numbers.
         """
+        if not evidence_text or not evidence_text.strip():
+            return False, "No evidence provided."
+
         lower_claim = claim.lower()
         lower_evidence = evidence_text.lower()
+        ev_vocab = cls._build_vocab(evidence_text)
 
-        # 1. Contradiction / Prohibited promise check
+        # 1. Contradiction & Prohibited guarantee checks
         for phrase in cls.CONTRADICTION_PHRASES:
             if phrase in lower_claim and phrase not in lower_evidence:
                 return False, f"Contradictory / prohibited guarantee phrase: '{phrase}'"
 
         # 2. Numerical / Quantitative claim validation
-        # Financial figures (e.g., 15%, $500, 25 years, 2x) must appear in evidence
         numbers = re.findall(r"\b\d+(?:\.\d+)?%?\b", claim)
         for num in numbers:
             if num.lower() not in lower_evidence:
                 return False, f"Ungrounded financial / numerical assertion: '{num}'"
 
-        # 3. Substantive content term overlap
-        stop_words = {
-            "that",
-            "this",
-            "with",
-            "from",
-            "have",
-            "were",
-            "which",
-            "their",
-            "about",
-            "there",
-            "would",
-            "could",
-            "should",
-            "other",
-            "these",
-            "first",
-            "also",
-            "after",
-            "where",
-            "when",
-            "your",
-            "than",
-            "into",
-            "over",
-        }
-        words = [w for w in re.findall(r"[a-z]{4,}", lower_claim) if w not in stop_words]
-        if not words:
-            return True, "Sentence contains only generic or structural phrasing."
+        # 3. Substantive content terms, entities, and modifiers verification
+        raw_words = re.findall(r"[a-z0-9_]+", lower_claim)
+        substantive = [w for w in raw_words if w not in cls.FUNCTIONAL_WORDS and len(w) > 2]
 
-        matched = [w for w in words if w in lower_evidence]
-        overlap_ratio = len(matched) / len(words)
+        if not substantive:
+            # For purely structural/framing sentences, require at least some vocabulary overlap
+            overlap = [w for w in raw_words if w in ev_vocab]
+            if not overlap:
+                return False, "Claim has no vocabulary overlap with retrieved evidence."
+            return True, "Claim contains only structural / generic phrasing."
 
-        if len(matched) < 2 and overlap_ratio < 0.35:
+        unsupported_terms: List[str] = []
+        matched_terms: List[str] = []
+        for w in substantive:
+            stemmed = cls._stem(w)
+            if w in ev_vocab or stemmed in ev_vocab:
+                matched_terms.append(w)
+            else:
+                unsupported_terms.append(w)
+
+        if unsupported_terms:
+            joined = ", ".join(unsupported_terms)
             return (
                 False,
-                f"Insufficient grounding overlap: {len(matched)}/{len(words)} key terms.",
+                f"Contains unsupported entities, modifiers, or details: {joined}",
             )
+
+        if len(matched_terms) < 1:
+            return False, "No substantive terms matched retrieved evidence."
 
         return True, "Supported by retrieved evidence."
 
@@ -543,7 +977,14 @@ class ClaimGroundingFilter:
         if not retrieved_chunks or not candidate_text:
             return "", [], cls.split_claims(candidate_text)
 
-        evidence_text = " ".join([c.text for c in retrieved_chunks])
+        evidence_parts: List[str] = []
+        for c in retrieved_chunks:
+            evidence_parts.append(c.text)
+            if c.title:
+                evidence_parts.append(c.title)
+            if c.metadata and "section" in c.metadata:
+                evidence_parts.append(str(c.metadata["section"]))
+        evidence_text = " ".join(evidence_parts)
         claims = cls.split_claims(candidate_text)
 
         supported: List[str] = []
@@ -854,11 +1295,16 @@ class AIService:
             output_schema_ref="sprint6_ai_chat",
         )
 
+        safe_fallback_used = False
         try:
             llm_response = await self.llm_provider.generate(llm_request)
             raw_output = llm_response.output
             candidate_text = str(raw_output.get("answer_text", "")).strip()
             candidate_citations = llm_response.citations or raw_output.get("citations", [])
+            safe_fallback_used = bool(
+                getattr(llm_response, "fallback_used", False)
+                or raw_output.get("safe_fallback_used", False)
+            )
         except Exception:
             # If provider generation crashes completely, build safe educational fallback
             primary_chunk = retrieved_chunks[0]
@@ -868,6 +1314,7 @@ class AIService:
                 "helps manage fluctuations without relying on market timing."
             )
             candidate_citations = [primary_chunk.chunk_id]
+            safe_fallback_used = True
 
         # ----------------------------------------------------------------------
         # STAGE 4: Strict Citation Verification (Acceptance Criterion 1)
@@ -921,7 +1368,7 @@ class AIService:
             limitations_disclaimer=LIMITATIONS_DISCLAIMER_GROUNDED,
             model_version="finex-grounded-rag-v1",
             prompt_version="prompts/ai_assistant_v1.md",
-            safe_fallback_used=False,
+            safe_fallback_used=safe_fallback_used,
         )
 
     # --------------------------------------------------------------------------

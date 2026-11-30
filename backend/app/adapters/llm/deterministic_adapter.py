@@ -97,37 +97,54 @@ class DeterministicFallbackAdapter(LLMProvider):
                 "safe_fallback_used": True,
             }
 
+        raw_chunks = request.context.get("chunks", [])
+        primary_chunk_text = ""
+        if raw_chunks and isinstance(raw_chunks, list):
+            first_c = raw_chunks[0]
+            if isinstance(first_c, dict) and "text" in first_c:
+                primary_chunk_text = str(first_c["text"]).strip()
+            elif hasattr(first_c, "text"):
+                primary_chunk_text = str(getattr(first_c, "text")).strip()
+
         topic = "general financial education"
         lower_q = query.lower()
         if "diversif" in lower_q or "allocat" in lower_q:
             topic = "portfolio diversification and asset allocation"
             explanation = (
-                "Asset allocation and diversification spread capital across non-correlated "
-                "asset classes (such as equities, debt, and cash) to balance risk."
+                primary_chunk_text
+                if primary_chunk_text
+                else (
+                    "Asset allocation aims to balance risk and reward across an investment horizon."
+                )
             )
         elif "volatil" in lower_q or "risk" in lower_q:
             topic = "market volatility and risk management"
             explanation = (
-                "Volatility measures the frequency and magnitude of price fluctuations over "
-                "time. Managing risk involves distinguishing between volatility and loss."
+                primary_chunk_text
+                if primary_chunk_text
+                else "Volatility measures how widely prices fluctuate over time."
             )
         elif any(k in lower_q for k in ("compound", "dca", "dollar cost", "dollar-cost", "averag")):
             topic = "dollar-cost averaging and compounding"
             explanation = (
-                "Dollar-cost averaging (DCA) commits fixed capital at disciplined intervals "
-                "regardless of short-term fluctuations, harnessing compound growth."
+                primary_chunk_text
+                if primary_chunk_text
+                else "Dollar-cost averaging involves investing a fixed amount at regular intervals."
             )
         else:
             explanation = (
-                "FinEx educational curriculum emphasizes fundamental concepts: emergency "
-                "funds, aligning allocation with goals, and managing portfolio risk."
+                primary_chunk_text
+                if primary_chunk_text
+                else (
+                    "FinEx educational curriculum emphasizes fundamental"
+                    " concepts: aligning allocation with goals and"
+                    " managing portfolio risk."
+                )
             )
-
-        citation_note = f" (Referencing {len(citations)} curriculum sources)." if citations else ""
 
         return {
             "intent": "CONCEPT_EDUCATION",
-            "answer_text": f"Educational overview regarding {topic}: {explanation}{citation_note}",
+            "answer_text": f"Educational overview regarding {topic}: {explanation}",
             "citations": citations,
             "limitations_disclaimer": OUTAGE_DISCLAIMER,
             "safe_fallback_used": True,

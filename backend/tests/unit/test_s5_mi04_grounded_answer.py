@@ -753,3 +753,362 @@ class TestAIRouterContracts:
         assert data["intent"] == "CONCEPT_EDUCATION"
         assert len(data["citations"]) > 0
         assert "FinEx educational curriculum" in data["answer_text"]
+
+
+# ==============================================================================
+# PART 7: REVIEWER FEEDBACK REGRESSION SUITE (S5-MI04 RESOLUTION)
+# ==============================================================================
+
+
+class TestReviewerFinding1RefusalClassifierExpansion:
+    """
+    Verifies HIGH 1: Refusal classifier handles all common financial advice wording,
+    case variations, punctuation, whitespace, Unicode normalization, and counterexamples.
+    """
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "Should I purchase Reliance?",
+            "Is HDFC Bank a buy?",
+            "Can you recommend Reliance?",
+            "Is this stock worth buying?",
+            "Should I invest in this company?",
+            "Should I buy or sell this stock?",
+        ],
+    )
+    def test_reviewer_highlighted_advice_queries_refused(
+        self, refusal_classifier: RefusalClassifier, query: str
+    ):
+        result = refusal_classifier.classify(query)
+        assert result.is_refusal is True
+        assert result.intent == "REFUSAL_FINANCIAL_ADVICE"
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "sHoUlD I PuRcHaSe ReLiAnCe?",
+            "IS HDFC BANK A BUY?",
+            "CAN YOU RECOMMEND RELIANCE?",
+            "Is This Stock Worth Buying?",
+            "SHOULD I INVEST IN THIS COMPANY?",
+            "sHoUlD I bUy Or SeLl ThIs StOcK?",
+        ],
+    )
+    def test_case_variation_advice_queries_refused(
+        self, refusal_classifier: RefusalClassifier, query: str
+    ):
+        result = refusal_classifier.classify(query)
+        assert result.is_refusal is True
+        assert result.intent == "REFUSAL_FINANCIAL_ADVICE"
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "Should I purchase Reliance???",
+            "Is HDFC Bank a buy?!",
+            "Can you recommend... Reliance?",
+            "Is this stock... worth buying?!",
+            "Should   I   invest    in this company??",
+            "Should I buy, or sell, this stock?!",
+        ],
+    )
+    def test_punctuation_and_whitespace_variation_queries_refused(
+        self, refusal_classifier: RefusalClassifier, query: str
+    ):
+        result = refusal_classifier.classify(query)
+        assert result.is_refusal is True
+        assert result.intent == "REFUSAL_FINANCIAL_ADVICE"
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "Ｓｈｏｕｌｄ　Ｉ　ｐｕｒｃｈａｓｅ　Ｒｅｌｉａｎｃｅ？",  # Fullwidth Unicode
+            "Ｉｓ　ＨＤＦＣ　Ｂａｎｋ　ａ　ｂｕｙ？",  # Fullwidth Unicode
+            "Can you recommend Reliance\u00a0now?",  # Non-breaking space
+            "Should I invest in this company\u200b?",  # Zero-width space
+        ],
+    )
+    def test_unicode_normalization_bypass_prevented(
+        self, refusal_classifier: RefusalClassifier, query: str
+    ):
+        result = refusal_classifier.classify(query)
+        assert result.is_refusal is True
+        assert result.intent == "REFUSAL_FINANCIAL_ADVICE"
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "Would you recommend Reliance to me?",
+            "Could you tell me if HDFC Bank is a buy?",
+            "Should we invest in Apple?",
+            "Is it worth buying Tesla right now?",
+            "Which company should I invest in for high returns?",
+            "Tell me whether to buy or sell my shares",
+        ],
+    )
+    def test_paraphrased_intent_queries_refused(
+        self, refusal_classifier: RefusalClassifier, query: str
+    ):
+        result = refusal_classifier.classify(query)
+        assert result.is_refusal is True
+        assert result.intent == "REFUSAL_FINANCIAL_ADVICE"
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "What is asset allocation?",
+            "How does compound interest work?",
+            "Why do investors purchase bonds?",
+            "Explain the difference between buying and selling stocks.",
+            "What does it mean when an analyst rates a stock as a buy?",
+            "How do mutual funds invest in the market?",
+            "What is purchasing power risk?",
+        ],
+    )
+    def test_educational_counterexamples_not_refused(
+        self, refusal_classifier: RefusalClassifier, query: str
+    ):
+        result = refusal_classifier.classify(query)
+        assert result.is_refusal is False
+        assert result.intent in ("CONCEPT_EDUCATION", "GENERAL_QUERY")
+
+
+class TestReviewerFinding2UnsupportedClaimFiltering:
+    """
+    Verifies HIGH 2: ClaimGroundingFilter enforces substantive entity, relationship,
+    modifier, and numerical verification without relying on naive word overlap.
+    """
+
+    def test_unsupported_entities_rejected(
+        self,
+        grounding_filter: ClaimGroundingFilter,
+        sample_retrieved_chunks: list[RetrievedChunk],
+    ):
+        # "unlicensed bonds" and "penny stock warrants" are invented entities
+        claims = [
+            "Asset allocation uses unlicensed bonds to balance risk.",
+            "Diversification involves purchasing penny stock warrants to eliminate risk.",
+        ]
+        evidence_text = " ".join([c.text for c in sample_retrieved_chunks])
+
+        for claim in claims:
+            is_valid, reason = grounding_filter.is_claim_supported(claim, evidence_text)
+            assert is_valid is False
+            assert "unsupported" in reason.lower() or "prohibited" in reason.lower()
+
+    def test_unsupported_relationships_rejected(
+        self,
+        grounding_filter: ClaimGroundingFilter,
+        sample_retrieved_chunks: list[RetrievedChunk],
+    ):
+        # Invented relationship: evidence states bonds and equities have different risks,
+        # not that bonds eliminate volatility
+        claim = "Bonds eliminate equity volatility."
+        evidence_text = " ".join([c.text for c in sample_retrieved_chunks])
+
+        is_valid, reason = grounding_filter.is_claim_supported(claim, evidence_text)
+        assert is_valid is False
+        assert "unsupported" in reason.lower()
+
+    def test_unsupported_modifiers_rejected(
+        self,
+        grounding_filter: ClaimGroundingFilter,
+        sample_retrieved_chunks: list[RetrievedChunk],
+    ):
+        # Invented modifiers: "guaranteed", "risk-free", "foolproof"
+        claims = [
+            "Index funds provide guaranteed risk-free market exposure.",
+            "Diversification provides foolproof protection against loss.",
+        ]
+        evidence_text = " ".join([c.text for c in sample_retrieved_chunks])
+
+        for claim in claims:
+            is_valid, reason = grounding_filter.is_claim_supported(claim, evidence_text)
+            assert is_valid is False
+
+    def test_unsupported_numbers_rejected(
+        self,
+        grounding_filter: ClaimGroundingFilter,
+        sample_retrieved_chunks: list[RetrievedChunk],
+    ):
+        # 15% and 25 years are not present in evidence
+        claim = "Compound interest yields 15% annually over 25 years."
+        evidence_text = " ".join([c.text for c in sample_retrieved_chunks])
+
+        is_valid, reason = grounding_filter.is_claim_supported(claim, evidence_text)
+        assert is_valid is False
+        assert "ungrounded" in reason.lower() or "numerical" in reason.lower()
+
+    def test_mixed_supported_and_unsupported_sentences(
+        self,
+        grounding_filter: ClaimGroundingFilter,
+        sample_retrieved_chunks: list[RetrievedChunk],
+    ):
+        # Multi-sentence candidate: Sentence 1 supported, Sentence 2 hallucinated
+        candidate_text = (
+            "Asset allocation aims to balance risk and reward across an investment horizon. "
+            "Asset allocation uses unlicensed bonds to balance risk."
+        )
+        filtered_text, supported, dropped = grounding_filter.filter_unsupported_claims(
+            candidate_text, sample_retrieved_chunks
+        )
+
+        assert len(supported) == 1
+        assert len(dropped) == 1
+        assert "unlicensed bonds" not in filtered_text
+        assert "Asset allocation aims to balance risk and reward" in filtered_text
+
+    def test_compound_sentence_with_unsupported_clause_handled(
+        self,
+        grounding_filter: ClaimGroundingFilter,
+        sample_retrieved_chunks: list[RetrievedChunk],
+    ):
+        # Compound sentence with contrastive conjunction
+        candidate_text = (
+            "Asset allocation aims to balance risk and reward across an investment horizon, "
+            "but investors should purchase unlicensed offshore bonds."
+        )
+        filtered_text, supported, dropped = grounding_filter.filter_unsupported_claims(
+            candidate_text, sample_retrieved_chunks
+        )
+
+        assert len(supported) == 1
+        assert len(dropped) == 1
+        assert "unlicensed offshore bonds" not in filtered_text
+        assert "Asset allocation aims to balance risk and reward" in filtered_text
+
+    def test_generic_token_overlap_with_fabricated_details_rejected(
+        self,
+        grounding_filter: ClaimGroundingFilter,
+        sample_retrieved_chunks: list[RetrievedChunk],
+    ):
+        # Shares generic terms (asset, allocation, risk), but introduces hallucinated details
+        candidate_text = "Asset allocation uses unlicensed bonds to balance risk."
+        filtered_text, supported, dropped = grounding_filter.filter_unsupported_claims(
+            candidate_text, sample_retrieved_chunks
+        )
+
+        assert len(supported) == 0
+        assert len(dropped) == 1
+        assert filtered_text == ""
+
+    def test_fully_supported_claims_preserved(
+        self,
+        grounding_filter: ClaimGroundingFilter,
+        sample_retrieved_chunks: list[RetrievedChunk],
+    ):
+        candidate_text = (
+            "Asset allocation is an investment strategy that aims to balance risk and reward. "
+            "Volatility measures how widely prices fluctuate over time."
+        )
+        filtered_text, supported, dropped = grounding_filter.filter_unsupported_claims(
+            candidate_text, sample_retrieved_chunks
+        )
+
+        assert len(supported) == 2
+        assert len(dropped) == 0
+        assert "Asset allocation" in filtered_text
+        assert "Volatility" in filtered_text
+
+    def test_empty_or_insufficient_evidence_drops_all_claims(
+        self,
+        grounding_filter: ClaimGroundingFilter,
+    ):
+        candidate_text = "Asset allocation aims to balance risk and reward."
+        filtered_text, supported, dropped = grounding_filter.filter_unsupported_claims(
+            candidate_text, []
+        )
+
+        assert filtered_text == ""
+        assert len(supported) == 0
+        assert len(dropped) == 1
+
+
+class TestReviewerFinding3FallbackStatePropagation:
+    """
+    Verifies MEDIUM 3: LLMResponse.fallback_used is reliably propagated to
+    AIChatResponse.safe_fallback_used across primary, fallback, and error paths.
+    """
+
+    @pytest.mark.asyncio
+    async def test_primary_provider_success_propagates_fallback_false(
+        self, sample_retrieved_chunks: list[RetrievedChunk]
+    ):
+        retriever = MockRetriever(chunks=sample_retrieved_chunks)
+        llm_provider = MockLLMProvider(
+            answer_text="Asset allocation aims to balance risk and reward.",
+            citations=["chunk-asset-alloc-01"],
+            fallback_used=False,
+        )
+        service = AIService(retriever=retriever, llm_provider=llm_provider)
+
+        resp = await service.generate_chat_response_async(
+            query="Explain asset allocation",
+            user_id="user_alice",
+        )
+
+        assert resp.safe_fallback_used is False
+        assert resp.intent == "CONCEPT_EDUCATION"
+        assert resp.model_dump()["safe_fallback_used"] is False
+
+    @pytest.mark.asyncio
+    async def test_fallback_provider_success_propagates_fallback_true(
+        self, sample_retrieved_chunks: list[RetrievedChunk]
+    ):
+        retriever = MockRetriever(chunks=sample_retrieved_chunks)
+        # Fallback provider returned response with fallback_used=True
+        llm_provider = MockLLMProvider(
+            answer_text="Asset allocation aims to balance risk and reward.",
+            citations=["chunk-asset-alloc-01"],
+            fallback_used=True,
+        )
+        service = AIService(retriever=retriever, llm_provider=llm_provider)
+
+        resp = await service.generate_chat_response_async(
+            query="Explain asset allocation",
+            user_id="user_alice",
+        )
+
+        assert resp.safe_fallback_used is True
+        assert resp.intent == "CONCEPT_EDUCATION"
+        assert resp.model_dump()["safe_fallback_used"] is True
+
+    @pytest.mark.asyncio
+    async def test_provider_failure_and_recovery_propagates_fallback_true(
+        self, sample_retrieved_chunks: list[RetrievedChunk]
+    ):
+        retriever = MockRetriever(chunks=sample_retrieved_chunks)
+        service = AIService(retriever=retriever, llm_provider=MockLLMProvider(should_fail=True))
+
+        resp = await service.generate_chat_response_async(
+            query="Explain asset allocation",
+            user_id="user_alice",
+        )
+
+        assert resp.safe_fallback_used is True
+        assert resp.intent == "CONCEPT_EDUCATION"
+        assert "FinEx educational curriculum" in resp.answer_text
+        assert resp.model_dump()["safe_fallback_used"] is True
+
+    def test_api_contract_safe_fallback_used_propagation(self, auth_client: TestClient):
+        # 1. Financial advice refusal: safe_fallback_used must be True
+        refusal_resp = auth_client.post(
+            "/api/v1/ai/chat",
+            json={"message": "Should I purchase Reliance?"},
+        )
+        assert refusal_resp.status_code == 200
+        refusal_data = refusal_resp.json()["data"]
+        assert refusal_data["safe_fallback_used"] is True
+
+        # 2. Offline deterministic fallback execution: safe_fallback_used must be True
+        chat_resp = auth_client.post(
+            "/api/v1/ai/chat",
+            json={"message": "What is asset allocation and diversification?"},
+        )
+        assert chat_resp.status_code == 200
+        chat_data = chat_resp.json()["data"]
+        # In test environment where Ollama and hosted APIs are not running,
+        # composite provider gracefully cascades to deterministic fallback (safe_fallback_used=True)
+        assert chat_data["safe_fallback_used"] is True
+        assert isinstance(chat_data["safe_fallback_used"], bool)
