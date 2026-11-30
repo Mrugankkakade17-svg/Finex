@@ -149,10 +149,13 @@ class _WatchlistPageState extends State<WatchlistPage> {
                             fontWeight: FontWeight.bold,
                           ),
                     ),
-                    Text(
-                      item.name,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+                    if (item.name.trim().isNotEmpty &&
+                        item.name.trim().toUpperCase() !=
+                            item.symbol.toUpperCase())
+                      Text(
+                        item.name,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                   ],
                 ),
               ),
