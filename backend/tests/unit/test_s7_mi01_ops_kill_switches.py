@@ -826,6 +826,23 @@ class TestAdminAuditLogging:
 
     def test_flag_toggle_audit_logging_and_sanitization(self, caplog):
         """Audit log records admin user_id, flag transition, correlation_id without secrets."""
+        # Ensure global logging is not disabled by prior tests in the full suite
+        logging.disable(logging.NOTSET)
+        caplog.set_level(logging.INFO)
+
+        captured_records: list[logging.LogRecord] = []
+
+        class TestAuditHandler(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                captured_records.append(record)
+
+        test_handler = TestAuditHandler()
+        test_handler.setLevel(logging.INFO)
+        ops_logger = logging.getLogger("app.routers.ops_hardening")
+        ops_logger.setLevel(logging.INFO)
+        ops_logger.propagate = True
+        ops_logger.addHandler(test_handler)
+
         admin_token = create_access_token(
             data={"sub": "admin@finex.test", "user_id": 888, "roles": ["admin"]}
         )
@@ -834,26 +851,30 @@ class TestAdminAuditLogging:
             "X-Correlation-ID": "audit-trace-corr-999",
         }
 
-        with caplog.at_level(logging.INFO, logger="app.routers.ops_hardening"):
-            resp = client.post(
-                "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
-                params={"enabled": "false"},
-                headers=headers,
-            )
-            assert resp.status_code == status.HTTP_200_OK
+        try:
+            with caplog.at_level(logging.INFO, logger="app.routers.ops_hardening"):
+                resp = client.post(
+                    "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
+                    params={"enabled": "false"},
+                    headers=headers,
+                )
+                assert resp.status_code == status.HTTP_200_OK
 
-            # Toggle back to True
-            resp2 = client.post(
-                "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
-                params={"enabled": "true"},
-                headers=headers,
-            )
-            assert resp2.status_code == status.HTTP_200_OK
+                # Toggle back to True
+                resp2 = client.post(
+                    "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
+                    params={"enabled": "true"},
+                    headers=headers,
+                )
+                assert resp2.status_code == status.HTTP_200_OK
+        finally:
+            ops_logger.removeHandler(test_handler)
 
-        # Verify audit logs captured
+        # Verify audit logs captured (via direct logger handler and/or caplog)
+        source_records = captured_records if captured_records else caplog.records
         audit_records = [
             r
-            for r in caplog.records
+            for r in source_records
             if r.name == "app.routers.ops_hardening" and "AUDIT:" in r.getMessage()
         ]
         assert len(audit_records) == 2
@@ -873,6 +894,6 @@ class TestAdminAuditLogging:
         assert "correlation_id=audit-trace-corr-999" in rec2_msg
 
         # Security check: Ensure raw auth token or secret never leaks into logs
-        all_captured_text = caplog.text
+        all_captured_text = caplog.text + " " + " ".join(r.getMessage() for r in captured_records)
         assert admin_token not in all_captured_text
         assert "Bearer" not in all_captured_text
