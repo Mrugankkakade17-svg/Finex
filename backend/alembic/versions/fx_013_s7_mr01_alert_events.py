@@ -79,9 +79,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(
-        "ix_alert_events_user_rule_created_at", table_name="alert_events", schema="finex"
-    )
+    op.drop_index("ix_alert_events_user_rule_created_at", table_name="alert_events", schema="finex")
     op.drop_index("ix_alert_events_user_created_at", table_name="alert_events", schema="finex")
     op.drop_table("alert_events", schema="finex")
 
