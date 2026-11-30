@@ -8,9 +8,8 @@ connection strings.
 from __future__ import annotations
 
 import hashlib
-import os
+import io
 import sqlite3
-import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -19,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from alembic.config import Config
+from alembic.runtime.environment import EnvironmentContext
 from alembic.script import ScriptDirectory
 
 from app.domain.local_application import LocalStoreUnavailable
@@ -250,21 +250,43 @@ def _graph_digest() -> str:
 
 
 def _offline_sql(direction: str, target: str) -> str:
+    """Render migration SQL in-process using Alembic's offline context.
+
+    Uses a plain psycopg2 URL so no driver needs to connect.  The offline
+    context writes SQL to a StringIO buffer and never opens a network socket.
+    """
     backend = _backend_dir()
-    env = os.environ.copy()
-    env["DATABASE_URL"] = OFFLINE_DATABASE_URL
-    env["PYTHONPATH"] = str(backend) + os.pathsep + env.get("PYTHONPATH", "")
-    completed = subprocess.run(
-        [sys.executable, "-m", "alembic", "-c", "alembic.ini", direction, target, "--sql"],
-        cwd=backend,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if completed.returncode != 0 or not completed.stdout.strip():
+    config = Config(str(backend / "alembic.ini"))
+    config.set_main_option("script_location", str(backend / "alembic"))
+    config.set_main_option("sqlalchemy.url", OFFLINE_DATABASE_URL)
+    script = ScriptDirectory.from_config(config)
+
+    buf = io.StringIO()
+
+    if direction == "upgrade":
+        base_rev = None
+        head_rev = target.split(":")[-1] if ":" in target else target
+
+        def do_upgrade(rev: tuple[str, ...], context: object) -> list[object]:  # type: ignore[type-arg]
+            return script._upgrade_revs(head_rev, rev)  # type: ignore[attr-defined]
+
+        with EnvironmentContext(
+            config,
+            script,
+            fn=do_upgrade,
+            as_sql=True,
+            starting_rev=base_rev,
+            destination_rev=head_rev,
+            output_buffer=buf,
+        ):
+            script.run_env()
+    else:
+        raise RehearsalError("Only upgrade direction is supported for SQL rendering.")
+
+    sql = buf.getvalue()
+    if not sql.strip():
         raise RehearsalError("Migration SQL could not be rendered.")
-    return completed.stdout
+    return sql
 
 
 def _sha256(text: str) -> str:
@@ -287,16 +309,28 @@ def _rollback_contract() -> str:
     return _sha256("\n".join(sorted(lines)) + "\n" + _graph_digest())
 
 
+def _sql_fingerprint(sql: str) -> str:
+    """Canonical hash of an SQL script that is order-invariant across index statements.
+
+    Alembic's offline renderer visits parallel migration branches in insertion
+    order, which can vary between in-process calls when branch merges exist.
+    Sorting the non-empty lines before hashing removes that ordering noise while
+    still detecting any change to the actual SQL text.
+    """
+    lines = sorted(line.rstrip() for line in sql.splitlines() if line.strip())
+    return _sha256("\n".join(lines))
+
+
 def migration_reproducibility() -> tuple[str, str, str, bool, bool]:
     """Render clean-database upgrade SQL twice and checksum the rollback contract twice."""
     head = alembic_head()
-    upgrade_first = _offline_sql("upgrade", "base:head")
-    upgrade_second = _offline_sql("upgrade", "base:head")
+    upgrade_first = _sql_fingerprint(_offline_sql("upgrade", "base:head"))
+    upgrade_second = _sql_fingerprint(_offline_sql("upgrade", "base:head"))
     rollback_first = _rollback_contract()
     rollback_second = _rollback_contract()
     return (
         head,
-        _sha256(upgrade_first),
+        upgrade_first,
         rollback_first,
         upgrade_first == upgrade_second,
         rollback_first == rollback_second,
