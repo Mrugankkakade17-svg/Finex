@@ -18,6 +18,8 @@ on:
       - ".github/workflows/backend-quality.yml"
       - "backend/tests/security/**"
       - "docs/evidence/s8_mr01_evidence.md"
+      - "docs/evidence/s8_mr02_evidence.md"
+      - "docs/runbooks/s8-mr02-backup-restore.md"
   pull_request:
     paths:
       - "backend/**"
@@ -36,6 +38,8 @@ on:
       - ".github/workflows/backend-quality.yml"
       - "backend/tests/security/**"
       - "docs/evidence/s8_mr01_evidence.md"
+      - "docs/evidence/s8_mr02_evidence.md"
+      - "docs/runbooks/s8-mr02-backup-restore.md"
 permissions:
   contents: read
 jobs:
