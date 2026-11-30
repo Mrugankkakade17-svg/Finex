@@ -65,9 +65,37 @@ from app.services.portfolio_service import (
 )
 
 CENT = Decimal("0.01")
+FOUR_PLACES = Decimal("0.0001")
 ZERO_DECIMAL = Decimal("0.00")
 HUNDRED_DECIMAL = Decimal("100.00")
 logger = logging.getLogger(__name__)
+
+
+def _to_decimal(val: Any) -> Decimal:
+    """Safely convert a monetary value to a 2-decimal quantized Decimal."""
+    if val is None:
+        return ZERO_DECIMAL
+    if isinstance(val, Decimal):
+        return val.quantize(CENT, rounding=ROUND_HALF_UP)
+    if isinstance(val, (int, str)):
+        return Decimal(str(val)).quantize(CENT, rounding=ROUND_HALF_UP)
+    if isinstance(val, float):
+        return Decimal(f"{val:.4f}").quantize(CENT, rounding=ROUND_HALF_UP)
+    return Decimal(str(val)).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def _to_quantity_decimal(val: Any) -> Decimal:
+    """Safely convert a share quantity to a 4-decimal quantized Decimal."""
+    if val is None:
+        return Decimal("0.0000")
+    if isinstance(val, Decimal):
+        return val.quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
+    if isinstance(val, (int, str)):
+        return Decimal(str(val)).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
+    if isinstance(val, float):
+        return Decimal(f"{val:.4f}").quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
+    return Decimal(str(val)).quantize(FOUR_PLACES, rounding=ROUND_HALF_UP)
+
 
 EDUCATIONAL_BOUNDARY_DISCLAIMER = (
     "Educational and analytical context only. Not licensed personal financial advice. "
@@ -92,11 +120,14 @@ class PortfolioHoldingContext(BaseModel):
 
     symbol: str
     name: Optional[str] = None
-    quantity: float
-    current_value: float
+    quantity: Decimal
+    current_value: Decimal
     weight_pct: Optional[float] = None
     asset_class: Optional[str] = None
     sector: Optional[str] = None
+    quote_source: Optional[str] = None
+    quote_timestamp: Optional[datetime] = None
+    data_status: Optional[str] = None
 
 
 def _default_returns() -> Dict[str, Optional[float]]:
@@ -122,7 +153,7 @@ class AllocationBreakdown(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     category: str
-    value: float
+    value: Decimal
     percentage: float
 
 
@@ -152,15 +183,18 @@ class PortfolioContextItem(BaseModel):
     name: str
     portfolio_type: str
     currency: str
-    total_value: float
-    total_cost: float
-    total_gain_loss: float
+    total_value: Decimal
+    total_cost: Decimal
+    total_gain_loss: Decimal
     total_gain_loss_pct: float
     holdings_count: int
     top_holdings: List[PortfolioHoldingContext] = Field(default_factory=list)
     asset_allocation: List[AllocationBreakdown] = Field(default_factory=list)
     sector_allocation: List[AllocationBreakdown] = Field(default_factory=list)
     analytics: PortfolioAnalyticsContext
+    data_status: Optional[str] = None
+    quote_source: Optional[str] = None
+    quote_timestamp: Optional[datetime] = None
 
 
 class PortfolioSummaryContext(BaseModel):
@@ -170,12 +204,15 @@ class PortfolioSummaryContext(BaseModel):
 
     has_portfolio: bool
     portfolios_count: int
-    total_portfolio_value: float
-    total_cost: float
-    total_gain_loss: float
+    total_portfolio_value: Decimal
+    total_cost: Decimal
+    total_gain_loss: Decimal
     total_gain_loss_pct: float
     portfolios: List[PortfolioContextItem] = Field(default_factory=list)
-    status: str = Field(..., description="AVAILABLE, EMPTY, or UNAVAILABLE")
+    status: str = Field(..., description="AVAILABLE, PARTIAL, EMPTY, or UNAVAILABLE")
+    data_status: Optional[str] = None
+    quote_source: Optional[str] = None
+    quote_timestamp: Optional[datetime] = None
     notes: List[str] = Field(default_factory=list)
 
 
@@ -314,6 +351,9 @@ class UserAIContext(BaseModel):
     risk: RiskSummaryContext
     overall_status: str = Field(..., description="COMPLETE, PARTIAL, or EMPTY")
     educational_boundary: str = EDUCATIONAL_BOUNDARY_DISCLAIMER
+    data_status: Optional[str] = None
+    quote_source: Optional[str] = None
+    quote_timestamp: Optional[datetime] = None
 
 
 # ---------------------------------------------------------------------------
@@ -376,12 +416,13 @@ class AIContextService:
             return PortfolioSummaryContext(
                 has_portfolio=False,
                 portfolios_count=0,
-                total_portfolio_value=0.0,
-                total_cost=0.0,
-                total_gain_loss=0.0,
+                total_portfolio_value=ZERO_DECIMAL,
+                total_cost=ZERO_DECIMAL,
+                total_gain_loss=ZERO_DECIMAL,
                 total_gain_loss_pct=0.0,
                 portfolios=[],
                 status="UNAVAILABLE",
+                data_status="UNAVAILABLE",
                 notes=["Portfolio data is temporarily unavailable."],
             )
 
@@ -389,36 +430,43 @@ class AIContextService:
             return PortfolioSummaryContext(
                 has_portfolio=False,
                 portfolios_count=0,
-                total_portfolio_value=0.0,
-                total_cost=0.0,
-                total_gain_loss=0.0,
+                total_portfolio_value=ZERO_DECIMAL,
+                total_cost=ZERO_DECIMAL,
+                total_gain_loss=ZERO_DECIMAL,
                 total_gain_loss_pct=0.0,
                 portfolios=[],
                 status="EMPTY",
+                data_status=None,
                 notes=["No portfolios found for user."],
             )
 
         portfolio_items: List[PortfolioContextItem] = []
-        overall_value = 0.0
-        overall_cost = 0.0
-        overall_gain = 0.0
+        overall_value = ZERO_DECIMAL
+        overall_cost = ZERO_DECIMAL
+        overall_gain = ZERO_DECIMAL
         notes: List[str] = []
+        any_failure = False
+        all_portfolios_failed = True
 
         for p in portfolios_raw:
             pid = p.portfolio_id
+            holdings_failed = False
             try:
                 holdings = await self.portfolio_service.list_holdings(pid, uid)
             except Exception as exc:
                 logger.warning("Portfolio holdings lookup failed (%s).", type(exc).__name__)
-                holdings = []
+                holdings = None
+                holdings_failed = True
+                any_failure = True
                 notes.append("Holdings are temporarily unavailable for one or more portfolios.")
 
+            summary_failed = False
             try:
                 summary = await self.portfolio_service.get_portfolio_summary(pid, uid)
                 asset_alloc = [
                     AllocationBreakdown(
                         category=item.category,
-                        value=round(float(item.value), 2),
+                        value=_to_decimal(item.value),
                         percentage=round(float(item.percentage), 2),
                     )
                     for item in summary.asset_allocation
@@ -426,25 +474,78 @@ class AIContextService:
                 sector_alloc = [
                     AllocationBreakdown(
                         category=item.category,
-                        value=round(float(item.value), 2),
+                        value=_to_decimal(item.value),
                         percentage=round(float(item.percentage), 2),
                     )
                     for item in summary.sector_allocation
                 ]
-                total_val = summary.total_value
-                total_cst = summary.total_cost
-                gain_loss = summary.total_gain_loss
-                gain_pct = summary.total_gain_loss_pct
+                total_val = _to_decimal(summary.total_value)
+                total_cst = _to_decimal(summary.total_cost)
+                gain_loss = _to_decimal(summary.total_gain_loss)
+                gain_pct = round(float(summary.total_gain_loss_pct), 2)
+                raw_data_status = getattr(summary, "data_status", "LIVE")
+                port_quote_source = getattr(summary, "quote_source", None)
+                port_quote_timestamp = getattr(summary, "quote_timestamp", None)
             except Exception:
+                summary_failed = True
+                any_failure = True
                 asset_alloc = []
                 sector_alloc = []
-                total_val = p.total_value
-                total_cst = p.total_cost
-                gain_loss = p.total_gain_loss
-                gain_pct = p.total_gain_loss_pct
+                total_val = _to_decimal(getattr(p, "total_value", ZERO_DECIMAL))
+                total_cst = _to_decimal(getattr(p, "total_cost", ZERO_DECIMAL))
+                gain_loss = _to_decimal(getattr(p, "total_gain_loss", ZERO_DECIMAL))
+                gain_pct = round(float(getattr(p, "total_gain_loss_pct", 0.0)), 2)
+                raw_data_status = "UNAVAILABLE"
+                port_quote_source = None
+                port_quote_timestamp = None
                 notes.append(
                     "Stored portfolio totals are shown because a summary could not refresh."
                 )
+
+            if not holdings_failed or not summary_failed:
+                all_portfolios_failed = False
+
+            # Extract holdings metadata and compute analytics
+            safe_holdings = holdings if holdings is not None else []
+            has_stale_quote = False
+            extracted_sources = set()
+            extracted_timestamps = []
+
+            for h in safe_holdings:
+                h_source = getattr(h, "quote_source", None)
+                h_ts = getattr(h, "quote_timestamp", None)
+                if h_source:
+                    extracted_sources.add(str(h_source))
+                if h_ts is not None:
+                    extracted_timestamps.append(h_ts)
+                if getattr(h, "is_stale", False):
+                    has_stale_quote = True
+
+            # Determine port_quote_source if not on summary
+            if not port_quote_source and extracted_sources:
+                port_quote_source = (
+                    list(extracted_sources)[0]
+                    if len(extracted_sources) == 1
+                    else ", ".join(sorted(extracted_sources))
+                )
+
+            # Determine port_quote_timestamp if not on summary
+            if port_quote_timestamp is None and extracted_timestamps:
+                port_quote_timestamp = max(extracted_timestamps)
+
+            # Determine port_data_status
+            if holdings_failed or summary_failed:
+                port_data_status = "UNAVAILABLE"
+            else:
+                port_data_status = str(raw_data_status)
+                if has_stale_quote and port_data_status == "LIVE":
+                    port_data_status = "DELAYED"
+                if (
+                    port_quote_source
+                    and "yfinance" in port_quote_source.lower()
+                    and port_data_status == "LIVE"
+                ):
+                    port_data_status = "DELAYED"
 
             # Run deterministic S3-PA01 analytics over current holdings snapshot
             holdings_for_analytics = [
@@ -453,7 +554,7 @@ class AIContextService:
                     "quantity": float(h.quantity),
                     "current_value": float(h.current_value),
                 }
-                for h in holdings
+                for h in safe_holdings
                 if float(h.quantity) > 0 and float(h.current_value) >= 0
             ]
 
@@ -476,6 +577,11 @@ class AIContextService:
                     limitations=analytics_raw.get("limitations", []),
                 )
             else:
+                limitations = (
+                    ["Holdings retrieval failed for this portfolio."]
+                    if holdings_failed
+                    else ["Portfolio has no active holdings."]
+                )
                 analytics_ctx = PortfolioAnalyticsContext(
                     status="INSUFFICIENT_DATA",
                     observation_count=0,
@@ -491,31 +597,50 @@ class AIContextService:
                     },
                     hhi=None,
                     top_holdings=[],
-                    limitations=["Portfolio has no active holdings."],
+                    limitations=limitations,
                 )
 
             # Build typed top holdings sorted by current_value
             sorted_holdings = sorted(
-                holdings,
+                safe_holdings,
                 key=lambda h: float(h.current_value),
                 reverse=True,
             )
             top_holdings_ctx: List[PortfolioHoldingContext] = []
             for h in sorted_holdings[:5]:
-                h_val = round(float(h.current_value), 2)
-                h_weight = round((h_val / total_val) * 100.0, 2) if total_val > 0 else 0.0
+                h_val = _to_decimal(h.current_value)
+                h_weight = (
+                    round(float((h_val / total_val) * Decimal("100.0")), 2)
+                    if total_val > ZERO_DECIMAL
+                    else 0.0
+                )
                 h_ac = (
                     h.asset_class.value if hasattr(h.asset_class, "value") else str(h.asset_class)
                 )
+                h_holding_source = getattr(h, "quote_source", None) or port_quote_source
+                h_holding_ts = getattr(h, "quote_timestamp", None) or port_quote_timestamp
+                h_holding_status = port_data_status
+                if getattr(h, "is_stale", False) and h_holding_status == "LIVE":
+                    h_holding_status = "DELAYED"
+                if (
+                    h_holding_source
+                    and "yfinance" in h_holding_source.lower()
+                    and h_holding_status == "LIVE"
+                ):
+                    h_holding_status = "DELAYED"
+
                 top_holdings_ctx.append(
                     PortfolioHoldingContext(
                         symbol=str(h.symbol).strip().upper(),
                         name=getattr(h, "name", None) or str(h.symbol).strip().upper(),
-                        quantity=round(float(h.quantity), 4),
+                        quantity=_to_quantity_decimal(h.quantity),
                         current_value=h_val,
                         weight_pct=h_weight,
                         asset_class=h_ac,
-                        sector=h.sector,
+                        sector=getattr(h, "sector", None),
+                        quote_source=h_holding_source,
+                        quote_timestamp=h_holding_ts,
+                        data_status=h_holding_status,
                     )
                 )
 
@@ -524,15 +649,18 @@ class AIContextService:
                 name=p.name,
                 portfolio_type=p.portfolio_type,
                 currency=p.currency,
-                total_value=round(total_val, 2),
-                total_cost=round(total_cst, 2),
-                total_gain_loss=round(gain_loss, 2),
-                total_gain_loss_pct=round(gain_pct, 2),
-                holdings_count=len(holdings),
+                total_value=total_val,
+                total_cost=total_cst,
+                total_gain_loss=gain_loss,
+                total_gain_loss_pct=gain_pct,
+                holdings_count=len(safe_holdings),
                 top_holdings=top_holdings_ctx,
                 asset_allocation=asset_alloc,
                 sector_allocation=sector_alloc,
                 analytics=analytics_ctx,
+                data_status=port_data_status,
+                quote_source=port_quote_source,
+                quote_timestamp=port_quote_timestamp,
             )
             portfolio_items.append(item)
             overall_value += total_val
@@ -540,18 +668,63 @@ class AIContextService:
             overall_gain += gain_loss
 
         overall_gain_pct = (
-            round((overall_gain / overall_cost) * 100.0, 2) if overall_cost > 0 else 0.0
+            round(float((overall_gain / overall_cost) * Decimal("100.0")), 2)
+            if overall_cost > ZERO_DECIMAL
+            else 0.0
         )
+
+        # Aggregate status:
+        if all_portfolios_failed:
+            portfolio_status = "UNAVAILABLE"
+        elif any_failure:
+            portfolio_status = "PARTIAL"
+        else:
+            portfolio_status = "AVAILABLE"
+
+        # Aggregate data_status:
+        all_data_statuses = [item.data_status for item in portfolio_items if item.data_status]
+        if not all_data_statuses or any(s == "UNAVAILABLE" for s in all_data_statuses):
+            aggregate_data_status = "UNAVAILABLE"
+        elif any(s == "DELAYED" for s in all_data_statuses):
+            aggregate_data_status = "DELAYED"
+        elif any(s == "CACHED" for s in all_data_statuses):
+            aggregate_data_status = "CACHED"
+        elif all(s == "LIVE" for s in all_data_statuses):
+            aggregate_data_status = "LIVE"
+        else:
+            aggregate_data_status = all_data_statuses[0]
+
+        # Aggregate quote sources & timestamps
+        all_sources = {item.quote_source for item in portfolio_items if item.quote_source}
+        aggregate_source = (
+            list(all_sources)[0]
+            if len(all_sources) == 1
+            else (", ".join(sorted(all_sources)) if all_sources else None)
+        )
+        if (
+            aggregate_source
+            and "yfinance" in aggregate_source.lower()
+            and aggregate_data_status == "LIVE"
+        ):
+            aggregate_data_status = "DELAYED"
+
+        all_ts = [
+            item.quote_timestamp for item in portfolio_items if item.quote_timestamp is not None
+        ]
+        aggregate_ts = max(all_ts) if all_ts else None
 
         return PortfolioSummaryContext(
             has_portfolio=True,
             portfolios_count=len(portfolio_items),
-            total_portfolio_value=round(overall_value, 2),
-            total_cost=round(overall_cost, 2),
-            total_gain_loss=round(overall_gain, 2),
+            total_portfolio_value=overall_value,
+            total_cost=overall_cost,
+            total_gain_loss=overall_gain,
             total_gain_loss_pct=overall_gain_pct,
             portfolios=portfolio_items,
-            status="AVAILABLE",
+            status=portfolio_status,
+            data_status=aggregate_data_status,
+            quote_source=aggregate_source,
+            quote_timestamp=aggregate_ts,
             notes=notes,
         )
 
@@ -819,11 +992,12 @@ class AIContextService:
             portfolio_ctx = PortfolioSummaryContext(
                 has_portfolio=False,
                 portfolios_count=0,
-                total_portfolio_value=0.0,
-                total_cost=0.0,
-                total_gain_loss=0.0,
+                total_portfolio_value=ZERO_DECIMAL,
+                total_cost=ZERO_DECIMAL,
+                total_gain_loss=ZERO_DECIMAL,
                 total_gain_loss_pct=0.0,
                 status="UNAVAILABLE",
+                data_status="UNAVAILABLE",
                 notes=["Portfolio context is temporarily unavailable."],
             )
         else:
@@ -863,7 +1037,14 @@ class AIContextService:
         else:
             risk_ctx = risk_result
 
-        has_all = portfolio_ctx.has_portfolio and goal_ctx.has_goals and risk_ctx.has_assessment
+        has_all = (
+            portfolio_ctx.has_portfolio
+            and portfolio_ctx.status == "AVAILABLE"
+            and goal_ctx.has_goals
+            and goal_ctx.status == "AVAILABLE"
+            and risk_ctx.has_assessment
+            and risk_ctx.status == "ASSESSED"
+        )
         has_none = (
             portfolio_ctx.status == "EMPTY"
             and goal_ctx.status == "EMPTY"
@@ -883,6 +1064,9 @@ class AIContextService:
             goals=goal_ctx,
             risk=risk_ctx,
             overall_status=overall_status,
+            data_status=portfolio_ctx.data_status,
+            quote_source=portfolio_ctx.quote_source,
+            quote_timestamp=portfolio_ctx.quote_timestamp,
         )
 
 

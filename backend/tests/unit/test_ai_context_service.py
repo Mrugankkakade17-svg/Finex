@@ -45,6 +45,9 @@ from app.services.ai_context_service import (
     UserAIContext,
     _default_returns,
     _default_var,
+    _risk_context_from_assessment,
+    _to_decimal,
+    _to_quantity_decimal,
     get_ai_context_service,
 )
 
@@ -1334,3 +1337,669 @@ class TestAIContextOverallAssembly:
                 assert forbidden not in m.lower(), (
                     f"Method '{m}' violates strict read-only invariant!"
                 )
+
+
+# ===========================================================================
+# S5-LI01 Nilisha Review Findings Regression Test Suites
+# ===========================================================================
+
+
+class TestAIContextPartialPortfolioFailureRegression:
+    """
+    Finding 1 Regression:
+    Ensures portfolio holdings failure is distinguishable from empty holdings,
+    portfolio status accurately reflects partial/unavailable failures, and root
+    context status never becomes COMPLETE when holdings retrieval fails.
+    """
+
+    @pytest.mark.asyncio
+    async def test_successful_empty_holdings_is_available_not_partial(self) -> None:
+        """A portfolio with 0 holdings retrieved is AVAILABLE, allowing COMPLETE root."""
+        uid = "usr_empty_holdings"
+        pid = "port_empty_hld"
+        p = _make_sample_portfolio(pid, uid, "Empty Holdings Fund", 0.0, 0.0, 0.0, 0.0, 0)
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p])
+        # Successful lookup returns empty list (no exception)
+        portfolio_mock.list_holdings = AsyncMock(return_value=[])
+        portfolio_mock.get_portfolio_summary = AsyncMock(
+            return_value=_make_sample_portfolio_summary(pid, 0.0, 0.0)
+        )
+
+        goal_mock = MagicMock()
+        goal_mock.list_goals = MagicMock(return_value=[_make_sample_goal("g1", "Goal")])
+        goal_mock.list_contributions = MagicMock(return_value=[])
+        goal_mock.calculate_goal_progress = MagicMock(
+            return_value=_make_sample_goal_progress("g1", "Goal")
+        )
+
+        risk_repo_mock = _mock_risk_repository(
+            [
+                {
+                    "assessment_id": 1,
+                    "user_id": uid,
+                    "risk_profile": "BALANCED",
+                    "score": 50.0,
+                }
+            ]
+        )
+
+        service = AIContextService(
+            portfolio_service=portfolio_mock,
+            goal_service=goal_mock,
+            risk_repository=risk_repo_mock,
+            user_repository=MagicMock(get_profile=MagicMock(return_value=None)),
+        )
+
+        ctx = await service.assemble_ai_context(uid)
+
+        # Portfolio status must be AVAILABLE (not PARTIAL, not UNAVAILABLE)
+        assert ctx.portfolio.status == "AVAILABLE"
+        assert ctx.portfolio.has_portfolio is True
+        assert ctx.portfolio.portfolios_count == 1
+        assert ctx.portfolio.portfolios[0].holdings_count == 0
+
+        # Root context is COMPLETE because goals and risk are available
+        assert ctx.overall_status == "COMPLETE"
+
+    @pytest.mark.asyncio
+    async def test_holdings_lookup_failure_reports_partial_portfolio_and_root_status(self) -> None:
+        """When list_holdings fails with an exception, portfolio status is PARTIAL."""
+        uid = "usr_holdings_fail"
+        pid = "port_hld_fail"
+        p = _make_sample_portfolio(pid, uid, "Active Fund", 5000.0, 4000.0)
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p])
+        # Holdings retrieval fails with an exception!
+        portfolio_mock.list_holdings = AsyncMock(
+            side_effect=RuntimeError("Transient Postgres connection reset")
+        )
+        portfolio_mock.get_portfolio_summary = AsyncMock(
+            return_value=_make_sample_portfolio_summary(pid, 5000.0, 4000.0)
+        )
+
+        goal_mock = MagicMock()
+        goal_mock.list_goals = MagicMock(return_value=[_make_sample_goal("g1", "Goal")])
+        goal_mock.list_contributions = MagicMock(return_value=[])
+        goal_mock.calculate_goal_progress = MagicMock(
+            return_value=_make_sample_goal_progress("g1", "Goal")
+        )
+
+        risk_repo_mock = _mock_risk_repository(
+            [
+                {
+                    "assessment_id": 1,
+                    "user_id": uid,
+                    "risk_profile": "BALANCED",
+                    "score": 50.0,
+                }
+            ]
+        )
+
+        service = AIContextService(
+            portfolio_service=portfolio_mock,
+            goal_service=goal_mock,
+            risk_repository=risk_repo_mock,
+            user_repository=MagicMock(get_profile=MagicMock(return_value=None)),
+        )
+
+        ctx = await service.assemble_ai_context(uid)
+
+        # Portfolio status must NOT be AVAILABLE
+        assert ctx.portfolio.status == "PARTIAL"
+        assert ctx.portfolio.data_status == "UNAVAILABLE"
+        assert ctx.portfolio.portfolios[0].data_status == "UNAVAILABLE"
+        assert any("Holdings are temporarily unavailable" in note for note in ctx.portfolio.notes)
+
+        # Root context status must NOT be COMPLETE even though goals and risk are present!
+        assert ctx.overall_status == "PARTIAL"
+        assert ctx.overall_status != "COMPLETE"
+
+    @pytest.mark.asyncio
+    async def test_multi_portfolio_partial_holdings_failure(self) -> None:
+        """Multi-portfolio: one succeeds, one fails -> overall portfolio is PARTIAL."""
+        uid = "usr_multi_partial"
+        p1 = _make_sample_portfolio("p1", uid, "Good Fund", 10000.0, 8000.0)
+        p2 = _make_sample_portfolio("p2", uid, "Failing Fund", 5000.0, 4000.0)
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p1, p2])
+        portfolio_mock.list_holdings = AsyncMock(
+            side_effect=lambda pid, _: (
+                _make_sample_holdings(pid)
+                if pid == "p1"
+                else (_ for _ in ()).throw(RuntimeError("p2 holdings fail"))
+            )
+        )
+        portfolio_mock.get_portfolio_summary = AsyncMock(
+            side_effect=lambda pid, _: (
+                _make_sample_portfolio_summary("p1", 10000.0, 8000.0)
+                if pid == "p1"
+                else _make_sample_portfolio_summary("p2", 5000.0, 4000.0)
+            )
+        )
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+        summary_ctx = await service.assemble_portfolio_context(uid)
+
+        assert summary_ctx.status == "PARTIAL"
+        assert summary_ctx.portfolios_count == 2
+        assert summary_ctx.portfolios[0].holdings_count == 2
+        assert summary_ctx.portfolios[1].holdings_count == 0
+        assert summary_ctx.portfolios[1].data_status == "UNAVAILABLE"
+        assert summary_ctx.data_status == "UNAVAILABLE"
+
+    @pytest.mark.asyncio
+    async def test_failure_isolation_between_distinct_users(self) -> None:
+        """Holdings failure for User A does not contaminate User B's portfolio context."""
+        uid_a = "usr_failing_tenant"
+        uid_b = "usr_healthy_tenant"
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(
+            side_effect=lambda uid: (
+                [_make_sample_portfolio("p_a", uid_a, "A Fund", 5000.0, 4000.0)]
+                if uid == uid_a
+                else [_make_sample_portfolio("p_b", uid_b, "B Fund", 8000.0, 6000.0)]
+            )
+        )
+        portfolio_mock.list_holdings = AsyncMock(
+            side_effect=lambda pid, uid: (
+                (_ for _ in ()).throw(RuntimeError("DB error for user A"))
+                if uid == uid_a
+                else _make_sample_holdings(pid, uid)
+            )
+        )
+        portfolio_mock.get_portfolio_summary = AsyncMock(
+            side_effect=lambda pid, uid: (
+                _make_sample_portfolio_summary("p_a", 5000.0, 4000.0)
+                if uid == uid_a
+                else _make_sample_portfolio_summary("p_b", 8000.0, 6000.0)
+            )
+        )
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+
+        ctx_a = await service.assemble_portfolio_context(uid_a)
+        ctx_b = await service.assemble_portfolio_context(uid_b)
+
+        assert ctx_a.status == "PARTIAL"
+        assert ctx_b.status == "AVAILABLE"
+        assert ctx_b.portfolios[0].holdings_count == 2
+        assert ctx_b.portfolios[0].data_status == "LIVE"
+
+
+class TestAIContextMarketFreshnessMetadataRegression:
+    """
+    Finding 2 Regression:
+    Ensures quote source, quote timestamp, and portfolio data status propagate
+    truthfully, context assembly time remains distinct from quote time, stale/yfinance
+    quotes are never mislabeled as LIVE, and unverifiable valuation is marked UNAVAILABLE.
+    """
+
+    @pytest.mark.asyncio
+    async def test_quote_source_timestamp_and_status_propagation(self) -> None:
+        """Authoritative quote source, quote timestamp, and status propagate to AI context."""
+        uid = "usr_freshness_prop"
+        pid = "port_freshness"
+        p = _make_sample_portfolio(pid, uid, "Verified Fund", 12500.50, 10000.00)
+
+        quote_time = datetime(2026, 11, 30, 9, 30, 0, tzinfo=timezone.utc)
+        h1 = MagicMock()
+        h1.symbol = "AAPL"
+        h1.name = "Apple Inc."
+        h1.quantity = 50.0
+        h1.current_value = 9000.00
+        h1.asset_class = AssetClass.EQUITY
+        h1.sector = "Technology"
+        h1.quote_source = "MockMarketDataProvider"
+        h1.quote_timestamp = quote_time
+        h1.is_stale = False
+
+        summary_resp = MagicMock()
+        summary_resp.portfolio_id = pid
+        summary_resp.total_value = 12500.50
+        summary_resp.total_cost = 10000.00
+        summary_resp.total_gain_loss = 2500.50
+        summary_resp.total_gain_loss_pct = 25.00
+        summary_resp.quote_source = "MockMarketDataProvider"
+        summary_resp.quote_timestamp = quote_time
+        summary_resp.data_status = "LIVE"
+        summary_resp.asset_allocation = [
+            AllocationItem(category="EQUITY", value=9000.00, percentage=72.00)
+        ]
+        summary_resp.sector_allocation = [
+            AllocationItem(category="Technology", value=9000.00, percentage=72.00)
+        ]
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p])
+        portfolio_mock.list_holdings = AsyncMock(return_value=[h1])
+        portfolio_mock.get_portfolio_summary = AsyncMock(return_value=summary_resp)
+
+        service = AIContextService(
+            portfolio_service=portfolio_mock,
+            goal_service=MagicMock(list_goals=MagicMock(return_value=[])),
+            risk_repository=_mock_risk_repository(),
+            user_repository=MagicMock(get_profile=MagicMock(return_value=None)),
+        )
+
+        ctx = await service.assemble_ai_context(uid)
+
+        # 1. Propagation to portfolio summary context
+        assert ctx.portfolio.quote_source == "MockMarketDataProvider"
+        assert ctx.portfolio.quote_timestamp == quote_time
+        assert ctx.portfolio.data_status == "LIVE"
+
+        # 2. Propagation to individual portfolio item and holding
+        port_item = ctx.portfolio.portfolios[0]
+        assert port_item.quote_source == "MockMarketDataProvider"
+        assert port_item.quote_timestamp == quote_time
+        assert port_item.data_status == "LIVE"
+        assert port_item.top_holdings[0].quote_source == "MockMarketDataProvider"
+        assert port_item.top_holdings[0].quote_timestamp == quote_time
+
+        # 3. Propagation to unified root context
+        assert ctx.quote_source == "MockMarketDataProvider"
+        assert ctx.quote_timestamp == quote_time
+        assert ctx.data_status == "LIVE"
+
+        # 4. Context assembly timestamp (as_of) is distinct from quote timestamp
+        assert ctx.as_of != quote_time
+        assert ctx.as_of.tzinfo is not None
+
+    @pytest.mark.asyncio
+    async def test_missing_quote_metadata_handled_safely_without_fabrication(self) -> None:
+        """Missing quote source and timestamp are preserved as None, never fabricated."""
+        uid = "usr_no_quote_meta"
+        pid = "port_no_meta"
+        p = _make_sample_portfolio(pid, uid, "No Meta Fund", 5000.0, 4000.0)
+
+        holdings = _make_sample_holdings(pid, uid)
+        summary_resp = _make_sample_portfolio_summary(pid, 5000.0, 4000.0)
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p])
+        portfolio_mock.list_holdings = AsyncMock(return_value=holdings)
+        portfolio_mock.get_portfolio_summary = AsyncMock(return_value=summary_resp)
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+        ctx = await service.assemble_ai_context(uid)
+
+        assert ctx.portfolio.quote_source is None
+        assert ctx.portfolio.quote_timestamp is None
+        assert ctx.quote_source is None
+        assert ctx.quote_timestamp is None
+        assert ctx.portfolio.data_status == "LIVE"
+        assert ctx.data_status == "LIVE"
+
+    @pytest.mark.asyncio
+    async def test_stale_quote_downgrades_live_to_delayed(self) -> None:
+        """If any holding is flagged as stale, data_status cannot remain LIVE; it is DELAYED."""
+        uid = "usr_stale_downgrade"
+        pid = "port_stale"
+        p = _make_sample_portfolio(pid, uid, "Stale Fund", 5000.0, 4000.0)
+
+        holdings = _make_sample_holdings(pid, uid)
+        holdings[0].is_stale = True  # Stale holding!
+
+        summary_resp = _make_sample_portfolio_summary(pid, 5000.0, 4000.0)
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p])
+        portfolio_mock.list_holdings = AsyncMock(return_value=holdings)
+        portfolio_mock.get_portfolio_summary = AsyncMock(return_value=summary_resp)
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+        ctx = await service.assemble_ai_context(uid)
+
+        assert ctx.portfolio.data_status == "DELAYED"
+        assert ctx.data_status == "DELAYED"
+
+    @pytest.mark.asyncio
+    async def test_yfinance_source_is_never_mislabeled_as_live(self) -> None:
+        """FinEx rule: yfinance data is at most DELAYED and must never be represented as LIVE."""
+        uid = "usr_yfinance_rule"
+        pid = "port_yfinance"
+        p = _make_sample_portfolio(pid, uid, "YFinance Fund", 5000.0, 4000.0)
+
+        h = MagicMock()
+        h.symbol = "AAPL"
+        h.name = "Apple Inc."
+        h.quantity = 10.0
+        h.current_value = 1800.0
+        h.asset_class = AssetClass.EQUITY
+        h.sector = "Technology"
+        h.quote_source = "yfinance"
+        h.quote_timestamp = None
+        h.is_stale = False
+
+        summary_mock = MagicMock()
+        summary_mock.portfolio_id = pid
+        summary_mock.total_value = 1800.0
+        summary_mock.total_cost = 1500.0
+        summary_mock.total_gain_loss = 300.0
+        summary_mock.total_gain_loss_pct = 20.0
+        summary_mock.quote_source = "yfinance"
+        summary_mock.quote_timestamp = None
+        summary_mock.data_status = "LIVE"  # Attempt to claim LIVE for yfinance
+        summary_mock.asset_allocation = []
+        summary_mock.sector_allocation = []
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p])
+        portfolio_mock.list_holdings = AsyncMock(return_value=[h])
+        portfolio_mock.get_portfolio_summary = AsyncMock(return_value=summary_mock)
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+        ctx = await service.assemble_ai_context(uid)
+
+        assert ctx.portfolio.quote_source == "yfinance"
+        assert ctx.portfolio.data_status == "DELAYED"
+        assert ctx.data_status == "DELAYED"
+
+    @pytest.mark.asyncio
+    async def test_unverifiable_valuation_marked_unavailable(self) -> None:
+        """When summary cannot refresh and stored totals are shown, data_status is UNAVAILABLE."""
+        uid = "usr_unverifiable"
+        pid = "port_unverifiable"
+        p = _make_sample_portfolio(pid, uid, "Unrefreshed Fund", 5000.0, 4000.0)
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p])
+        portfolio_mock.list_holdings = AsyncMock(return_value=_make_sample_holdings(pid, uid))
+        portfolio_mock.get_portfolio_summary = AsyncMock(
+            side_effect=RuntimeError("Market quote provider offline")
+        )
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+        ctx = await service.assemble_ai_context(uid)
+
+        assert ctx.portfolio.data_status == "UNAVAILABLE"
+        assert ctx.data_status == "UNAVAILABLE"
+        assert ctx.portfolio.portfolios[0].data_status == "UNAVAILABLE"
+
+
+class TestAIContextDecimalMonetaryValuesRegression:
+    """
+    Finding 3 Regression:
+    Ensures all monetary context fields and aggregations use Python Decimal,
+    preserving exact precision across multiple holdings, while analytics ratios
+    remain float at permitted boundaries.
+    """
+
+    @pytest.mark.asyncio
+    async def test_monetary_fields_are_decimal_instances(self) -> None:
+        """Every monetary field on summary, item, and holding contexts is Decimal."""
+        uid = "usr_decimal_types"
+        pid = "port_dec_types"
+        p = _make_sample_portfolio(pid, uid, "Decimal Fund", 12500.50, 10000.00)
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p])
+        portfolio_mock.list_holdings = AsyncMock(return_value=_make_sample_holdings(pid, uid))
+        portfolio_mock.get_portfolio_summary = AsyncMock(
+            return_value=_make_sample_portfolio_summary(pid, 12500.50, 10000.00)
+        )
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+        ctx = await service.assemble_portfolio_context(uid)
+
+        # 1. Summary monetary fields
+        assert isinstance(ctx.total_portfolio_value, Decimal)
+        assert isinstance(ctx.total_cost, Decimal)
+        assert isinstance(ctx.total_gain_loss, Decimal)
+        assert ctx.total_portfolio_value == Decimal("12500.50")
+        assert ctx.total_cost == Decimal("10000.00")
+        assert ctx.total_gain_loss == Decimal("2500.50")
+
+        # 2. Item monetary fields
+        port_item = ctx.portfolios[0]
+        assert isinstance(port_item.total_value, Decimal)
+        assert isinstance(port_item.total_cost, Decimal)
+        assert isinstance(port_item.total_gain_loss, Decimal)
+        assert port_item.total_value == Decimal("12500.50")
+        assert port_item.total_cost == Decimal("10000.00")
+        assert port_item.total_gain_loss == Decimal("2500.50")
+
+        # 3. Holding monetary fields
+        holding = port_item.top_holdings[0]
+        assert isinstance(holding.quantity, Decimal)
+        assert isinstance(holding.current_value, Decimal)
+        assert holding.current_value == Decimal("9000.00")
+
+        # 4. Allocation monetary fields
+        alloc = port_item.asset_allocation[0]
+        assert isinstance(alloc.value, Decimal)
+        assert alloc.value == Decimal("9000.00")
+
+        # 5. Analytics boundary: percentages and ratios remain float
+        assert isinstance(ctx.total_gain_loss_pct, float)
+        assert isinstance(port_item.total_gain_loss_pct, float)
+        assert isinstance(holding.weight_pct, float)
+        assert isinstance(alloc.percentage, float)
+
+    @pytest.mark.asyncio
+    async def test_precision_preserved_across_holdings_aggregation(self) -> None:
+        """Aggregating exact cents produces exact Decimal sum with zero float drift."""
+        uid = "usr_precision_sum"
+        p1 = _make_sample_portfolio("p1", uid, "Fund 1", 1234.56, 1000.12)
+        p2 = _make_sample_portfolio("p2", uid, "Fund 2", 8765.43, 8000.87)
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p1, p2])
+        portfolio_mock.list_holdings = AsyncMock(return_value=[])
+        portfolio_mock.get_portfolio_summary = AsyncMock(
+            side_effect=lambda pid, _: (
+                _make_sample_portfolio_summary("p1", 1234.56, 1000.12)
+                if pid == "p1"
+                else _make_sample_portfolio_summary("p2", 8765.43, 8000.87)
+            )
+        )
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+        ctx = await service.assemble_portfolio_context(uid)
+
+        # 1234.56 + 8765.43 = 9999.99 exactly
+        assert ctx.total_portfolio_value == Decimal("9999.99")
+        # 1000.12 + 8000.87 = 9000.99 exactly
+        assert ctx.total_cost == Decimal("9000.99")
+        # 9999.99 - 9000.99 = 999.00
+        assert ctx.total_gain_loss == Decimal("999.00")
+
+    @pytest.mark.asyncio
+    async def test_pydantic_json_serialization_compatibility(self) -> None:
+        """Pydantic model_dump_json and model_dump serialize Decimal fields deterministically."""
+        uid = "usr_serialization"
+        pid = "port_ser"
+        p = _make_sample_portfolio(pid, uid, "Ser Fund", 12500.50, 10000.00)
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p])
+        portfolio_mock.list_holdings = AsyncMock(return_value=_make_sample_holdings(pid, uid))
+        portfolio_mock.get_portfolio_summary = AsyncMock(
+            return_value=_make_sample_portfolio_summary(pid, 12500.50, 10000.00)
+        )
+
+        service = AIContextService(
+            portfolio_service=portfolio_mock,
+            goal_service=MagicMock(list_goals=MagicMock(return_value=[])),
+            risk_repository=_mock_risk_repository(),
+            user_repository=MagicMock(get_profile=MagicMock(return_value=None)),
+        )
+
+        ctx = await service.assemble_ai_context(uid)
+
+        # model_dump preserves Python Decimal instances
+        dumped = ctx.model_dump()
+        assert isinstance(dumped["portfolio"]["total_portfolio_value"], Decimal)
+
+        # model_dump_json produces valid JSON string with decimal strings
+        json_str = ctx.model_dump_json()
+        assert (
+            '"total_portfolio_value":"12500.50"' in json_str
+            or '"total_portfolio_value":12500.5' in json_str
+        )
+
+
+class TestAIContextGoalScopeContract:
+    """
+    Finding 4 Regression:
+    Ensures S5-LI01 interacts with GoalService exclusively through its read-only methods
+    (list_goals, list_contributions, calculate_goal_progress) and performs zero mutations.
+    """
+
+    @pytest.mark.asyncio
+    async def test_goal_service_read_only_interaction_only(self) -> None:
+        """assemble_goal_context only calls read-only methods and never invokes write methods."""
+        uid = "usr_goal_readonly"
+        goal_mock = MagicMock()
+        sample_goal = _make_sample_goal("g1", "Retirement 2050")
+        goal_mock.list_goals = MagicMock(return_value=[sample_goal])
+        goal_mock.list_contributions = MagicMock(return_value=[])
+        goal_mock.calculate_goal_progress = MagicMock(
+            return_value=_make_sample_goal_progress("g1", "Retirement 2050")
+        )
+
+        service = AIContextService(
+            portfolio_service=MagicMock(list_portfolios=AsyncMock(return_value=[])),
+            goal_service=goal_mock,
+            risk_repository=_mock_risk_repository(),
+            user_repository=MagicMock(get_profile=MagicMock(return_value=None)),
+        )
+
+        ctx = await service.assemble_ai_context(uid)
+
+        # Verify only read-only methods were called
+        goal_mock.list_goals.assert_called_once_with(uid)
+        goal_mock.list_contributions.assert_called_once_with(uid, "g1")
+        goal_mock.calculate_goal_progress.assert_called_once()
+
+        # Mutating methods must NOT exist on AIContextService and never called on GoalService
+        assert (
+            not hasattr(goal_mock, "record_contribution")
+            or not goal_mock.record_contribution.called
+        )
+        assert not hasattr(goal_mock, "create_goal") or not goal_mock.create_goal.called
+        assert ctx.goals.status == "AVAILABLE"
+
+
+class TestAIContextEdgeCoverage:
+    """Coverage hardening for helpers, data validation, and concurrency exceptions."""
+
+    def test_decimal_conversion_helpers(self) -> None:
+        """_to_decimal and _to_quantity_decimal parse None, Decimal, int, float, and str."""
+        assert _to_decimal(None) == Decimal("0.00")
+        assert _to_decimal(Decimal("12.34")) == Decimal("12.34")
+        assert _to_decimal(10) == Decimal("10.00")
+        assert _to_decimal("99.95") == Decimal("99.95")
+        assert _to_decimal(12.3456) == Decimal("12.35")
+
+        assert _to_quantity_decimal(None) == Decimal("0.0000")
+        assert _to_quantity_decimal(Decimal("10.1234")) == Decimal("10.1234")
+        assert _to_quantity_decimal(5) == Decimal("5.0000")
+        assert _to_quantity_decimal("25.5") == Decimal("25.5000")
+        assert _to_quantity_decimal(1.23456) == Decimal("1.2346")
+
+    def test_risk_assessment_validation_edge_cases(self) -> None:
+        """_risk_context_from_assessment strictly validates types, ranges, and structures."""
+        # 1. Score is boolean
+        with pytest.raises(ValueError, match="finite number from 0 to 100"):
+            _risk_context_from_assessment({"score": True}, [])
+
+        # 2. Score is non-numeric string
+        with pytest.raises(ValueError, match="finite number from 0 to 100"):
+            _risk_context_from_assessment({"score": "not_a_number"}, [])
+
+        # 3. Empty string risk category
+        with pytest.raises(ValueError, match="non-empty string"):
+            _risk_context_from_assessment({"risk_profile": "   "}, [])
+
+        # 4. Empty questionnaire version
+        with pytest.raises(ValueError, match="non-empty string"):
+            _risk_context_from_assessment(
+                {"score": 50.0, "risk_profile": "BALANCED", "questionnaire_version": "   "}, []
+            )
+
+        # 5. Non-dict dimensions
+        with pytest.raises(ValueError, match="string-keyed object"):
+            _risk_context_from_assessment(
+                {
+                    "score": 50.0,
+                    "risk_profile": "BALANCED",
+                    "dimension_scores": ["not", "a", "dict"],
+                },
+                [],
+            )
+
+    @pytest.mark.asyncio
+    async def test_cancellation_and_base_exception_propagation(self) -> None:
+        """CancelledError and BaseException are propagated directly out of gather."""
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(side_effect=asyncio.CancelledError())
+
+        service = AIContextService(
+            portfolio_service=portfolio_mock,
+            goal_service=MagicMock(list_goals=MagicMock(return_value=[])),
+            risk_repository=_mock_risk_repository(),
+            user_repository=MagicMock(get_profile=MagicMock(return_value=None)),
+        )
+
+        with pytest.raises(asyncio.CancelledError):
+            await service.assemble_ai_context("usr_cancel")
+
+    @pytest.mark.asyncio
+    async def test_multi_source_quote_aggregation(self) -> None:
+        """Holdings with multiple quote sources aggregate into a sorted comma-separated string."""
+        uid = "usr_multi_source"
+        pid = "port_multi_src"
+        p = _make_sample_portfolio(pid, uid, "Multi Source Fund", 5000.0, 4000.0)
+
+        h1 = MagicMock()
+        h1.symbol = "AAPL"
+        h1.name = "Apple Inc."
+        h1.quantity = 10.0
+        h1.current_value = 2500.0
+        h1.asset_class = AssetClass.EQUITY
+        h1.sector = "Technology"
+        h1.quote_source = "ProviderBeta"
+        h1.quote_timestamp = datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc)
+        h1.is_stale = False
+
+        h2 = MagicMock()
+        h2.symbol = "MSFT"
+        h2.name = "Microsoft Corp."
+        h2.quantity = 10.0
+        h2.current_value = 2500.0
+        h2.asset_class = AssetClass.EQUITY
+        h2.sector = "Technology"
+        h2.quote_source = "ProviderAlpha"
+        h2.quote_timestamp = datetime(2026, 11, 30, 9, 30, tzinfo=timezone.utc)
+        h2.is_stale = False
+
+        summary_mock = MagicMock()
+        summary_mock.portfolio_id = pid
+        summary_mock.total_value = 5000.0
+        summary_mock.total_cost = 4000.0
+        summary_mock.total_gain_loss = 1000.0
+        summary_mock.total_gain_loss_pct = 25.0
+        summary_mock.quote_source = None  # None on summary -> derived from holdings
+        summary_mock.quote_timestamp = None
+        summary_mock.data_status = "LIVE"
+        summary_mock.asset_allocation = []
+        summary_mock.sector_allocation = []
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p])
+        portfolio_mock.list_holdings = AsyncMock(return_value=[h1, h2])
+        portfolio_mock.get_portfolio_summary = AsyncMock(return_value=summary_mock)
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+        ctx = await service.assemble_ai_context(uid)
+
+        # Multi sources aggregated and sorted: "ProviderAlpha, ProviderBeta"
+        assert ctx.portfolio.quote_source == "ProviderAlpha, ProviderBeta"
+        # Max timestamp: 9:30
+        assert ctx.portfolio.quote_timestamp == datetime(2026, 11, 30, 9, 30, tzinfo=timezone.utc)
