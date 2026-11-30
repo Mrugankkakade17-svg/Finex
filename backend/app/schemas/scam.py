@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ScamAnalysisRequest(BaseModel):
@@ -93,7 +93,7 @@ class FalsePositiveFeedbackRequest(BaseModel):
     feedback_category: str = Field(
         ...,
         min_length=2,
-        max_length=64,
+        max_length=40,
         description="Reason category, e.g. FALSE_ALARM, BENIGN_COMMUNICATION",
     )
     user_comments: str | None = Field(
@@ -101,6 +101,19 @@ class FalsePositiveFeedbackRequest(BaseModel):
         max_length=1000,
         description="Optional explanatory notes provided by the user",
     )
+
+    @field_validator("feedback_category")
+    @classmethod
+    def validate_feedback_category(cls, value: str) -> str:
+        allowed = {
+            "FALSE_ALARM",
+            "BENIGN_COMMUNICATION",
+            "LEGITIMATE_TRANSACTION",
+            "OTHER",
+        }
+        if value not in allowed:
+            raise ValueError("Unsupported feedback category.")
+        return value
 
 
 class FalsePositiveFeedbackResponse(BaseModel):
@@ -138,3 +151,4 @@ class ScamEvaluationReportResponse(BaseModel):
     evaluated_at: str
     limitations: list[str]
     failures: list[dict[str, Any]] = Field(default_factory=list)
+
