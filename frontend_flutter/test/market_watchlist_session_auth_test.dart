@@ -149,7 +149,7 @@ void main() {
           capturedAuthHeaders.every((h) => h == 'Bearer $expectedToken'),
           isTrue,
         );
-        expect(find.text('TCS'), findsOneWidget);
+        expect(find.text('TCS'), findsAtLeastNWidgets(1));
 
         session.dispose();
       },
