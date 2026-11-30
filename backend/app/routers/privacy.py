@@ -106,17 +106,9 @@ def handle_privacy_action(
         privacy_registry.delete_user_data(principal.user_id)
         learning_repository.delete_user_data(principal.user_id)
         _audit_history.pop(principal.user_id, None)
-        for key in [
-            key
-            for key in _privacy_requests
-            if key[0] == principal.user_id
-        ]:
+        for key in [key for key in _privacy_requests if key[0] == principal.user_id]:
             _privacy_requests.pop(key, None)
-        for key in [
-            key
-            for key in _privacy_export_bundles
-            if key[0] == principal.user_id
-        ]:
+        for key in [key for key in _privacy_export_bundles if key[0] == principal.user_id]:
             _privacy_export_bundles.pop(key, None)
         msg = (
             "Controlled account erasure completed. "

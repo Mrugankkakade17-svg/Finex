@@ -18,9 +18,8 @@ def test_every_migration_user_table_is_registered():
     migrations = Path(__file__).resolve().parents[2] / "alembic" / "versions"
     discovered = discover_migration_user_tables(migrations)
     registered = {table.name for table in USER_TABLES}
-    assert discovered <= registered, (
-        "Unregistered migration user tables: "
-        + ", ".join(sorted(discovered - registered))
+    assert discovered <= registered, "Unregistered migration user tables: " + ", ".join(
+        sorted(discovered - registered)
     )
 
 
@@ -35,8 +34,7 @@ def test_sqlite_export_and_delete_are_user_isolated(tmp_path, monkeypatch):
 
     with sqlite3.connect(str(db_path)) as connection:
         connection.execute(
-            "CREATE TABLE goals ("
-            "user_id TEXT NOT NULL, goal_id TEXT NOT NULL, title TEXT)"
+            "CREATE TABLE goals (user_id TEXT NOT NULL, goal_id TEXT NOT NULL, title TEXT)"
         )
         connection.executemany(
             "INSERT INTO goals (user_id, goal_id, title) VALUES (?, ?, ?)",
@@ -48,20 +46,20 @@ def test_sqlite_export_and_delete_are_user_isolated(tmp_path, monkeypatch):
         connection.commit()
 
     exported = registry.export_user_data("user-a")
-    assert exported["goals"] == [
-        {"user_id": "user-a", "goal_id": "goal-a", "title": "A"}
-    ]
+    assert exported["goals"] == [{"user_id": "user-a", "goal_id": "goal-a", "title": "A"}]
 
     deleted = registry.delete_user_data("user-a")
     assert deleted == 1
 
     with sqlite3.connect(str(db_path)) as connection:
-        assert connection.execute(
-            "SELECT COUNT(*) FROM goals WHERE user_id='user-a'"
-        ).fetchone()[0] == 0
-        assert connection.execute(
-            "SELECT COUNT(*) FROM goals WHERE user_id='user-b'"
-        ).fetchone()[0] == 1
+        assert (
+            connection.execute("SELECT COUNT(*) FROM goals WHERE user_id='user-a'").fetchone()[0]
+            == 0
+        )
+        assert (
+            connection.execute("SELECT COUNT(*) FROM goals WHERE user_id='user-b'").fetchone()[0]
+            == 1
+        )
 
     get_settings.cache_clear()
 
@@ -71,7 +69,7 @@ def test_registry_rejects_unregistered_migration_tables(tmp_path):
     migration.write_text(
         'op.create_table("unexpected_user_data",\n'
         '    sa.Column("user_id", sa.Text(), nullable=False),\n'
-        ')',
+        ")",
         encoding="utf-8",
     )
     registry = PrivacyRegistry()
@@ -90,8 +88,7 @@ def test_privacy_export_delete_endpoint_is_user_isolated(tmp_path, monkeypatch):
 
     with sqlite3.connect(str(db_path)) as connection:
         connection.execute(
-            "CREATE TABLE goals ("
-            "user_id TEXT NOT NULL, goal_id TEXT NOT NULL, title TEXT)"
+            "CREATE TABLE goals (user_id TEXT NOT NULL, goal_id TEXT NOT NULL, title TEXT)"
         )
         connection.executemany(
             "INSERT INTO goals (user_id, goal_id, title) VALUES (?, ?, ?)",
@@ -121,10 +118,7 @@ def test_privacy_export_delete_endpoint_is_user_isolated(tmp_path, monkeypatch):
     bundle = client.get(download_url, headers=headers)
     assert bundle.status_code == 200
     assert bundle.json()["data"]["goals"][0]["user_id"] == "endpoint-a"
-    assert all(
-        row["user_id"] != "endpoint-b"
-        for row in bundle.json()["data"]["goals"]
-    )
+    assert all(row["user_id"] != "endpoint-b" for row in bundle.json()["data"]["goals"])
 
     delete_response = client.post(
         "/api/v1/privacy/action",
@@ -134,11 +128,17 @@ def test_privacy_export_delete_endpoint_is_user_isolated(tmp_path, monkeypatch):
     assert delete_response.status_code == 200
 
     with sqlite3.connect(str(db_path)) as connection:
-        assert connection.execute(
-            "SELECT COUNT(*) FROM goals WHERE user_id='endpoint-a'"
-        ).fetchone()[0] == 0
-        assert connection.execute(
-            "SELECT COUNT(*) FROM goals WHERE user_id='endpoint-b'"
-        ).fetchone()[0] == 1
+        assert (
+            connection.execute("SELECT COUNT(*) FROM goals WHERE user_id='endpoint-a'").fetchone()[
+                0
+            ]
+            == 0
+        )
+        assert (
+            connection.execute("SELECT COUNT(*) FROM goals WHERE user_id='endpoint-b'").fetchone()[
+                0
+            ]
+            == 1
+        )
 
     get_settings.cache_clear()
