@@ -7,18 +7,24 @@
 - Registered the router in \`app/main.py\`. Responses use the standard FinEx success envelope.
 
 ## Verification
-- Focused fraud-route tests pass locally, including unauthenticated access, analyzer failure handling, invalid inputs, and persistence error mapping.
-- PostgreSQL integration and full-suite CI are running on the updated branch; final CI results will be added after completion.
+- Focused fraud-route tests cover unauthenticated access, analyzer failures, invalid inputs, and repository failure handling.
+- GitHub Actions ran against commit `e7acadb80673206ae6e4bfb6907639a8db6d77e9`, which contains all code and test changes.
 
 ```text
-$ python -m pytest tests/unit/test_fraud_routes.py --no-cov -q
+Focused fraud-route tests (local):
 15 passed, 1 warning in 1.32s
+Ruff check: All checks passed!
+Ruff format: 3 files already formatted
 
-$ python -m ruff check app/routers/fraud.py app/schemas/scam.py tests/unit/test_fraud_routes.py
-All checks passed!
+Backend Quality Gates, run 774:
+Ruff lint: passed
+Ruff format check: passed
+Mypy type check: passed
+PostgreSQL migration round-trip: passed
 
-$ python -m ruff format --check app/routers/fraud.py app/schemas/scam.py tests/unit/test_fraud_routes.py
-3 files already formatted
+Backend Postgres Tests, run 731:
+PostgreSQL tests: 29 passed, 3689 deselected, 15 warnings in 16.61s
+Full pytest suite: 3714 passed, 2 xfailed, 2 xpassed, 2876 warnings in 288.91s
 ```
 
 ## API
