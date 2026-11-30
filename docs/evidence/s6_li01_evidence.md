@@ -60,7 +60,8 @@ Commands run from `backend/`:
   - Passed; both files already formatted.
 - `python -m pytest -q --no-cov tests\db\test_s6_li01_privacy_delete.py tests\unit\test_s6_li01_privacy_registry.py`
   - 4 passed, 1 skipped. The PostgreSQL regression was skipped locally because
-    no `DATABASE_URL` is configured; it will run in the PostgreSQL CI job.
+    no `DATABASE_URL` is configured; the PostgreSQL CI test passed on commit
+    `4982fda`.
 - `python -m pytest -q tests\db\test_s6_li01_privacy_delete.py tests\unit\test_s6_li01_privacy_registry.py`
   - Tests passed with the same 1 PostgreSQL skip, but the targeted run exited
     nonzero because repository coverage settings enforce a 70% threshold on
