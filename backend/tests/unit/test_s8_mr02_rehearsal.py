@@ -96,7 +96,7 @@ def test_failed_forward_migration_rolls_back_to_schema_one(tmp_path: Path) -> No
 
 
 def test_alembic_graph_has_the_locked_single_head() -> None:
-    assert alembic_head() == "s6mr01_s5mr02_merge"
+    assert alembic_head() == "s7mr01_fx013"
 
 
 def test_restore_refuses_an_existing_destination(tmp_path: Path) -> None:

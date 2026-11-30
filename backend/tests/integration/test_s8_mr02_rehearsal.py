@@ -36,7 +36,7 @@ def test_rehearsal_restores_one_user_and_records_timings(tmp_path: Path) -> None
     assert len(report.clean_fingerprint) == 64
     assert report.rollback_version == 1
     assert report.rollback_kept_prior_tables is True
-    assert report.alembic_head == "s6mr01_s5mr02_merge"
+    assert report.alembic_head == "s7mr01_fx013"
     assert report.upgrade_sql_stable is True
     assert report.rollback_contract_stable is True
     assert len(report.upgrade_sql_sha256) == 64
