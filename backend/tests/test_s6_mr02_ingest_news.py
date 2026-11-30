@@ -146,6 +146,28 @@ def test_atom_provider_treats_link_without_rel_as_alternate(
     assert result[0].url == "https://news.example/stories/2"
 
 
+@pytest.mark.parametrize(
+    "guid",
+    [
+        "<guid>story-123</guid>",
+        '<guid isPermaLink="false">https://news.example/story</guid>',
+    ],
+)
+def test_rss_provider_skips_entry_without_link_or_permalink_guid(
+    monkeypatch: pytest.MonkeyPatch, guid: str
+) -> None:
+    payload = f"""<rss><channel><item><title>Unlinked entry</title>{guid}
+      <pubDate>Mon, 02 Mar 2026 09:30:00 +0000</pubDate></item></channel></rss>""".encode()
+    monkeypatch.setattr(
+        "app.ports.news_provider.urllib.request.urlopen",
+        lambda *_args, **_kwargs: BytesIO(payload),
+    )
+
+    result = RSSNewsProvider().fetch(NewsFeed("Wire", "https://news.example/rss"))
+
+    assert result == []
+
+
 def test_provider_rejects_invalid_feed_url_before_network() -> None:
     with pytest.raises(ValueError, match="HTTP"):
         RSSNewsProvider().fetch(NewsFeed("Bad", "ftp://news.example/rss"))
@@ -267,3 +289,4 @@ def test_rss_feed_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     with pytest.raises(ValueError, match="size limit"):
         RSSNewsProvider(max_bytes=10).fetch(NewsFeed("Wire", "https://news.example/rss"))
+
