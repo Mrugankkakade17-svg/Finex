@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, Sequence
 
 from sqlalchemy.engine import Engine
 
@@ -96,7 +96,7 @@ class RetirementRepository:
             engine = self._postgres_engine()
             try:
                 with engine.connect() as connection:
-                    rows = (
+                    rows: Sequence[str] = (
                         connection.execute(
                             text(
                                 "SELECT payload_json FROM finex.retirement_plans "

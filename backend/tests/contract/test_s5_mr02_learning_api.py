@@ -66,6 +66,44 @@ def test_list_modules_returns_envelope(learning_client: TestClient) -> None:
     assert len(data["data"]) >= 1
 
 
+def test_authored_learning_content_is_served_with_attribution(
+    learning_client: TestClient,
+) -> None:
+    headers = _auth("u1")
+    module_response = learning_client.get(
+        "/api/v1/learning/modules/investing-foundations", headers=headers
+    )
+    assert module_response.status_code == 200
+    module = module_response.json()["data"]
+    assert module["source"]
+    assert module["licence"]
+    assert len(module["lessons"]) == 3
+    assert all(lesson["source"] and lesson["licence"] for lesson in module["lessons"])
+
+    lesson_response = learning_client.get(
+        "/api/v1/learning/lessons/investing-foundations-investing-involves-risk",
+        headers=headers,
+    )
+    assert lesson_response.status_code == 200
+    lesson = lesson_response.json()["data"]
+    assert "Investments may lose value." in lesson["content"]
+    assert lesson["source"]
+    assert lesson["licence"]
+
+    quiz_response = learning_client.get(
+        "/api/v1/learning/quizzes/investing-foundations-quiz", headers=headers
+    )
+    assert quiz_response.status_code == 200
+    quiz = quiz_response.json()["data"]
+    assert quiz["source"]
+    assert quiz["licence"]
+    assert len(quiz["questions"]) == 3
+    for question in quiz["questions"]:
+        assert question["source"]
+        assert question["licence"]
+        assert "correct_option_id" not in question
+
+
 def test_get_module_404_for_unknown(learning_client: TestClient) -> None:
     resp = learning_client.get("/api/v1/learning/modules/no-such-module", headers=_auth("u1"))
     assert resp.status_code == 404
