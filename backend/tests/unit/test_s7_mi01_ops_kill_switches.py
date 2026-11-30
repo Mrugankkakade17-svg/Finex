@@ -36,13 +36,12 @@ from app.jobs.embed_corpus import CorpusEmbeddingJob, CorpusEmbeddingJobResult
 from app.jobs.snapshot_portfolios import PortfolioOwner, run_daily_snapshot_job
 from app.main import app
 from app.ports.llm_provider import LLMRequest, LLMResponse
-from app.repositories.spending_repository import spending_repository
-from app.routers.ops_hardening import (
-    check_feature_enabled,
+from app.repositories.feature_flag_repository import (
     is_flag_enabled,
     reset_flags_to_default,
     set_flag,
 )
+from app.repositories.spending_repository import spending_repository
 from app.routers.paper import get_paper_trading_service
 from app.schemas.portfolio import PortfolioSummaryResponse
 from app.services.ai_service import ai_service
@@ -121,17 +120,65 @@ class TestCoreFlagLogic:
         assert is_flag_enabled("FEATURE_AI_ASSISTANT") is True
         assert is_flag_enabled("FEATURE_JOB_EMBED_CORPUS") is True
 
-    def test_check_feature_enabled_helper(self):
-        # Enabled flag should not raise
-        check_feature_enabled("FEATURE_AI_ASSISTANT")
+    def test_feature_flag_module_level_helpers_read_through_repository(self):
+        """Verify module-level is_flag_enabled and set_flag read/write through repository."""
+        from app.repositories.feature_flag_repository import (
+            get_feature_flag_repository,
+        )
+        from app.repositories.feature_flag_repository import (
+            is_flag_enabled as repo_is_flag_enabled,
+        )
+        from app.repositories.feature_flag_repository import (
+            set_flag as repo_set_flag,
+        )
 
-        # Disabled flag should raise FeatureDisabledException
-        set_flag("FEATURE_AI_ASSISTANT", False)
-        with pytest.raises(FeatureDisabledException) as exc_info:
-            check_feature_enabled("FEATURE_AI_ASSISTANT", "Grounded AI")
-        assert exc_info.value.status_code == 503
-        assert exc_info.value.error_code == "FEATURE_DISABLED"
-        assert "Grounded AI is temporarily unavailable" in exc_info.value.message
+        repo = get_feature_flag_repository()
+        assert repo_is_flag_enabled("FEATURE_AI_ASSISTANT") is True
+
+        repo_set_flag("FEATURE_AI_ASSISTANT", False, updated_by="test-admin")
+        assert repo_is_flag_enabled("FEATURE_AI_ASSISTANT") is False
+        assert repo.is_flag_enabled("FEATURE_AI_ASSISTANT") is False
+
+        repo_set_flag("FEATURE_AI_ASSISTANT", True, updated_by="test-admin")
+        assert repo_is_flag_enabled("FEATURE_AI_ASSISTANT") is True
+        assert repo.is_flag_enabled("FEATURE_AI_ASSISTANT") is True
+
+    def test_postgres_schema_consistency_between_migration_and_local_store(self):
+        """Verify finex.operational_feature_flags definitions are identical across components."""
+        from pathlib import Path
+
+        from app.ports.adapters.postgres_local_store import SCHEMA_STATEMENTS
+
+        expected_columns = {
+            "flag_key",
+            "enabled",
+            "description",
+            "owner",
+            "safe_fallback",
+            "updated_at",
+            "updated_by",
+        }
+
+        # Check SCHEMA_STATEMENTS in postgres_local_store
+        schema_text = " ".join(SCHEMA_STATEMENTS)
+        assert "CREATE TABLE IF NOT EXISTS finex.operational_feature_flags" in schema_text
+        for col in expected_columns:
+            assert col in schema_text, (
+                f"Column '{col}' missing from postgres_local_store SCHEMA_STATEMENTS"
+            )
+
+        # Check migration file
+        migration_path = (
+            Path(__file__).resolve().parents[2]
+            / "alembic"
+            / "versions"
+            / "fx_014_s7_mi01_operational_flags.py"
+        )
+        assert migration_path.exists(), "Migration fx_014_s7_mi01_operational_flags.py missing"
+        migration_content = migration_path.read_text(encoding="utf-8")
+        assert "CREATE TABLE IF NOT EXISTS finex.operational_feature_flags" in migration_content
+        for col in expected_columns:
+            assert col in migration_content, f"Column '{col}' missing from Alembic migration"
 
     def test_concurrent_flag_reads_and_writes_are_thread_safe(self):
         """Verify concurrency safety under high thread contention."""

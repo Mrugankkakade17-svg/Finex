@@ -127,7 +127,7 @@ async def import_transactions(
     """Import bounded CSV data into the authenticated user's spending account."""
     correlation_id = getattr(request.state, "correlation_id", str(uuid4()))
 
-    from app.routers.ops_hardening import is_flag_enabled
+    from app.repositories.feature_flag_repository import is_flag_enabled
 
     if not is_flag_enabled("FEATURE_SPENDING_IMPORT"):
         return APIResponse.error(

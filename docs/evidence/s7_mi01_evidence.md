@@ -263,3 +263,53 @@ Alembic heads:
 ```text
 s7mi01_fx014 (head)
 ```
+
+---
+
+## 9. Reviewer Feedback Resolution (Mrugank — Re-review Items)
+
+### 9.1 Feedback Summary
+1. **Item 1 (Major):** Remove `_flags_db` from `ops_hardening.py`.
+2. **Item 2 (Major):** Inverted dependency — `is_flag_enabled` must not be imported from a router; expose from `feature_flag_repository.py`.
+3. **Item 3 (Major):** `postgres_local_store.py` schema incomplete — align `SCHEMA_STATEMENTS` with migration and `_init_postgres`.
+4. **Item 4 (Major):** Real CLI runner test — genuinely execute `python -m app.jobs.embed_corpus` via subprocess without mocking entry point.
+5. **Item 5 (Minor):** Remove unused `_flags_lock` from `ops_hardening.py`.
+6. **Item 6 (Minor):** Remove redundant `_DEFAULT_FLAGS` alias from `ops_hardening.py`.
+7. **Item 7 (Minor):** Remove unused `check_feature_enabled()` from `ops_hardening.py`.
+
+### 9.2 Implementation Details
+1. **Removed Private `_flags_db` Alias:** Deleted `_flags_db` definition from `ops_hardening.py`. Router now strictly uses `get_feature_flag_repository().list_flags()` and `set_flag()`.
+2. **Clean Dependency Architecture:** Exposed module-level `is_flag_enabled`, `set_flag`, and `reset_flags_to_default` in `backend/app/repositories/feature_flag_repository.py`. Updated all consumers:
+   - `backend/app/services/ai_service.py`
+   - `backend/app/adapters/llm/composite_provider.py`
+   - `backend/app/adapters/llm/cloudflare_adapter.py`
+   - `backend/app/adapters/llm/deterministic_adapter.py`
+   - `backend/app/adapters/llm/groq_adapter.py`
+   - `backend/app/adapters/llm/hosted_adapter.py`
+   - `backend/app/adapters/llm/ollama_adapter.py`
+   - `backend/app/jobs/embed_corpus.py`
+   - `backend/app/jobs/snapshot_portfolios.py`
+   - `backend/app/routers/ai_assistant.py`
+   - `backend/app/routers/paper.py`
+   - `backend/app/routers/spending.py`
+   Zero consumers import operational logic from `app.routers.ops_hardening`.
+3. **PostgreSQL Schema Alignment & Drift Prevention:**
+   - Updated `backend/app/ports/adapters/postgres_local_store.py` `SCHEMA_STATEMENTS` to ensure full structural consistency with Alembic migration `fx_014_s7_mi01_operational_flags.py` and `_init_postgres`.
+   - Added `ALTER TABLE finex.operational_feature_flags ADD COLUMN IF NOT EXISTS ...` statements for `description`, `owner`, `safe_fallback`, `updated_at`, and `updated_by` across both `postgres_local_store.py` and `_init_postgres`.
+   - Added automated regression test `test_postgres_schema_consistency_between_migration_and_local_store` in `test_s7_mi01_ops_kill_switches.py` ensuring zero schema drift.
+4. **Real Subprocess CLI Testing:**
+   - Updated `test_cross_process_embed_corpus_job_subprocess_skips_when_disabled` in `backend/tests/integration/test_s7_mi01_cross_process_kill_switches.py` to directly execute `python -m app.jobs.embed_corpus --use-fake` via subprocess with 30s timeout, verifying exit code 0 and log output confirmation.
+   - Updated `test_cross_process_snapshot_portfolios_job_skips_when_disabled` to directly execute `python -m app.jobs.snapshot_portfolios` via subprocess, verifying exit code 0 and 0 portfolios snapshotted.
+   - Retained direct class/function invocation unit tests for comprehensive coverage.
+5. **Cleaned Up Obsolete State & Dead Code:**
+   - Removed `_flags_lock` and `threading` import from `ops_hardening.py`.
+   - Removed `_DEFAULT_FLAGS` alias from `ops_hardening.py`.
+   - Removed unused `check_feature_enabled()` function from `ops_hardening.py` and updated unit tests to verify repository module-level helper read-through directly.
+
+### 9.3 Verification Summary
+- **Unit & Integration Tests:** 42 passed (36 unit + 6 cross-process integration), 1 skipped (PostgreSQL in CI).
+- **Ruff Lint:** `ruff check .` — All checks passed!
+- **Ruff Format:** `ruff format --check .` — 461 files already formatted.
+- **Mypy Dual-Platform:** `mypy app` — Success: no issues found in 216 source files (Win32 & Linux).
+- **Git Diff Check:** `git diff --check` — Clean, zero issues.
+- **Alembic Single-Head:** `s7mi01_fx014` cleanly linearized downstream of `dev`.

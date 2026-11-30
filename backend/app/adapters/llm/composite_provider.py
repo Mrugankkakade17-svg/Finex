@@ -27,7 +27,7 @@ from app.adapters.llm.groq_adapter import GroqLLMAdapter
 from app.adapters.llm.hosted_adapter import HostedLLMAdapter
 from app.adapters.llm.ollama_adapter import OllamaLLMAdapter
 from app.ports.llm_provider import LLMProvider, LLMRequest, LLMResponse
-from app.routers.ops_hardening import is_flag_enabled
+from app.repositories.feature_flag_repository import is_flag_enabled
 
 logger = logging.getLogger(__name__)
 

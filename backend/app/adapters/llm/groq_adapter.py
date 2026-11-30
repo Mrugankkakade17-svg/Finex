@@ -99,7 +99,7 @@ class GroqLLMAdapter(LLMProvider):
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
         """Call Groq /chat/completions with header auth, privacy scrubbing, and validation."""
-        from app.routers.ops_hardening import is_flag_enabled
+        from app.repositories.feature_flag_repository import is_flag_enabled
 
         if not is_flag_enabled("FEATURE_PROVIDER_GROQ"):
             raise ProviderConnectionError(

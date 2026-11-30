@@ -120,14 +120,38 @@ def test_cross_process_startup_does_not_overwrite_persisted_false(
 def test_cross_process_embed_corpus_job_subprocess_skips_when_disabled(
     shared_sqlite_env: dict[str, str],
 ):
-    """Standalone python -m app.jobs.embed_corpus observes kill switch in separate process."""
+    """Actual CLI runner `python -m app.jobs.embed_corpus` observes kill switch."""
     db_path = shared_sqlite_env["LOCAL_DB_PATH"]
     repo = FeatureFlagRepository(db_path=db_path)
 
     # Disable corpus embedding flag
     repo.set_flag("FEATURE_JOB_EMBED_CORPUS", False, updated_by="admin-safety")
 
-    # Run embed corpus job via CLI runner in subprocess
+    # Run embed corpus job via real CLI entry point in subprocess
+    res = subprocess.run(
+        [sys.executable, "-m", "app.jobs.embed_corpus", "--use-fake"],
+        env=shared_sqlite_env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    combined_output = f"{res.stdout}\n{res.stderr}"
+    assert res.returncode == 0, (
+        f"Expected returncode 0, got {res.returncode}. Output:\n{combined_output}"
+    )
+    assert (
+        "Corpus embedding job skipped: FEATURE_JOB_EMBED_CORPUS is disabled" in combined_output
+    ), f"Expected skip message not found in output:\n{combined_output}"
+
+
+def test_direct_embed_corpus_job_class_skips_when_disabled(
+    shared_sqlite_env: dict[str, str],
+):
+    """Direct CorpusEmbeddingJob class also skips when flag is disabled in separate process."""
+    db_path = shared_sqlite_env["LOCAL_DB_PATH"]
+    repo = FeatureFlagRepository(db_path=db_path)
+    repo.set_flag("FEATURE_JOB_EMBED_CORPUS", False, updated_by="admin-safety")
+
     cli_script = (
         "import os, sys\n"
         "from app.jobs.embed_corpus import CorpusEmbeddingJob\n"
@@ -143,6 +167,7 @@ def test_cross_process_embed_corpus_job_subprocess_skips_when_disabled(
         env=shared_sqlite_env,
         capture_output=True,
         text=True,
+        timeout=30,
         check=True,
     )
     assert "PROCESSED_DOCS:0" in res.stdout
@@ -152,11 +177,35 @@ def test_cross_process_embed_corpus_job_subprocess_skips_when_disabled(
 def test_cross_process_snapshot_portfolios_job_skips_when_disabled(
     shared_sqlite_env: dict[str, str],
 ):
-    """Standalone portfolio snapshot job observes kill switch in separate process."""
+    """Actual CLI runner `python -m app.jobs.snapshot_portfolios` observes kill switch."""
     db_path = shared_sqlite_env["LOCAL_DB_PATH"]
     repo = FeatureFlagRepository(db_path=db_path)
 
     # Disable portfolio snapshot flag
+    repo.set_flag("FEATURE_JOB_SNAPSHOT_PORTFOLIOS", False, updated_by="admin-ops")
+
+    res = subprocess.run(
+        [sys.executable, "-m", "app.jobs.snapshot_portfolios"],
+        env=shared_sqlite_env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    combined_output = f"{res.stdout}\n{res.stderr}"
+    assert res.returncode == 0, (
+        f"Expected returncode 0, got {res.returncode}. Output:\n{combined_output}"
+    )
+    assert '"portfolios_snapshotted": 0' in res.stdout, (
+        f"Expected 0 portfolios snapshotted in stdout:\n{combined_output}"
+    )
+
+
+def test_direct_snapshot_portfolios_job_skips_when_disabled(
+    shared_sqlite_env: dict[str, str],
+):
+    """Direct run_daily_snapshot_job skips when flag is disabled in separate process."""
+    db_path = shared_sqlite_env["LOCAL_DB_PATH"]
+    repo = FeatureFlagRepository(db_path=db_path)
     repo.set_flag("FEATURE_JOB_SNAPSHOT_PORTFOLIOS", False, updated_by="admin-ops")
 
     snapshot_script = (
@@ -171,6 +220,7 @@ def test_cross_process_snapshot_portfolios_job_skips_when_disabled(
         env=shared_sqlite_env,
         capture_output=True,
         text=True,
+        timeout=30,
         check=True,
     )
     assert "PORTFOLIOS_SNAPSHOTTED:0" in res.stdout

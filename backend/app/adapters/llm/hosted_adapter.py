@@ -227,7 +227,7 @@ class HostedLLMAdapter(LLMProvider):
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
         """Call Gemini REST endpoint with header auth, privacy scrubbing, and validation."""
-        from app.routers.ops_hardening import is_flag_enabled
+        from app.repositories.feature_flag_repository import is_flag_enabled
 
         if not is_flag_enabled("FEATURE_PROVIDER_GEMINI"):
             raise ProviderConnectionError(

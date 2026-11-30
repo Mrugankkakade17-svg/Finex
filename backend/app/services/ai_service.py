@@ -99,7 +99,7 @@ class AIService:
         Refuses direct buy/sell/predict/guarantee advice.
         """
         from app.core.exceptions import FeatureDisabledException
-        from app.routers.ops_hardening import is_flag_enabled
+        from app.repositories.feature_flag_repository import is_flag_enabled
 
         if not is_flag_enabled("FEATURE_AI_ASSISTANT"):
             raise FeatureDisabledException(

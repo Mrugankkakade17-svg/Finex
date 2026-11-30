@@ -452,7 +452,7 @@ class CorpusEmbeddingJob:
 
     def run(self) -> CorpusEmbeddingJobResult:
         """Execute the chunking and embedding pipeline across all registered documents."""
-        from app.routers.ops_hardening import is_flag_enabled
+        from app.repositories.feature_flag_repository import is_flag_enabled
 
         if not is_flag_enabled("FEATURE_JOB_EMBED_CORPUS"):
             logger.warning("Corpus embedding job skipped: FEATURE_JOB_EMBED_CORPUS is disabled.")
@@ -657,7 +657,7 @@ def run_embed_corpus_job(
 
 def main() -> None:
     """CLI runner for embed_corpus job."""
-    from app.routers.ops_hardening import is_flag_enabled
+    from app.repositories.feature_flag_repository import is_flag_enabled
 
     parser = argparse.ArgumentParser(description="FinEx S5-MI01 Corpus Chunking and Embedding Job")
     parser.add_argument(

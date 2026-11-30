@@ -7,23 +7,19 @@ and promotion gates.
 from __future__ import annotations
 
 import logging
-import threading
 import time
-from typing import Dict, Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.auth.principal import Principal, get_current_principal, require_admin_role
-from app.core.exceptions import FeatureDisabledException
 from app.core.responses import APIResponse
 from app.repositories.feature_flag_repository import (
-    DEFAULT_FLAGS,
     get_feature_flag_repository,
+    is_flag_enabled,
 )
 from app.schemas.sprint7_ops_hardening import (
     DependencyHealth,
-    FeatureFlagStatus,
     ReleasePreflightCheck,
     SystemObservabilityReport,
 )
@@ -37,38 +33,6 @@ router = APIRouter(
 )
 
 _START_TIME = time.time()
-_flags_lock = threading.RLock()
-
-# Authoritative feature flags with explicit safe fallbacks and ownership
-_DEFAULT_FLAGS: Dict[str, FeatureFlagStatus] = DEFAULT_FLAGS
-_flags_db: Dict[str, FeatureFlagStatus] = get_feature_flag_repository()._memory_flags
-
-
-def is_flag_enabled(flag_key: str, default: bool = True) -> bool:
-    """Dynamic evaluation of operational feature flag at execution time from shared storage."""
-    return get_feature_flag_repository().is_flag_enabled(flag_key, default)
-
-
-def set_flag(flag_key: str, enabled: bool, updated_by: str = "admin") -> FeatureFlagStatus:
-    """Mutation of an operational feature flag persisted in shared storage."""
-    return get_feature_flag_repository().set_flag(flag_key, enabled, updated_by=updated_by)
-
-
-def reset_flags_to_default() -> None:
-    """Reset all feature flags to default states (for testing cleanup)."""
-    get_feature_flag_repository().reset_flags_to_default()
-
-
-def check_feature_enabled(flag_key: str, feature_label: Optional[str] = None) -> None:
-    """Raise FeatureDisabledException (HTTP 503) if the feature flag is disabled."""
-    if not is_flag_enabled(flag_key):
-        label = feature_label or flag_key
-        logger.warning("Operational kill switch triggered: '%s' is disabled.", flag_key)
-        raise FeatureDisabledException(
-            feature_name=label,
-            message=f"{label} is temporarily unavailable: disabled by administrator.",
-            error_code="FEATURE_DISABLED",
-        )
 
 
 @router.get("/observability", summary="System health, latency, dependencies, and active flags")

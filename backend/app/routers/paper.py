@@ -88,7 +88,7 @@ async def place_order(
     principal: Principal = Depends(get_current_principal),
     service: PaperTradingService = Depends(get_paper_trading_service),
 ):
-    from app.routers.ops_hardening import is_flag_enabled
+    from app.repositories.feature_flag_repository import is_flag_enabled
 
     if not is_flag_enabled("FEATURE_PAPER_TRADING"):
         return APIResponse.error(

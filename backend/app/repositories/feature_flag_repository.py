@@ -207,6 +207,31 @@ class FeatureFlagRepository:
                         );
                         """
                     )
+                    for col_stmt in (
+                        (
+                            "ALTER TABLE finex.operational_feature_flags "
+                            "ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';"
+                        ),
+                        (
+                            "ALTER TABLE finex.operational_feature_flags "
+                            "ADD COLUMN IF NOT EXISTS owner VARCHAR(100) NOT NULL DEFAULT 'system';"
+                        ),
+                        (
+                            "ALTER TABLE finex.operational_feature_flags "
+                            "ADD COLUMN IF NOT EXISTS safe_fallback TEXT NOT NULL DEFAULT '';"
+                        ),
+                        (
+                            "ALTER TABLE finex.operational_feature_flags "
+                            "ADD COLUMN IF NOT EXISTS updated_at "
+                            "TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;"
+                        ),
+                        (
+                            "ALTER TABLE finex.operational_feature_flags "
+                            "ADD COLUMN IF NOT EXISTS updated_by "
+                            "VARCHAR(100) NOT NULL DEFAULT 'system';"
+                        ),
+                    ):
+                        cur.execute(col_stmt)
                     for flag in DEFAULT_FLAGS.values():
                         cur.execute(
                             """
@@ -540,3 +565,18 @@ _feature_flag_repo = FeatureFlagRepository()
 
 def get_feature_flag_repository() -> FeatureFlagRepository:
     return _feature_flag_repo
+
+
+def is_flag_enabled(flag_key: str, default: bool = True) -> bool:
+    """Dynamic evaluation of operational feature flag at execution time from shared storage."""
+    return get_feature_flag_repository().is_flag_enabled(flag_key, default)
+
+
+def set_flag(flag_key: str, enabled: bool, updated_by: str = "admin") -> FeatureFlagStatus:
+    """Mutation of an operational feature flag persisted in shared storage."""
+    return get_feature_flag_repository().set_flag(flag_key, enabled, updated_by=updated_by)
+
+
+def reset_flags_to_default() -> None:
+    """Reset all feature flags to default states (for testing cleanup)."""
+    get_feature_flag_repository().reset_flags_to_default()

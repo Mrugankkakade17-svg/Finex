@@ -196,7 +196,7 @@ async def run_daily_snapshot_job(
     if not isinstance(snapshot_date, date) or isinstance(snapshot_date, datetime):
         raise ValueError("snapshot_date must be a date-only value.")
 
-    from app.routers.ops_hardening import is_flag_enabled
+    from app.repositories.feature_flag_repository import is_flag_enabled
 
     if not is_flag_enabled("FEATURE_JOB_SNAPSHOT_PORTFOLIOS"):
         return SnapshotJobResult(

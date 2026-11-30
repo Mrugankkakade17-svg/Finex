@@ -199,7 +199,7 @@ class DeterministicFallbackAdapter(LLMProvider):
     async def generate(self, request: LLMRequest) -> LLMResponse:
         """Produce safe deterministic output conforming to schema with zero network calls."""
         from app.adapters.llm.exceptions import LLMProviderError
-        from app.routers.ops_hardening import is_flag_enabled
+        from app.repositories.feature_flag_repository import is_flag_enabled
 
         if not is_flag_enabled("FEATURE_PROVIDER_DETERMINISTIC"):
             raise LLMProviderError(

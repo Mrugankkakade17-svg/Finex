@@ -159,6 +159,16 @@ SCHEMA_STATEMENTS = (
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_by VARCHAR(100) NOT NULL DEFAULT 'system'
     )""",
+    """ALTER TABLE finex.operational_feature_flags
+        ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''""",
+    """ALTER TABLE finex.operational_feature_flags
+        ADD COLUMN IF NOT EXISTS owner VARCHAR(100) NOT NULL DEFAULT 'system'""",
+    """ALTER TABLE finex.operational_feature_flags
+        ADD COLUMN IF NOT EXISTS safe_fallback TEXT NOT NULL DEFAULT ''""",
+    """ALTER TABLE finex.operational_feature_flags
+        ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP""",
+    """ALTER TABLE finex.operational_feature_flags
+        ADD COLUMN IF NOT EXISTS updated_by VARCHAR(100) NOT NULL DEFAULT 'system'""",
     """INSERT INTO finex.operational_feature_flags (
         flag_key, enabled, description, owner, safe_fallback, updated_at, updated_by
     )

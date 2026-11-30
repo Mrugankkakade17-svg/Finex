@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.auth.principal import Principal, get_current_principal
 from app.core.responses import APIResponse
-from app.routers.ops_hardening import is_flag_enabled
+from app.repositories.feature_flag_repository import is_flag_enabled
 from app.schemas.sprint6_ai_alerts import (
     AIChatRequest,
     AIFeedbackRequest,
