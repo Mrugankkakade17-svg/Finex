@@ -5,6 +5,11 @@ Run from ``backend`` with ``python -m app.jobs.evaluate_alerts``. Configure
 facts are obtained through market, portfolio/suitability, and goal services;
 the streak source is an optional service adapter because no streak domain
 service exists in the current application.
+
+This evaluator job is designed for pure synchronous CLI / scheduled-job execution.
+Async feature services (e.g. market, portfolio) are executed via synchronous
+event loop runner; calling this evaluator from inside an active asyncio event
+loop is not supported and will raise a RuntimeError.
 """
 
 from __future__ import annotations
@@ -14,6 +19,7 @@ import json
 import logging
 import os
 import sqlite3
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -101,6 +107,64 @@ class DatabaseAlertEventWriter:
             )
             return sqlite_cursor.rowcount == 1
 
+    def get_last_event_time(self, user_id: str, rule_id: str) -> datetime | None:
+        """Query the latest event creation timestamp for a user and rule."""
+        if self.settings.app_persistence == "postgresql":
+            if not self.settings.app_database_url:
+                raise RuntimeError("APP_DATABASE_URL is required for PostgreSQL alert events")
+            import psycopg
+
+            from app.ports.adapters.postgres_local_store import postgres_dsn
+
+            with psycopg.connect(postgres_dsn(self.settings.app_database_url)) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """
+                        SELECT created_at FROM finex.alert_events
+                        WHERE user_id = %s AND rule_id = %s
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        (user_id, rule_id),
+                    )
+                    row = cursor.fetchone()
+                    if row is None or row[0] is None:
+                        return None
+                    val = row[0]
+                    if isinstance(val, str):
+                        return datetime.fromisoformat(val).astimezone(timezone.utc)
+                    if hasattr(val, "astimezone"):
+                        return val.astimezone(timezone.utc)
+                    return val
+
+        db_path = self.settings.local_db_path
+        if not db_path.exists():
+            return None
+        with sqlite3.connect(str(db_path)) as connection:
+            table_check = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='alert_events'"
+            ).fetchone()
+            if not table_check:
+                return None
+            sqlite_cursor = connection.execute(
+                """
+                SELECT created_at FROM alert_events
+                WHERE user_id = ? AND rule_id = ?
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                (user_id, rule_id),
+            )
+            row = sqlite_cursor.fetchone()
+            if row is None or row[0] is None:
+                return None
+            val = row[0]
+            if isinstance(val, str):
+                return datetime.fromisoformat(val).astimezone(timezone.utc)
+            if hasattr(val, "astimezone"):
+                return val.astimezone(timezone.utc)
+            return val
+
 
 def _run_async(awaitable: Any) -> Any:
     """Run existing async feature-service APIs in this synchronous job process."""
@@ -125,16 +189,25 @@ def _default_sources() -> dict[str, Any]:
         if quote.price is None or quote.freshness.value == "UNAVAILABLE" or quote.is_stale:
             return None
         is_pct = rule.condition_type.upper() == "PCT_CHANGE"
-        value = quote.change_pct * 100 if is_pct and quote.change_pct is not None else quote.price
+        if is_pct:
+            if quote.change_pct is None:
+                return None
+            # quote.change_pct is already expressed in percentage points (e.g. 0.75 for 0.75%).
+            value = float(quote.change_pct)
+        else:
+            value = float(quote.price)
         return AlertSignal(
-            value=float(value),
+            value=value,
             payload={
                 "symbol": quote.symbol,
                 "currency": quote.currency,
                 "freshness": quote.freshness.value,
                 "as_of": quote.as_of,
             },
-            condition_key=f"{quote.symbol}:{value:.8f}:{quote.freshness.value}",
+            condition_key=(
+                f"{quote.symbol}:{rule.condition_type}:"
+                f"{rule.comparison_operator}:{rule.threshold_value}"
+            ),
         )
 
     def drift(user_id: str, rule: AlertRule) -> AlertSignal | None:
@@ -161,6 +234,8 @@ def _default_sources() -> dict[str, Any]:
                 ),
                 portfolio_summary=summary,
             )
+            # max_drift is a fractional proportion (e.g. 0.05 for 5%); multiply by 100
+            # so CONCENTRATION_LIMIT rules can compare against percentage points (e.g. 5.0 for 5%).
             observed.append((portfolio.portfolio_id, float(result.max_drift) * 100))
         if not observed:
             return None
@@ -168,7 +243,10 @@ def _default_sources() -> dict[str, Any]:
         return AlertSignal(
             value=value,
             payload={"portfolio_id": portfolio_id, "max_drift_pct": value},
-            condition_key=f"{portfolio_id}:{value:.8f}",
+            condition_key=(
+                f"{portfolio_id}:{rule.condition_type}:"
+                f"{rule.comparison_operator}:{rule.threshold_value}"
+            ),
         )
 
     def goal(user_id: str, rule: AlertRule) -> AlertSignal | None:
@@ -203,7 +281,12 @@ def _default_sources() -> dict[str, Any]:
             else {"streak": value}
         )
         return AlertSignal(
-            value=value, payload=payload, condition_key=f"{rule.target_symbol_or_goal}:{value:g}"
+            value=value,
+            payload=payload,
+            condition_key=(
+                f"{rule.target_symbol_or_goal}:{rule.condition_type}:"
+                f"{rule.comparison_operator}:{rule.threshold_value}"
+            ),
         )
 
     return {"price": price, "drift": drift, "goal": goal, "streak": streak}
@@ -216,7 +299,13 @@ def run_alert_evaluation(
     event_writer: Any | None = None,
     rules_provider: Any | None = None,
 ) -> dict[str, int]:
-    """Evaluate each requested user's rules; each source failure is isolated per user."""
+    """Evaluate each requested user's rules; each source failure is isolated per user.
+
+    This function is intended for pure synchronous CLI or scheduled-job execution.
+    Underlying asynchronous feature services are executed synchronously via
+    ``asyncio.run()``; calling this function from inside an active asyncio event
+    loop is not supported and will raise a RuntimeError.
+    """
     normalized_users = list(dict.fromkeys(user.strip() for user in user_ids if user.strip()))
     if not normalized_users:
         raise ValueError("At least one user ID is required")

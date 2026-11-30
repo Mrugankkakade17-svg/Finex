@@ -11,7 +11,7 @@ import json
 import logging
 import math
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping, Protocol
 from uuid import NAMESPACE_URL, uuid5
 
@@ -41,6 +41,18 @@ class AlertEvent:
 
 class AlertEventWriter(Protocol):
     def insert_once(self, event: AlertEvent) -> bool: ...
+
+
+def _as_utc(dt: datetime | str | None) -> datetime | None:
+    if dt is None:
+        return None
+    if isinstance(dt, str):
+        parsed = datetime.fromisoformat(dt)
+    else:
+        parsed = dt
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 SourceCall = Callable[[str, AlertRule], AlertSignal | None]
@@ -74,21 +86,30 @@ def condition_matches(value: float, operator: str, threshold: float) -> bool:
     return False
 
 
-def _dedupe_key(rule: AlertRule, source: str, signal: AlertSignal) -> str:
+def _dedupe_key(
+    rule: AlertRule,
+    source: str,
+    signal: AlertSignal,
+    last_event_time: datetime | None = None,
+) -> str:
     condition = signal.condition_key
     if condition is None:
         condition = json.dumps(
             {
-                "value": signal.value,
                 "operator": rule.comparison_operator,
                 "threshold": rule.threshold_value,
             },
             sort_keys=True,
             separators=(",", ":"),
         )
+    last_marker = (
+        last_event_time.astimezone(timezone.utc).isoformat()
+        if last_event_time is not None
+        else "initial"
+    )
     identity = (
         f"{rule.rule_id}\n{rule.condition_type}\n{rule.target_symbol_or_goal}"
-        f"\n{source}\n{condition}"
+        f"\n{source}\n{condition}\n{last_marker}"
     )
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
@@ -107,6 +128,13 @@ class AlertService:
         self.event_writer = event_writer
         self.clock = clock
 
+    def _get_last_event_time(self, user_id: str, rule_id: str) -> datetime | None:
+        getter = getattr(self.event_writer, "get_last_event_time", None)
+        if callable(getter):
+            val = getter(user_id, rule_id)
+            return _as_utc(val)
+        return None
+
     def evaluate_rules(self, user_id: str, rules: list[AlertRule]) -> dict[str, int]:
         """Evaluate active rules and insert each matching condition once."""
         if not user_id.strip():
@@ -117,6 +145,8 @@ class AlertService:
             "events_created": 0,
             "rules_failed": 0,
         }
+        now = _as_utc(self.clock())
+        assert now is not None
         for rule in rules:
             if not rule.is_active:
                 continue
@@ -140,7 +170,15 @@ class AlertService:
                 if not matched:
                     continue
                 result["signals_matched"] += 1
-                dedupe_key = _dedupe_key(rule, source, signal)
+
+                # Cooldown check: enforce configured cooldown based on prior event time.
+                last_event_time = self._get_last_event_time(user_id, rule.rule_id)
+                if last_event_time is not None:
+                    cooldown_delta = timedelta(minutes=max(0, rule.cooldown_minutes))
+                    if now < last_event_time or (now - last_event_time) < cooldown_delta:
+                        continue
+
+                dedupe_key = _dedupe_key(rule, source, signal, last_event_time)
                 event = AlertEvent(
                     user_id=user_id,
                     event_id=str(uuid5(NAMESPACE_URL, f"finex-alert:{user_id}:{dedupe_key}")),
@@ -156,7 +194,7 @@ class AlertService:
                         "observed_value": signal.value,
                         **dict(signal.payload),
                     },
-                    created_at=self.clock().astimezone(timezone.utc),
+                    created_at=now,
                 )
                 result["events_created"] += int(self.event_writer.insert_once(event))
             except Exception:
