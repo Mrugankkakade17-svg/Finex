@@ -11,11 +11,11 @@ class LessonSummary(BaseModel):
     order: int
     estimated_minutes: int
     is_completed: bool = False
+    quiz_id: str | None = None
 
 
 class LessonDetail(LessonSummary):
     content: str
-    quiz_id: str | None = None
 
 
 class LearningModule(BaseModel):
