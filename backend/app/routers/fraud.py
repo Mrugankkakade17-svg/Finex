@@ -42,7 +42,13 @@ def analyze_message(
     principal: Principal = Depends(get_current_principal),
 ):
     """Analyze a message and persist only its redacted form for the authenticated owner."""
-    result = scam_service.analyze_message(payload, user_id=principal.user_id)
+    try:
+        result = scam_service.analyze_message(payload, user_id=principal.user_id)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Fraud analysis is temporarily unavailable.",
+        ) from exc
     try:
         fraud_repository.save_check(principal.user_id, result)
     except FraudRepositoryError as exc:
@@ -63,11 +69,6 @@ def submit_false_positive(
     principal: Principal = Depends(get_current_principal),
 ):
     """Record false-positive feedback only against the caller's own persisted check."""
-    if len(payload.feedback_category) > 40:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="feedback_category must be at most 40 characters.",
-        )
     feedback_id = f"fb_{uuid4().hex}"
     notes = (
         redact_sensitive_data(payload.user_comments).redacted_text
@@ -131,3 +132,4 @@ def get_feedback(
         data=FalsePositiveFeedbackResponse(**row).model_dump(),
         correlation_id=_correlation_id(request),
     )
+
