@@ -47,6 +47,8 @@ def canonicalize_url(url: str) -> str:
     if parts.scheme.lower() not in {"http", "https"} or not parts.hostname:
         raise ValueError("Article URL must be an absolute HTTP(S) URL")
     host = parts.hostname.lower()
+    if ":" in host:  # IPv6 addresses need brackets in a URL authority.
+        host = f"[{host}]"
     if parts.port and not (
         (parts.scheme.lower() == "http" and parts.port == 80)
         or (parts.scheme.lower() == "https" and parts.port == 443)
