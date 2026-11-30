@@ -244,4 +244,3 @@ def test_feedback_list_rejects_out_of_range_limit(api) -> None:
 def test_feedback_get_returns_404_for_unknown_feedback(api) -> None:
     client, _ = api
     assert client.get("/api/v1/fraud/feedback/fb-missing").status_code == 404
-
