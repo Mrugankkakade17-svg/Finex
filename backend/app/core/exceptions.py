@@ -103,6 +103,32 @@ class ForbiddenException(FinExException):
         )
 
 
+class DatabaseUnavailableException(FinExException):
+    def __init__(
+        self,
+        message: str = "Database is unavailable",
+        error_code: str = "DATABASE_UNAVAILABLE",
+    ):
+        super().__init__(
+            message=message,
+            error_code=error_code,
+            status_code=503,
+        )
+
+
+class ServiceUnavailableException(FinExException):
+    def __init__(
+        self,
+        message: str = "Service is unavailable",
+        error_code: str = "SERVICE_UNAVAILABLE",
+    ):
+        super().__init__(
+            message=message,
+            error_code=error_code,
+            status_code=503,
+        )
+
+
 class BadRequestException(FinExException):
     def __init__(
         self,

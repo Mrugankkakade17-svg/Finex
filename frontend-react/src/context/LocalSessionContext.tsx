@@ -75,6 +75,7 @@ export function LocalSessionProvider({ children, client: suppliedClient }: {
     token.current = null;
     setActiveLocalSessionToken(null);
     expiry.current = null;
+    setActiveLocalSessionToken(null);
     publish({ user: null, onboarding: null, busy: false, operation: null, error, errorOperation: null,
       sessionEpoch: snapshotRef.current.sessionEpoch + 1 });
   }, [invalidateWork, publish]);
@@ -87,6 +88,7 @@ export function LocalSessionProvider({ children, client: suppliedClient }: {
       token.current = null;
       setActiveLocalSessionToken(null);
       expiry.current = null;
+      setActiveLocalSessionToken(null);
     };
   }, [configuration, endSession, invalidateWork]);
   useEffect(() => {
