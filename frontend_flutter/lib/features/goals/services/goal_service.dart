@@ -47,10 +47,14 @@ class GoalService {
   Future<List<GoalResponse>> getGoals() async {
     final uri = baseUri.resolve('/api/v1/goals');
     final response = await _client.get(uri, headers: await _headers());
-    final data = _unwrap(response, 200);
-    return (data as List<dynamic>)
-        .map((e) => GoalResponse.fromJson(e as Map<String, dynamic>))
-        .toList();
+    final raw = _decodeOrThrow(response, expectedStatuses: [200]);
+    // Backend wraps the list directly in `data`: {"data": [...]}
+    if (raw is List) {
+      return raw
+          .map((e) => GoalResponse.fromJson(e as Map<String, dynamic>))
+          .toList();
+    }
+    return <GoalResponse>[];
   }
 
   Future<GoalResponse> createGoal(GoalCreateRequest request) async {
@@ -60,21 +64,24 @@ class GoalService {
       headers: await _headers(),
       body: jsonEncode(request.toJson()),
     );
-    final data = _unwrap(response, [200, 201]);
-    return GoalResponse.fromJson(data as Map<String, dynamic>);
+    final raw = _decodeOrThrow(response, expectedStatuses: [200, 201]);
+    return GoalResponse.fromJson(raw as Map<String, dynamic>);
   }
 
   Future<GoalResponse> getGoal(String goalId) async {
     final uri = baseUri.resolve('/api/v1/goals/$goalId');
     final response = await _client.get(uri, headers: await _headers());
-    final data = _unwrap(response, 200);
-    return GoalResponse.fromJson(data as Map<String, dynamic>);
+    final raw = _decodeOrThrow(response, expectedStatuses: [200]);
+    return GoalResponse.fromJson(raw as Map<String, dynamic>);
   }
 
-  dynamic _unwrap(http.Response response, dynamic expectedStatus) {
-    final expectedList = expectedStatus is List<int>
-        ? expectedStatus
-        : [expectedStatus as int];
+  /// Decode the response body and extract the `data` field if the status
+  /// matches, or throw [GoalException] on error.  Returns [Object?] so
+  /// callers can safely cast to either `List` or `Map<String, dynamic>`.
+  Object? _decodeOrThrow(
+    http.Response response, {
+    required List<int> expectedStatuses,
+  }) {
     Map<String, dynamic>? body;
     try {
       body = jsonDecode(response.body) as Map<String, dynamic>?;
@@ -82,16 +89,13 @@ class GoalService {
       // not JSON
     }
 
-    if (expectedList.contains(response.statusCode)) {
-      if (body != null && body.containsKey('data')) {
-        return body['data'];
-      }
-      return body;
+    if (expectedStatuses.contains(response.statusCode)) {
+      return body?.containsKey('data') == true ? body!['data'] : body;
     }
 
     final code = (body?['error_code'] ?? body?['code'] ?? 'ERROR').toString();
-    final message = (body?['message'] ?? body?['detail'] ?? 'An error occurred')
-        .toString();
+    final message =
+        (body?['message'] ?? body?['detail'] ?? 'An error occurred').toString();
     throw GoalException(
       code: code,
       message: message,
