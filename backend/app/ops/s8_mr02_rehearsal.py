@@ -268,7 +268,7 @@ def _offline_sql(direction: str, target: str) -> str:
         head_rev = target.split(":")[-1] if ":" in target else target
 
         def do_upgrade(rev: tuple[str, ...], context: object) -> list[object]:  # type: ignore[type-arg]
-            return script._upgrade_revs(head_rev, rev)  # type: ignore[attr-defined]
+            return script._upgrade_revs(head_rev, rev)  # type: ignore[attr-defined, return-value, arg-type]
 
         with EnvironmentContext(
             config,
