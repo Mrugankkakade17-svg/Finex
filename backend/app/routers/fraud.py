@@ -132,4 +132,3 @@ def get_feedback(
         data=FalsePositiveFeedbackResponse(**row).model_dump(),
         correlation_id=_correlation_id(request),
     )
-
