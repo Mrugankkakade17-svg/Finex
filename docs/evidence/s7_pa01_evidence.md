@@ -29,3 +29,10 @@ Run from `backend/`:
 python -m ruff check .
 python -m pytest -q --no-cov tests/unit/test_s7_pa01_alert_service.py
 ```
+
+Results on the authoring host:
+
+- `ruff check .` — passed.
+- `mypy app/jobs/evaluate_alerts.py app/services/alert_service.py app/repositories/alert_repository.py` — passed.
+- Focused evaluator tests — 20 passed.
+- Full `pytest -q` — 3,609 passed, 35 skipped, 2 xfailed, 2 xpassed, and 45 failed. The failures were in existing local S2/S3 schema, acceptance-launcher, and evidence-validation tests; no S7-PA01 tests failed. The failures are preserved in the local test output and should be checked in CI.
