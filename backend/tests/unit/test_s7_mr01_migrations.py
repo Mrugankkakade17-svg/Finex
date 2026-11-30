@@ -117,4 +117,3 @@ def test_alembic_offline_upgrade_and_downgrade_generate_reversible_sql(
     assert downgrade_sql.index("ix_alert_events_user_rule_created_at") < downgrade_sql.index(
         "DROP TABLE finex.alert_events"
     )
-
