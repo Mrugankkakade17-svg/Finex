@@ -16,7 +16,6 @@ class LessonSummary(BaseModel):
 
 class LessonDetail(LessonSummary):
     content: str
-    quiz_id: str | None = None
 
 
 class LearningModule(BaseModel):

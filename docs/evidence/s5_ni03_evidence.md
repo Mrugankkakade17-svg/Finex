@@ -3,7 +3,7 @@
 **Task:** S5-NI03 - Learning and quiz pages with progress
 **Sprint:** Sprint 5
 **Issue:** https://github.com/Mrugankkakade17-svg/Finex/issues/83
-**Feature branch:** `feature/s5-ni03`
+**Feature branch:** `feature/s5-ni03-learning-quiz-progress`
 
 ## Implementation
 
