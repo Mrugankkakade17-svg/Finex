@@ -254,34 +254,53 @@ def _offline_sql(direction: str, target: str) -> str:
 
     Uses a plain psycopg2 URL so no driver needs to connect.  The offline
     context writes SQL to a StringIO buffer and never opens a network socket.
+
+    We set config_file_name=None so that alembic/env.py skips its
+    fileConfig() call.  That call uses disable_existing_loggers=True by
+    default, which marks every currently-registered logger as disabled and
+    breaks caplog-based tests that run afterwards.
     """
+    import logging
+
     backend = _backend_dir()
     config = Config(str(backend / "alembic.ini"))
+    # Clear config_file_name so env.py's `if config.config_file_name: fileConfig(...)`
+    # guard is skipped, preventing global logger mutation.
+    config.config_file_name = None  # type: ignore[assignment]
     config.set_main_option("script_location", str(backend / "alembic"))
     config.set_main_option("sqlalchemy.url", OFFLINE_DATABASE_URL)
     script = ScriptDirectory.from_config(config)
 
+    # Snapshot root handlers in case anything else adds them.
+    root_handlers_before = logging.root.handlers[:]
+
     buf = io.StringIO()
 
-    if direction == "upgrade":
-        base_rev = None
-        head_rev = target.split(":")[-1] if ":" in target else target
+    try:
+        if direction == "upgrade":
+            base_rev = None
+            head_rev = target.split(":")[-1] if ":" in target else target
 
-        def do_upgrade(rev: tuple[str, ...], context: object) -> list[object]:  # type: ignore[type-arg]
-            return script._upgrade_revs(head_rev, rev)  # type: ignore[attr-defined, return-value, arg-type]
+            def do_upgrade(rev: tuple[str, ...], context: object) -> list[object]:  # type: ignore[type-arg]
+                return script._upgrade_revs(head_rev, rev)  # type: ignore[attr-defined, return-value, arg-type]
 
-        with EnvironmentContext(
-            config,
-            script,
-            fn=do_upgrade,
-            as_sql=True,
-            starting_rev=base_rev,
-            destination_rev=head_rev,
-            output_buffer=buf,
-        ):
-            script.run_env()
-    else:
-        raise RehearsalError("Only upgrade direction is supported for SQL rendering.")
+            with EnvironmentContext(
+                config,
+                script,
+                fn=do_upgrade,
+                as_sql=True,
+                starting_rev=base_rev,
+                destination_rev=head_rev,
+                output_buffer=buf,
+            ):
+                script.run_env()
+        else:
+            raise RehearsalError("Only upgrade direction is supported for SQL rendering.")
+    finally:
+        # Remove any handlers added by alembic during run_env.
+        for handler in logging.root.handlers[:]:
+            if handler not in root_handlers_before:
+                logging.root.removeHandler(handler)
 
     sql = buf.getvalue()
     if not sql.strip():
