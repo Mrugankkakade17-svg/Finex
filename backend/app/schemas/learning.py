@@ -6,6 +6,8 @@ class LessonSummary(BaseModel):
     module_id: str
     title: str
     summary: str
+    source: str | None = None
+    licence: str | None = None
     order: int
     estimated_minutes: int
     is_completed: bool = False
@@ -21,6 +23,8 @@ class LearningModule(BaseModel):
     module_id: str
     title: str
     description: str
+    source: str | None = None
+    licence: str | None = None
     order: int
     lesson_count: int
     lessons: list[LessonSummary] = Field(default_factory=list)
@@ -36,6 +40,8 @@ class QuizQuestion(BaseModel):
     question_id: str
     prompt: str
     options: list[QuizOption]
+    source: str | None = None
+    licence: str | None = None
 
 
 class Quiz(BaseModel):
@@ -43,6 +49,8 @@ class Quiz(BaseModel):
     lesson_id: str
     title: str
     questions: list[QuizQuestion]
+    source: str | None = None
+    licence: str | None = None
 
 
 class QuizAnswerSubmission(BaseModel):
