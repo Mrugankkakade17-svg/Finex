@@ -117,4 +117,3 @@ async def test_alert_events_enforce_owner_rule_and_per_user_deduplication(postgr
             assert dict(counts.all()) == {user_a: 1, user_b: 1}
         finally:
             await transaction.rollback()
-
