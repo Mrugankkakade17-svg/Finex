@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
+import '../../../core/local_application/local_session.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/empty_view.dart';
 import '../../../shared/widgets/error_view.dart';
@@ -8,14 +10,18 @@ import '../models/market_models.dart';
 import '../services/market_service.dart';
 
 class WatchlistPage extends StatefulWidget {
-  const WatchlistPage({super.key});
+  final LocalSession? session;
+  final MarketService? service;
+  final http.Client? client;
+
+  const WatchlistPage({super.key, this.session, this.service, this.client});
 
   @override
   State<WatchlistPage> createState() => _WatchlistPageState();
 }
 
 class _WatchlistPageState extends State<WatchlistPage> {
-  final _marketService = MarketService();
+  late MarketService _marketService;
 
   bool _loading = true;
   String? _error;
@@ -24,7 +30,23 @@ class _WatchlistPageState extends State<WatchlistPage> {
   @override
   void initState() {
     super.initState();
+    _initService();
     _load();
+  }
+
+  void _initService() {
+    if (widget.service != null) {
+      _marketService = widget.service!;
+    } else if (widget.session != null || widget.client != null) {
+      _marketService = MarketService(
+        client: widget.client,
+        tokenProvider: widget.session != null
+            ? () async => widget.session!.getBearerToken()
+            : null,
+      );
+    } else {
+      _marketService = MarketService.fixture();
+    }
   }
 
   Future<void> _load() async {
@@ -35,17 +57,31 @@ class _WatchlistPageState extends State<WatchlistPage> {
 
     try {
       final result = await _marketService.getWatchlist();
+      if (!mounted) return;
       setState(() => _items = result);
     } catch (e) {
+      if (!mounted) return;
       setState(() => _error = 'Unable to load your watchlist right now.');
     } finally {
-      setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+      }
     }
   }
 
   Future<void> _remove(String symbol) async {
-    final updated = await _marketService.removeFromWatchlist(symbol);
-    setState(() => _items = updated);
+    try {
+      final updated = await _marketService.removeFromWatchlist(symbol);
+      if (!mounted) return;
+      setState(() => _items = updated);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unable to remove $symbol from watchlist right now.'),
+        ),
+      );
+    }
   }
 
   @override
@@ -113,10 +149,13 @@ class _WatchlistPageState extends State<WatchlistPage> {
                             fontWeight: FontWeight.bold,
                           ),
                     ),
-                    Text(
-                      item.name,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+                    if (item.name.trim().isNotEmpty &&
+                        item.name.trim().toUpperCase() !=
+                            item.symbol.toUpperCase())
+                      Text(
+                        item.name,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                   ],
                 ),
               ),

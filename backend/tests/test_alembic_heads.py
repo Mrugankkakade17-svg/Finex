@@ -20,7 +20,11 @@ def test_alembic_has_exactly_one_head() -> None:
         f"Alembic must have exactly one head revision, found {len(heads)}: {heads}. "
         "Create an Alembic merge migration to resolve parallel branch heads."
     )
-    assert heads[0] == "s6mr01_s5mr02_merge"
+    assert heads[0] == "s7mr01_fx013"
+
+    s7_mr01 = script_dir.get_revision("s7mr01_fx013")
+    assert s7_mr01 is not None
+    assert s7_mr01.down_revision == "s6mr01_s5mr02_merge"
 
     # Sprint 5 learning tables and Sprint 6 news/fraud tables branched from
     # the same prior head; both must remain in the single migration graph.
