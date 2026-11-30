@@ -69,11 +69,23 @@ def _article_url(element: ET.Element, feed_url: str) -> str | None:
         if value:
             return urljoin(feed_url, value)
 
-    # Some RSS feeds expose only a permalink GUID. Non-URL GUIDs are rejected
-    # by the HTTP(S) validation in fetch().
-    guid = _child_text(element, "guid")
-    if guid:
-        return urljoin(feed_url, guid)
+    # RSS GUIDs are identifiers, not necessarily URLs. Only accept an explicit
+    # HTTP(S) permalink; resolving an opaque value against the feed creates a
+    # misleading URL that appears to be an article link.
+    guid_element = next(
+        (child for child in element if _local_name(child.tag) == "guid"),
+        None,
+    )
+    if guid_element is not None:
+        is_permalink = guid_element.attrib.get("isPermaLink", "true").strip().lower()
+        guid = "".join(guid_element.itertext()).strip()
+        parsed_guid = urlparse(guid)
+        if (
+            is_permalink != "false"
+            and parsed_guid.scheme.lower() in {"http", "https"}
+            and parsed_guid.hostname
+        ):
+            return guid
     return None
 
 
@@ -169,3 +181,4 @@ def configured_feeds(value: str | None) -> list[NewsFeed]:
             raise ValueError(f"Invalid RSS feed URL for source {source!r}")
         feeds.append(NewsFeed(source=source, url=url))
     return feeds
+
