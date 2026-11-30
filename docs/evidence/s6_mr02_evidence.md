@@ -10,7 +10,8 @@
 - Added focused tests for RSS and Atom parsing, relative Atom links, Atom's
   default alternate relation, timezone conversion, bad input, failure isolation,
   publication-date precedence over Atom `updated`, URL hash stability, and
-  duplicate insert handling.
+  duplicate insert handling. GUID fallback accepts only absolute HTTP(S)
+  permalinks and skips opaque identifiers and GUIDs marked `isPermaLink="false"`.
 
 ## Verification
 
@@ -24,7 +25,7 @@ python -m ruff format --check .
 441 files already formatted
 
 python -m pytest -q -o addopts='' tests/test_s6_mr02_ingest_news.py
-15 passed in 0.30s
+17 passed
 ```
 
 The full command `python -m pytest -q` remains incomplete. An earlier attempt
@@ -53,3 +54,4 @@ The job requires `APP_PERSISTENCE=postgresql` and `APP_DATABASE_URL` (or
 `DATABASE_URL`) for the database that has the S6-MR01 migration applied. Run it
 from `backend` with `python -m app.jobs.ingest_news` and schedule it outside the
 API process.
+
