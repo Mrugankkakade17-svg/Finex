@@ -22,6 +22,7 @@ from app.schemas.sprint5_privacy_spending import (
     PrivacyActionRequest,
     PrivacyActionResponse,
 )
+from app.services.privacy_registry import privacy_registry
 
 router = APIRouter(
     prefix="/api/v1/privacy",
@@ -97,15 +98,29 @@ def handle_privacy_action(
             "request_id": req_id,
             "exported_at": now_iso,
             "learning": learning_repository.export_user_data(principal.user_id),
+            "data": privacy_registry.export_user_data(principal.user_id),
         }
         msg = "Data export bundle queued. Ready for secure download."
         url = f"/api/v1/privacy/export-bundle/{req_id}.json"
     else:  # DELETE
-        # Erase learning progress and quiz attempts as part of GDPR erasure.
+        privacy_registry.delete_user_data(principal.user_id)
         learning_repository.delete_user_data(principal.user_id)
+        _audit_history.pop(principal.user_id, None)
+        for key in [
+            key
+            for key in _privacy_requests
+            if key[0] == principal.user_id
+        ]:
+            _privacy_requests.pop(key, None)
+        for key in [
+            key
+            for key in _privacy_export_bundles
+            if key[0] == principal.user_id
+        ]:
+            _privacy_export_bundles.pop(key, None)
         msg = (
-            "Controlled account erasure requested. "
-            "Retained under auditable quarantine per compliance rules."
+            "Controlled account erasure completed. "
+            "Registered principal-owned data has been deleted."
         )
         url = None
 
