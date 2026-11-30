@@ -7,9 +7,19 @@
 - Registered the router in \`app/main.py\`. Responses use the standard FinEx success envelope.
 
 ## Verification
-- Unit tests cover analysis response shape, redacted-only check persistence, redacted feedback notes, and cross-user isolation.
-- PostgreSQL integration test verifies the composite owner constraint in \`finex.fraud_feedback\`.
-- CI verification: run the quality and PostgreSQL workflows for the PR head; add final run results here after completion.
+- Focused fraud-route tests pass locally, including unauthenticated access, analyzer failure handling, invalid inputs, and persistence error mapping.
+- PostgreSQL integration and full-suite CI are running on the updated branch; final CI results will be added after completion.
+
+```text
+$ python -m pytest tests/unit/test_fraud_routes.py --no-cov -q
+15 passed, 1 warning in 1.32s
+
+$ python -m ruff check app/routers/fraud.py app/schemas/scam.py tests/unit/test_fraud_routes.py
+All checks passed!
+
+$ python -m ruff format --check app/routers/fraud.py app/schemas/scam.py tests/unit/test_fraud_routes.py
+3 files already formatted
+```
 
 ## API
 - \`POST /api/v1/fraud/analyze\`
