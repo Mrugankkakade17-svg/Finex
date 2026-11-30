@@ -55,4 +55,3 @@ def test_alembic_has_exactly_one_head() -> None:
     checkpoint_revision = script_dir.get_revision("s3_fx006_checkpoint")
     assert checkpoint_revision is not None
     assert checkpoint_revision.down_revision == "s3_merge_fx006_heads"
-
