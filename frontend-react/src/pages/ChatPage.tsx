@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Bot, Send, BookOpen, AlertCircle, Loader2, History, ChevronRight } from 'lucide-react';
 import { finexApiClient } from '../services/apiClient';
+import { getActivePlatformBearerToken } from '../services/platformApi';
 import { useAuth } from '../context/AuthContext';
 
 interface Citation {
@@ -50,29 +51,36 @@ export const ChatPage: React.FC = () => {
   const [conversationId, setConversationId] = useState<string | undefined>();
   const [requestError, setRequestError] = useState('');
 
-  useEffect(() => {
-    const loadHistory = async () => {
-      setHistoryLoading(true);
-      setHistoryError('');
-      try {
-        const response = await finexApiClient.request('/api/v1/ai/conversations?limit=20');
-        if (!response.ok) throw new Error(`Server returned ${response.status}`);
-        const result = await response.json();
-        setHistory(Array.isArray(result.data) ? result.data : []);
-      } catch {
-        setHistoryError('Conversation history is temporarily unavailable.');
-      } finally {
-        setHistoryLoading(false);
-      }
-    };
-    loadHistory();
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    setHistoryError('');
+    try {
+      const token = getActivePlatformBearerToken();
+      const response = await finexApiClient.request('/api/v1/ai/conversations?limit=20', {
+        ...(token ? { accessToken: token } : {}),
+      });
+      if (!response.ok) throw new Error(`Server returned ${response.status}`);
+      const result = await response.json();
+      setHistory(Array.isArray(result.data) ? result.data : []);
+    } catch {
+      setHistoryError('Conversation history is temporarily unavailable.');
+    } finally {
+      setHistoryLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadHistory();
+  }, [loadHistory]);
 
   const loadConversation = async (id: string) => {
     setRequestError('');
     setLoading(true);
     try {
-      const response = await finexApiClient.request(`/api/v1/ai/conversations/${encodeURIComponent(id)}`);
+      const token = getActivePlatformBearerToken();
+      const response = await finexApiClient.request(`/api/v1/ai/conversations/${encodeURIComponent(id)}`, {
+        ...(token ? { accessToken: token } : {}),
+      });
       if (!response.ok) throw new Error(`Server returned ${response.status}`);
       const result = await response.json();
       const conversation = result.data;
@@ -121,6 +129,7 @@ export const ChatPage: React.FC = () => {
     setRequestError('');
 
     try {
+      const token = getActivePlatformBearerToken();
       const response = await finexApiClient.request('/api/v1/ai/chat', {
         method: 'POST',
         headers: {
@@ -130,6 +139,7 @@ export const ChatPage: React.FC = () => {
           message: trimmed,
           ...(conversationId ? { conversation_id: conversationId } : {}),
         }),
+        ...(token ? { accessToken: token } : {}),
       });
 
       if (!response.ok) {
@@ -151,6 +161,7 @@ export const ChatPage: React.FC = () => {
       };
 
       setMessages((prev) => [...prev, botReply]);
+      await loadHistory();
     } catch {
       setRequestError('The AI service is unavailable. A safe educational fallback was shown.');
       const fallbackReply: Message = {

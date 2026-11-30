@@ -21,6 +21,9 @@
 - Added loading and empty states for conversation history.
 - Kept chat requests on the existing `finexApiClient` and versioned
   `/api/v1/ai/chat` route.
+- Attached the active platform bearer token to chat, conversation-history,
+  and conversation-detail requests.
+- Refreshes the conversation history after a successful chat response.
 
 ## Verification
 
@@ -68,6 +71,19 @@ npm.cmd run build
 ```
 
 Result: **Compiled successfully**.
+
+### Authenticated chat and history verification
+
+Command:
+
+```powershell
+cd frontend-react
+npm.cmd test -- --watchAll=false --runInBand src/pages/ChatPage.test.tsx
+```
+
+Result: **4 tests passed**, including bearer-authenticated chat/history
+requests, server fallback state, network fallback state, and conversation
+detail loading.
 
 ## Acceptance Criteria
 
