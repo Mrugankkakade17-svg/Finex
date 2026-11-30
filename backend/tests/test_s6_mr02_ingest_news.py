@@ -27,6 +27,10 @@ def test_canonical_url_and_hash_ignore_fragment_host_case_and_default_port() -> 
     assert article_url_hash(first) == article_url_hash(second)
 
 
+def test_canonical_url_preserves_ipv6_brackets() -> None:
+    assert canonicalize_url("https://[2001:db8::1]:443/story#top") == "https://[2001:db8::1]/story"
+
+
 def test_canonical_url_rejects_non_http_urls() -> None:
     with pytest.raises(ValueError, match="HTTP"):
         canonicalize_url("file:///tmp/story")
