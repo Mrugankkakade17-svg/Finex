@@ -54,4 +54,3 @@ The job requires `APP_PERSISTENCE=postgresql` and `APP_DATABASE_URL` (or
 `DATABASE_URL`) for the database that has the S6-MR01 migration applied. Run it
 from `backend` with `python -m app.jobs.ingest_news` and schedule it outside the
 API process.
-
