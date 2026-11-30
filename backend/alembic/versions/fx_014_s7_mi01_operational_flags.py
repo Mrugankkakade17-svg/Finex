@@ -1,15 +1,15 @@
 """S7-MI01: Operational feature flags table for cross-process kill switches.
 
-Revision ID: s7mi01_fx013
-Revises: s5mr02_fx012
+Revision ID: s7mi01_fx014
+Revises: s7mr01_fx013
 """
 
 from typing import Sequence, Union
 
 from alembic import op
 
-revision: str = "s7mi01_fx013"
-down_revision: Union[str, Sequence[str], None] = "s5mr02_fx012"
+revision: str = "s7mi01_fx014"
+down_revision: Union[str, Sequence[str], None] = "s7mr01_fx013"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

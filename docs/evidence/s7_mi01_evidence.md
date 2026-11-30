@@ -210,7 +210,7 @@ Success: no issues found in 221 source files (linux)
    - When SQLite is configured, flags are read and mutated against `operational_feature_flags` using managed connection context managers with automatic connection cleanup and `busy_timeout`.
    - In-memory fallback is preserved for ultra-fast in-process unit tests.
 2. **PostgreSQL Schema & Alembic Migration:**
-   - Single-headed Alembic revision: `s7mi01_fx013` in `backend/alembic/versions/fx_013_s7_mi01_operational_flags.py` (down-revision `s5mr02_fx012`).
+   - Single-headed Alembic revision: `s7mi01_fx014` in `backend/alembic/versions/fx_014_s7_mi01_operational_flags.py` (linearly downstream of `dev`'s alert events migration `s7mr01_fx013`).
    - Schema table: `finex.operational_feature_flags`:
      - `flag_key VARCHAR(100) PRIMARY KEY`
      - `enabled BOOLEAN NOT NULL DEFAULT TRUE`
@@ -261,5 +261,5 @@ Success: no issues found in 222 source files (linux)
 ```
 Alembic heads:
 ```text
-s7mi01_fx013 (head)
+s7mi01_fx014 (head)
 ```
