@@ -21,6 +21,9 @@ Ruff lint: passed
 Ruff format check: passed
 Mypy type check: passed
 PostgreSQL migration round-trip: passed
+Pytest: 3685 passed, 29 deselected, 2 xfailed, 2 xpassed, 2870 warnings in 396.75s
+Mypy: passed on Linux and Windows (229 source files)
+AI evaluation harness: passed
 
 Backend Postgres Tests, run 731:
 PostgreSQL tests: 29 passed, 3689 deselected, 15 warnings in 16.61s
