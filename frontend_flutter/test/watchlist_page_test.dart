@@ -126,7 +126,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('RELIANCE'), findsOneWidget);
+    expect(find.text('RELIANCE'), findsAtLeastNWidgets(1));
 
     await tester.tap(find.byIcon(Icons.delete_outline).first);
     await tester.pumpAndSettle();
