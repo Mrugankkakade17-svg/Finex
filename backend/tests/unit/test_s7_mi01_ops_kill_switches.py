@@ -13,7 +13,6 @@ Authoritative Acceptance Criteria:
 
 from __future__ import annotations
 
-import logging
 import threading
 from datetime import date
 from decimal import Decimal
@@ -826,22 +825,9 @@ class TestAdminAuditLogging:
 
     def test_flag_toggle_audit_logging_and_sanitization(self, caplog):
         """Audit log records admin user_id, flag transition, correlation_id without secrets."""
-        # Ensure global logging is not disabled by prior tests in the full suite
-        logging.disable(logging.NOTSET)
-        caplog.set_level(logging.INFO)
+        from unittest.mock import patch
 
-        captured_records: list[logging.LogRecord] = []
-
-        class TestAuditHandler(logging.Handler):
-            def emit(self, record: logging.LogRecord) -> None:
-                captured_records.append(record)
-
-        test_handler = TestAuditHandler()
-        test_handler.setLevel(logging.INFO)
-        ops_logger = logging.getLogger("app.routers.ops_hardening")
-        ops_logger.setLevel(logging.INFO)
-        ops_logger.propagate = True
-        ops_logger.addHandler(test_handler)
+        from app.routers import ops_hardening
 
         admin_token = create_access_token(
             data={"sub": "admin@finex.test", "user_id": 888, "roles": ["admin"]}
@@ -851,49 +837,58 @@ class TestAdminAuditLogging:
             "X-Correlation-ID": "audit-trace-corr-999",
         }
 
-        try:
-            with caplog.at_level(logging.INFO, logger="app.routers.ops_hardening"):
-                resp = client.post(
-                    "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
-                    params={"enabled": "false"},
-                    headers=headers,
-                )
-                assert resp.status_code == status.HTTP_200_OK
+        with patch.object(
+            ops_hardening.logger, "info", wraps=ops_hardening.logger.info
+        ) as spy_info:
+            resp = client.post(
+                "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
+                params={"enabled": "false"},
+                headers=headers,
+            )
+            assert resp.status_code == status.HTTP_200_OK
 
-                # Toggle back to True
-                resp2 = client.post(
-                    "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
-                    params={"enabled": "true"},
-                    headers=headers,
-                )
-                assert resp2.status_code == status.HTTP_200_OK
-        finally:
-            ops_logger.removeHandler(test_handler)
+            # Toggle back to True
+            resp2 = client.post(
+                "/api/v1/ops/flags/FEATURE_AI_ASSISTANT/toggle",
+                params={"enabled": "true"},
+                headers=headers,
+            )
+            assert resp2.status_code == status.HTTP_200_OK
 
-        # Verify audit logs captured (via direct logger handler and/or caplog)
-        source_records = captured_records if captured_records else caplog.records
-        audit_records = [
-            r
-            for r in source_records
-            if r.name == "app.routers.ops_hardening" and "AUDIT:" in r.getMessage()
-        ]
-        assert len(audit_records) == 2
+        # Collect audit log messages from spy calls and/or caplog records
+        audit_messages: list[str] = []
+        for call in spy_info.call_args_list:
+            if call[0]:
+                msg_format = call[0][0]
+                args = call[0][1:]
+                formatted = msg_format % args if args else msg_format
+                if "AUDIT:" in formatted:
+                    audit_messages.append(formatted)
+
+        if not audit_messages:
+            for r in caplog.records:
+                if r.name == "app.routers.ops_hardening" and "AUDIT:" in r.getMessage():
+                    audit_messages.append(r.getMessage())
+
+        assert len(audit_messages) == 2
 
         # Check first record: True -> False
-        rec1_msg = audit_records[0].getMessage()
+        rec1_msg = audit_messages[0]
         assert "FEATURE_AI_ASSISTANT" in rec1_msg
         assert "toggled from True to False" in rec1_msg
         assert "admin user_id=888" in rec1_msg
         assert "correlation_id=audit-trace-corr-999" in rec1_msg
 
         # Check second record: False -> True
-        rec2_msg = audit_records[1].getMessage()
+        rec2_msg = audit_messages[1]
         assert "FEATURE_AI_ASSISTANT" in rec2_msg
         assert "toggled from False to True" in rec2_msg
         assert "admin user_id=888" in rec2_msg
         assert "correlation_id=audit-trace-corr-999" in rec2_msg
 
         # Security check: Ensure raw auth token or secret never leaks into logs
-        all_captured_text = caplog.text + " " + " ".join(r.getMessage() for r in captured_records)
+        all_captured_text = (
+            " ".join(audit_messages) + " " + caplog.text + " " + str(spy_info.mock_calls)
+        )
         assert admin_token not in all_captured_text
         assert "Bearer" not in all_captured_text
