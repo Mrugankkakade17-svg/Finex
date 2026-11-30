@@ -47,6 +47,7 @@ USER_TABLES: tuple[PrivacyTable, ...] = (
     # Alerts and privacy
     PrivacyTable("alert_rules", "finex"),
     PrivacyTable("alerts", "finex"),
+    PrivacyTable("alert_events", "finex"),
     PrivacyTable("privacy_requests", "finex"),
     PrivacyTable("consent_audit", "finex"),
     PrivacyTable("ai_feedback", "finex"),
@@ -124,7 +125,7 @@ def discover_migration_user_tables(migrations_dir: str | Path) -> set[str]:
         matches = list(create_table_pattern.finditer(source))
         for index, match in enumerate(matches):
             end = matches[index + 1].start() if index + 1 < len(matches) else len(source)
-            block = source[match.start():end]
+            block = source[match.start() : end]
             if re.search(r'sa\.Column\(\s*["\']user_id["\']', block):
                 discovered.add(match.group(1))
         for raw_match in raw_table_pattern.finditer(source):
@@ -149,9 +150,8 @@ class PrivacyRegistry:
 
     @property
     def _use_postgres(self) -> bool:
-        return (
-            self.settings.app_persistence == "postgresql"
-            and bool(self.settings.app_database_url)
+        return self.settings.app_persistence == "postgresql" and bool(
+            self.settings.app_database_url
         )
 
     def export_user_data(self, user_id: str) -> dict[str, Any]:
@@ -168,16 +168,13 @@ class PrivacyRegistry:
             return self._delete_postgres(user_id)
         return self._delete_sqlite(user_id)
 
-    def verify_registry_against_migrations(
-        self, migrations_dir: str | Path
-    ) -> set[str]:
+    def verify_registry_against_migrations(self, migrations_dir: str | Path) -> set[str]:
         migration_tables = discover_migration_user_tables(migrations_dir)
         registered = {table.name for table in USER_TABLES}
         unregistered = migration_tables - registered
         if unregistered:
             raise RuntimeError(
-                "User tables missing from privacy registry: "
-                + ", ".join(sorted(unregistered))
+                "User tables missing from privacy registry: " + ", ".join(sorted(unregistered))
             )
         return migration_tables
 
@@ -209,8 +206,7 @@ class PrivacyRegistry:
                     )
                     if rows:
                         bundle[table.qualified_name] = [
-                            {key: _json_safe(value) for key, value in row.items()}
-                            for row in rows
+                            {key: _json_safe(value) for key, value in row.items()} for row in rows
                         ]
         finally:
             engine.dispose()
@@ -234,9 +230,7 @@ class PrivacyRegistry:
                     continue
                 columns = {
                     row["name"]
-                    for row in connection.execute(
-                        f'PRAGMA table_info("{table.name}")'
-                    ).fetchall()
+                    for row in connection.execute(f'PRAGMA table_info("{table.name}")').fetchall()
                 }
                 if "user_id" not in columns:
                     continue
@@ -246,8 +240,7 @@ class PrivacyRegistry:
                 ).fetchall()
                 if rows:
                     bundle[table.name] = [
-                        {key: _json_safe(row[key]) for key in row.keys()}
-                        for row in rows
+                        {key: _json_safe(row[key]) for key in row.keys()} for row in rows
                     ]
         return bundle
 
@@ -262,9 +255,7 @@ class PrivacyRegistry:
                         continue
                     columns = {
                         column["name"]
-                        for column in inspector.get_columns(
-                            table.name, schema=table.schema
-                        )
+                        for column in inspector.get_columns(table.name, schema=table.schema)
                     }
                     if "user_id" not in columns:
                         continue
@@ -320,8 +311,7 @@ class PrivacyRegistry:
                     if "user_id" not in columns:
                         continue
                     trigger_rows = connection.execute(
-                        "SELECT name, sql FROM sqlite_master "
-                        "WHERE type='trigger' AND tbl_name=?",
+                        "SELECT name, sql FROM sqlite_master WHERE type='trigger' AND tbl_name=?",
                         (table.name,),
                     ).fetchall()
                     for trigger in trigger_rows:

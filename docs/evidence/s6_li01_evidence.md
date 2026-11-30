@@ -38,7 +38,8 @@ Commands run from `backend/`:
 
 ## Acceptance verification
 
-- Migration source inspection found 29 direct `user_id` migration tables.
+- Migration source inspection found 30 direct `user_id` migration tables in the
+  merged Sprint 7 graph, including `alert_events`.
 - Every discovered migration table is present in `USER_TABLES`.
 - A synthetic unregistered migration-table test raises `RuntimeError`.
 - SQLite export/delete tests confirm user isolation and no remaining rows for the deleted principal.
