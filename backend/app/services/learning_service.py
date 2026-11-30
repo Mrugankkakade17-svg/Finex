@@ -393,6 +393,7 @@ def _lesson_summaries(module: dict[str, Any], completed: set[str]) -> list[dict[
                 "order": lesson["order"],
                 "estimated_minutes": lesson["estimated_minutes"],
                 "is_completed": lesson["lesson_id"] in completed,
+                "quiz_id": lesson.get("quiz_id"),
                 "source": lesson["source"],
                 "licence": lesson["licence"],
             }

@@ -64,6 +64,11 @@ def test_list_modules_returns_envelope(learning_client: TestClient) -> None:
     assert data["success"] is True
     assert isinstance(data["data"], list)
     assert len(data["data"]) >= 1
+    budgeting = next(module for module in data["data"] if module["module_id"] == "budgeting-basics")
+    needs_wants = next(
+        lesson for lesson in budgeting["lessons"] if lesson["lesson_id"] == "needs-wants"
+    )
+    assert needs_wants["quiz_id"] == "needs-wants-quiz"
 
 
 def test_authored_learning_content_is_served_with_attribution(
