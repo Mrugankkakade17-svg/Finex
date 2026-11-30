@@ -51,11 +51,12 @@ USER_TABLES: tuple[PrivacyTable, ...] = (
     PrivacyTable("privacy_requests", "finex"),
     PrivacyTable("consent_audit", "finex"),
     PrivacyTable("ai_feedback", "finex"),
+    # Keep parents before children because deletion traverses this registry in reverse.
     # Paper trading
+    PrivacyTable("paper_accounts", "finex"),
     PrivacyTable("paper_positions", "finex"),
     PrivacyTable("paper_orders", "finex"),
     PrivacyTable("paper_ledger", "finex"),
-    PrivacyTable("paper_accounts", "finex"),
     # Watchlists
     PrivacyTable("watchlist_items", "finex"),
     PrivacyTable("watchlists", "finex"),
