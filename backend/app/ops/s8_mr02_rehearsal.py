@@ -387,9 +387,7 @@ def run_rehearsal(workdir: Path) -> RehearsalReport:
     def migration_step() -> str:
         migration_bits.append(migration_reproducibility())
         step_head, _upgrade_sha, _rollback_sha, upgrade_stable, rollback_stable = migration_bits[0]
-        return (
-            f"head={step_head} upgrade_stable={upgrade_stable} rollback_stable={rollback_stable}"
-        )
+        return f"head={step_head} upgrade_stable={upgrade_stable} rollback_stable={rollback_stable}"
 
     steps.append(_timed("migration_sql_reproducibility", migration_step))
     head, upgrade_sha, rollback_sha, upgrade_stable, rollback_stable = migration_bits[0]
