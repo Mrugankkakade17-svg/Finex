@@ -1,12 +1,20 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'package:frontend_flutter/core/local_application/local_session.dart';
 import 'package:frontend_flutter/core/theme/app_theme.dart';
 import 'package:frontend_flutter/features/market/presentation/market_page.dart';
 
-// Mock service futures resolve after 300-400ms; pump comfortably past
+import 'support/local_application_fake.dart';
+
+// Fixture service futures resolve after 250ms; pump comfortably past
 // that without using pumpAndSettle, which never completes while an
 // indeterminate CircularProgressIndicator is on screen.
-const _mockLatency = Duration(milliseconds: 500);
+const _mockLatency = Duration(milliseconds: 400);
 
 void main() {
   testWidgets('shows a validation error when searching with an empty query',
@@ -22,6 +30,9 @@ void main() {
       find.text('Enter a symbol or company name to search.'),
       findsOneWidget,
     );
+
+    // Let the initial fixture watchlist fetch timer resolve before teardown.
+    await tester.pump(_mockLatency);
   });
 
   testWidgets('shows an empty state when no securities match',
@@ -67,5 +78,115 @@ void main() {
     await tester.pump(_mockLatency);
 
     expect(find.byKey(const Key('quote-unavailable')), findsOneWidget);
+  });
+
+  testWidgets('searches instruments via production API when session is provided',
+      (WidgetTester tester) async {
+    final fakeApi = FakeLocalApi();
+    final session = LocalSession(api: fakeApi);
+    await session.signIn('learner-a');
+
+    final mockClient = MockClient((request) async {
+      if (request.url.path == '/api/v1/watchlists') {
+        return http.Response(
+          jsonEncode({
+            'status': 'success',
+            'data': {
+              'items': [
+                {'watchlist_id': 'wl-1', 'name': 'My Watchlist', 'item_count': 0},
+              ],
+              'count': 1,
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path == '/api/v1/watchlists/wl-1/items') {
+        return http.Response(
+          jsonEncode({
+            'status': 'success',
+            'data': {'items': [], 'count': 0},
+          }),
+          200,
+        );
+      }
+      if (request.url.path == '/api/v1/market/instruments') {
+        return http.Response(
+          jsonEncode({
+            'status': 'success',
+            'data': {
+              'items': [
+                {
+                  'symbol': 'MSFT',
+                  'name': 'Microsoft Corporation',
+                  'exchange': 'NASDAQ',
+                  'asset_class': 'EQUITY',
+                  'currency': 'USD',
+                },
+              ],
+              'count': 1,
+            },
+          }),
+          200,
+        );
+      }
+      return http.Response('Not found', 404);
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: MarketPage(session: session, client: mockClient),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'MSFT');
+    await tester.tap(find.widgetWithText(FilledButton, 'Search'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('market-result-MSFT')), findsOneWidget);
+    expect(find.text('Microsoft Corporation'), findsOneWidget);
+
+    session.dispose();
+  });
+
+  testWidgets('shows search error banner when API search fails',
+      (WidgetTester tester) async {
+    final fakeApi = FakeLocalApi();
+    final session = LocalSession(api: fakeApi);
+    await session.signIn('learner-a');
+
+    final mockClient = MockClient((request) async {
+      if (request.url.path.startsWith('/api/v1/watchlists')) {
+        return http.Response(
+          jsonEncode({
+            'status': 'success',
+            'data': {'items': [], 'count': 0},
+          }),
+          200,
+        );
+      }
+      return http.Response(
+        jsonEncode({'error_code': 'INTERNAL_ERROR', 'message': 'Server error'}),
+        500,
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: MarketPage(session: session, client: mockClient),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'AAPL');
+    await tester.tap(find.widgetWithText(FilledButton, 'Search'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('market-search-error')), findsOneWidget);
+
+    session.dispose();
   });
 }
