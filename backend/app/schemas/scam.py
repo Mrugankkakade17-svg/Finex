@@ -151,4 +151,3 @@ class ScamEvaluationReportResponse(BaseModel):
     evaluated_at: str
     limitations: list[str]
     failures: list[dict[str, Any]] = Field(default_factory=list)
-
