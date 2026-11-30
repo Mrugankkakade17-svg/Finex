@@ -289,4 +289,3 @@ def test_rss_feed_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     with pytest.raises(ValueError, match="size limit"):
         RSSNewsProvider(max_bytes=10).fetch(NewsFeed("Wire", "https://news.example/rss"))
-
