@@ -9,7 +9,7 @@
 - **Key Modules Created / Updated:**
   - `backend/app/services/ai_context_service.py` (authoritative read-only context aggregation service)
   - `backend/app/repositories/risk_repository.py` (owner-scoped latest-assessment read API)
-  - `backend/tests/unit/test_ai_context_service.py` (unit, multi-tenant isolation, regression, and read-only verification suite — 59 tests)
+  - `backend/tests/unit/test_ai_context_service.py` (unit, multi-tenant isolation, regression, and read-only verification suite — 62 tests)
   - `docs/evidence/s5_li01_evidence.md` (this delivery evidence report)
   - *(Note: Out-of-scope changes to `backend/app/services/goal_service.py` and `backend/tests/unit/test_goal_service_s3_li02.py` were cleanly reverted to `origin/dev` per reviewer instructions).*
 
@@ -73,7 +73,7 @@ The read-only AI context service (`AIContextService`) aggregates authoritative u
 
 ### Unit and Isolation Suite (`tests/unit/test_ai_context_service.py`):
 
-The test suite contains 42 dedicated unit and security tests organized across 6 test classes:
+The test suite contains 62 dedicated unit, security, and regression tests organized across 11 test classes:
 
 1. `TestAIContextServiceMultiTenantIsolation`:
    - `test_user_isolation_between_distinct_principals`: Verifies that User A and User B receive strictly disjoint contexts with zero data leakage across JSON representations.
@@ -118,8 +118,11 @@ The test suite contains 42 dedicated unit and security tests organized across 6 
    - `test_root_ai_context_never_complete_when_portfolio_partial`: Asserts `overall_status` is `"PARTIAL"`, never `"COMPLETE"`, when portfolio holdings lookup fails.
    - `test_multi_portfolio_partial_failure`: Confirms multi-portfolio setups properly flag partial failure if any portfolio fails holdings lookup.
 8. `TestAIContextMarketFreshnessMetadataRegression`:
-   - `test_quote_metadata_propagates_from_holdings`: Verifies `quote_source`, `quote_timestamp`, and `data_status` propagate accurately from holdings to root context.
-   - `test_quote_metadata_none_safe_handling`: Confirms safe defaults when holdings lack explicit quote metadata.
+   - `test_quote_source_timestamp_and_status_propagation`: Verifies `quote_source`, `quote_timestamp`, and `data_status` propagate accurately from holdings to root context.
+   - `test_missing_quote_metadata_handled_safely_without_fabrication`: Confirms safe defaults when holdings lack explicit quote metadata; asserts missing metadata never produces `LIVE` and reports `data_status="UNAVAILABLE"`.
+   - `test_missing_quote_source_never_reports_live`: When authoritative timestamp exists but quote source is missing, valuation is marked `UNAVAILABLE` (never `LIVE`).
+   - `test_missing_authoritative_timestamp_never_reports_live`: When quote source exists but authoritative quote timestamp is missing, valuation is marked `UNAVAILABLE` (never `LIVE`).
+   - `test_both_metadata_missing_never_reports_live`: When both quote source and quote timestamp are missing, valuation is marked `UNAVAILABLE` (never `LIVE`).
    - `test_stale_quote_downgrades_to_delayed`: Checks that quotes older than 15 minutes are downgraded from `LIVE` to `DELAYED`.
    - `test_yfinance_source_never_live`: Asserts quotes sourced from `yfinance` are strictly capped at `DELAYED` and never labeled `LIVE`.
    - `test_unrefreshable_valuation_marked_unavailable`: Ensures portfolios whose valuation cannot be refreshed are marked `data_status="UNAVAILABLE"`.
@@ -171,9 +174,9 @@ All four review findings requested by Nilisha Bhole have been thoroughly address
    - *Tests:* Added `TestAIContextPartialPortfolioFailureRegression` (4 tests).
 
 2. **Market Data Freshness Metadata:**
-   - *Problem:* AI context omitted `quote_source`, `quote_timestamp`, and `data_status`, confounding context assembly time (`as_of`) with quote timestamp.
-   - *Fix:* Added `quote_source: Optional[str]`, `quote_timestamp: Optional[datetime]`, and `data_status: Optional[str]` to `PortfolioHoldingContext`, `PortfolioContextItem`, `PortfolioSummaryContext`, and `UserAIContext`. Preserves quote source and timestamp from underlying holdings. Explicitly downgrades `yfinance` sources from `LIVE` to `DELAYED` (never labeled `LIVE`). Portfolios with unrefreshable valuations are marked `data_status="UNAVAILABLE"`.
-   - *Tests:* Added `TestAIContextMarketFreshnessMetadataRegression` (5 tests).
+   - *Problem:* AI context omitted `quote_source`, `quote_timestamp`, and `data_status`, confounding context assembly time (`as_of`) with quote timestamp; additionally, missing quote source or missing authoritative timestamp could fall back to `LIVE`.
+   - *Fix:* Added `quote_source: Optional[str]`, `quote_timestamp: Optional[datetime]`, and `data_status: Optional[str]` to `PortfolioHoldingContext`, `PortfolioContextItem`, `PortfolioSummaryContext`, and `UserAIContext`. Preserves quote source and timestamp from underlying holdings. Enforces across holdings, portfolio items, summary aggregation, and root `UserAIContext` that missing `quote_source` or missing `quote_timestamp` never produces `LIVE` (reports `UNAVAILABLE`). Explicitly downgrades `yfinance` sources and stale quotes from `LIVE` to `DELAYED`. Portfolios with unrefreshable valuations are marked `data_status="UNAVAILABLE"`.
+   - *Tests:* `TestAIContextMarketFreshnessMetadataRegression` (8 tests, including explicit non-`LIVE` regression coverage for missing quote source, missing authoritative timestamp, and both missing).
 
 3. **Decimal For Monetary Values:**
    - *Problem:* Portfolio monetary context fields and summations used `float`, exposing calculations to binary floating-point representation drift.
@@ -190,28 +193,30 @@ All four review findings requested by Nilisha Bhole have been thoroughly address
 ```
 **Output:**
 ```
-...........................................................              [100%]
+..............................................................           [100%]
 =============================== tests coverage ================================
+______________ coverage: platform win32, python 3.13.17-final-0 _______________
+
 Name                                 Stmts   Miss  Cover   Missing
 ------------------------------------------------------------------
-app\services\ai_context_service.py     472     30    94%   84, 97, 330, 337-339, 624, 630, 678, 691, 695, 709, 743, 896, 916, 919, 987-992, 1007, 1009-1012, 1027, 1029-1032
+app\services\ai_context_service.py     481     33    93%   84, 97, 330, 337-339, 628, 634, 636, 684, 697, 701, 715, 723, 752, 905, 925, 928, 996-1001, 1016, 1018-1021, 1036, 1038-1041, 1073
 ------------------------------------------------------------------
-TOTAL                                  472     30    94%
-59 passed in 1.74s
+TOTAL                                  481     33    93%
+62 passed in 1.79s
 ```
-**Result:** 59 passed in 1.74s, 94% statement coverage across 472 statements.
+**Result:** 62 passed in 1.79s, 93% statement coverage across 481 statements (33 missed).
 
 ### 3.5. Domain Services Suite
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q -o addopts="" tests\unit\test_ai_context_service.py tests\unit\test_goal_service_s3_li02.py tests\integration\test_s3_li02_goals_api.py tests\unit\test_portfolio_analytics_service.py tests\unit\test_portfolio_service.py tests\unit\test_local_risk_service.py
 ```
-**Result:** **221 passed, 17 warnings in 5.67s**. Zero failures or regressions.
+**Result:** **224 passed, 17 warnings in 6.85s**. Zero failures or regressions.
 
 ### 3.6. Full Backend Test Suite
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 ```
-**Result:** **3,472 passed, 27 skipped, 2 xfailed, 2 xpassed in 930.66s**. Total backend coverage: **83.21%** (exceeds 70% threshold).
+**Result:** **3,475 passed, 27 skipped, 2 xfailed, 2 xpassed, 2822 warnings in 912.64s (0:15:12)**. Total backend coverage: **83.20%** (exceeds 70% threshold). *(Previous baseline prior to missing-quote-metadata fix: 3,472 passed, 27 skipped, 2 xfailed, 2 xpassed, 83.21% coverage).*
 
 ---
 
@@ -223,13 +228,13 @@ TOTAL                                  472     30    94%
 | **Multi-Tenant User Isolation** | **PASS** | Tests prove User A and User B contexts are mutually exclusive; blank/invalid principals are rejected. |
 | **Portfolio Aggregation & S3-PA01 Integration** | **PASS** | Multi-portfolio aggregation, holdings breakdown, allocation items, and deterministic analytics verified. |
 | **Partial Failure & Status Integrity** | **PASS** | Partial portfolio failures marked `PARTIAL`; root context never reports `COMPLETE` when sections fail. |
-| **Market Data Freshness Metadata** | **PASS** | Propagates `quote_source`, `quote_timestamp`, `data_status`; yfinance capped at `DELAYED`; unrefreshable marked `UNAVAILABLE`. |
+| **Market Data Freshness Metadata** | **PASS** | Propagates `quote_source`, `quote_timestamp`, `data_status`; missing source/timestamp never returns `LIVE` (`UNAVAILABLE`); `yfinance`/stale capped at `DELAYED`. |
 | **Monetary Precision (Decimal)** | **PASS** | All currency totals and holding values use 2-place quantized `Decimal`; ratios remain `float`. |
 | **Goal Parity & Annuity Math Preservation** | **PASS** | Leverages `goal_service.calculate_goal_progress`; preserves documented formula and assumptions. |
 | **Goal Service Scope Clean-Up** | **PASS** | Reverted `goal_service.py` and `test_goal_service_s3_li02.py` cleanly to `origin/dev`. |
 | **Risk Context Scoring & Fallback** | **PASS** | Verified questionnaire assessment, pluggable provider, user model fallback, and unassessed defaults. |
 | **Graceful Degradation** | **PASS** | Sub-service failures return typed contexts with `status="UNAVAILABLE"` and explanatory notes. |
 | **Educational Disclaimer** | **PASS** | Attached to root context and verified across all test scenarios. |
-| **Statement Coverage** | **PASS** | `ai_context_service.py` achieved 94% coverage (472 statements, 30 missed). |
+| **Statement Coverage** | **PASS** | `ai_context_service.py` achieved 93% coverage (481 statements, 33 missed). |
 | **Linter & Type Gates** | **PASS** | Ruff check/format clean; Mypy clean with 0 issues; `git diff --check` clean. |
-| **Full Backend Regression Suite** | **PASS** | 3,472 tests passed, 83.21% backend coverage across test suite. |
+| **Full Backend Regression Suite** | **PASS** | 3,475 passed, 27 skipped, 2 xfailed, 2 xpassed; 83.20% backend coverage across test suite. |

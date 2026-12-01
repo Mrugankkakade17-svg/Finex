@@ -546,6 +546,10 @@ class AIContextService:
                     and port_data_status == "LIVE"
                 ):
                     port_data_status = "DELAYED"
+                if port_data_status == "LIVE" and (
+                    not port_quote_source or port_quote_timestamp is None
+                ):
+                    port_data_status = "UNAVAILABLE"
 
             # Run deterministic S3-PA01 analytics over current holdings snapshot
             holdings_for_analytics = [
@@ -628,6 +632,8 @@ class AIContextService:
                     and h_holding_status == "LIVE"
                 ):
                     h_holding_status = "DELAYED"
+                if h_holding_status == "LIVE" and (not h_holding_source or h_holding_ts is None):
+                    h_holding_status = "UNAVAILABLE"
 
                 top_holdings_ctx.append(
                     PortfolioHoldingContext(
@@ -712,6 +718,9 @@ class AIContextService:
             item.quote_timestamp for item in portfolio_items if item.quote_timestamp is not None
         ]
         aggregate_ts = max(all_ts) if all_ts else None
+
+        if aggregate_data_status == "LIVE" and (not aggregate_source or aggregate_ts is None):
+            aggregate_data_status = "UNAVAILABLE"
 
         return PortfolioSummaryContext(
             has_portfolio=True,
@@ -1057,6 +1066,12 @@ class AIContextService:
         else:
             overall_status = "PARTIAL"
 
+        user_data_status = portfolio_ctx.data_status
+        if user_data_status == "LIVE" and (
+            not portfolio_ctx.quote_source or portfolio_ctx.quote_timestamp is None
+        ):
+            user_data_status = "UNAVAILABLE"
+
         return UserAIContext(
             user_id=user_id,
             as_of=as_of_ts,
@@ -1064,7 +1079,7 @@ class AIContextService:
             goals=goal_ctx,
             risk=risk_ctx,
             overall_status=overall_status,
-            data_status=portfolio_ctx.data_status,
+            data_status=user_data_status,
             quote_source=portfolio_ctx.quote_source,
             quote_timestamp=portfolio_ctx.quote_timestamp,
         )

@@ -1512,13 +1512,24 @@ class TestAIContextPartialPortfolioFailureRegression:
                 else _make_sample_holdings(pid, uid)
             )
         )
-        portfolio_mock.get_portfolio_summary = AsyncMock(
-            side_effect=lambda pid, uid: (
-                _make_sample_portfolio_summary("p_a", 5000.0, 4000.0)
-                if uid == uid_a
-                else _make_sample_portfolio_summary("p_b", 8000.0, 6000.0)
-            )
-        )
+
+        def _get_summary(pid: str, uid: str) -> Any:
+            if uid == uid_a:
+                return _make_sample_portfolio_summary("p_a", 5000.0, 4000.0)
+            summary_b = MagicMock()
+            summary_b.portfolio_id = "p_b"
+            summary_b.total_value = 8000.0
+            summary_b.total_cost = 6000.0
+            summary_b.total_gain_loss = 2000.0
+            summary_b.total_gain_loss_pct = 33.33
+            summary_b.quote_source = "MockMarketFeed"
+            summary_b.quote_timestamp = datetime(2026, 11, 30, 9, 30, tzinfo=timezone.utc)
+            summary_b.data_status = "LIVE"
+            summary_b.asset_allocation = []
+            summary_b.sector_allocation = []
+            return summary_b
+
+        portfolio_mock.get_portfolio_summary = AsyncMock(side_effect=_get_summary)
 
         service = AIContextService(portfolio_service=portfolio_mock)
 
@@ -1632,8 +1643,176 @@ class TestAIContextMarketFreshnessMetadataRegression:
         assert ctx.portfolio.quote_timestamp is None
         assert ctx.quote_source is None
         assert ctx.quote_timestamp is None
-        assert ctx.portfolio.data_status == "LIVE"
-        assert ctx.data_status == "LIVE"
+        # Missing quote metadata must never produce LIVE data status
+        assert ctx.portfolio.data_status != "LIVE"
+        assert ctx.portfolio.data_status == "UNAVAILABLE"
+        assert ctx.data_status != "LIVE"
+        assert ctx.data_status == "UNAVAILABLE"
+        assert ctx.portfolio.portfolios[0].data_status != "LIVE"
+        assert ctx.portfolio.portfolios[0].data_status == "UNAVAILABLE"
+
+    @pytest.mark.asyncio
+    async def test_missing_quote_source_never_reports_live(self) -> None:
+        """
+        When authoritative timestamp exists but quote source is missing,
+        valuation is UNAVAILABLE (never LIVE).
+        """
+        uid = "usr_missing_source"
+        pid = "port_missing_source"
+        p = _make_sample_portfolio(pid, uid, "No Source Fund", 5000.0, 4000.0)
+
+        quote_time = datetime(2026, 11, 30, 9, 30, 0, tzinfo=timezone.utc)
+        h = MagicMock()
+        h.symbol = "AAPL"
+        h.name = "Apple Inc."
+        h.quantity = 10.0
+        h.current_value = 1800.0
+        h.asset_class = AssetClass.EQUITY
+        h.sector = "Technology"
+        h.quote_source = None  # Missing quote source!
+        h.quote_timestamp = quote_time
+        h.is_stale = False
+
+        summary_mock = MagicMock()
+        summary_mock.portfolio_id = pid
+        summary_mock.total_value = 5000.0
+        summary_mock.total_cost = 4000.0
+        summary_mock.total_gain_loss = 1000.0
+        summary_mock.total_gain_loss_pct = 25.0
+        summary_mock.quote_source = None  # Missing quote source!
+        summary_mock.quote_timestamp = quote_time
+        summary_mock.data_status = "LIVE"  # Attempting to claim LIVE
+        summary_mock.asset_allocation = []
+        summary_mock.sector_allocation = []
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p])
+        portfolio_mock.list_holdings = AsyncMock(return_value=[h])
+        portfolio_mock.get_portfolio_summary = AsyncMock(return_value=summary_mock)
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+        ctx = await service.assemble_ai_context(uid)
+
+        # Quote source is missing, so valuation cannot be verified as LIVE
+        assert ctx.portfolio.quote_source is None
+        assert ctx.quote_source is None
+        assert ctx.portfolio.quote_timestamp == quote_time
+        assert ctx.portfolio.data_status != "LIVE"
+        assert ctx.portfolio.data_status == "UNAVAILABLE"
+        assert ctx.data_status != "LIVE"
+        assert ctx.data_status == "UNAVAILABLE"
+        assert ctx.portfolio.portfolios[0].data_status != "LIVE"
+        assert ctx.portfolio.portfolios[0].data_status == "UNAVAILABLE"
+        assert ctx.portfolio.portfolios[0].top_holdings[0].data_status != "LIVE"
+        assert ctx.portfolio.portfolios[0].top_holdings[0].data_status == "UNAVAILABLE"
+
+    @pytest.mark.asyncio
+    async def test_missing_authoritative_timestamp_never_reports_live(self) -> None:
+        """
+        When quote source exists but authoritative timestamp is missing,
+        valuation is UNAVAILABLE (never LIVE).
+        """
+        uid = "usr_missing_ts"
+        pid = "port_missing_ts"
+        p = _make_sample_portfolio(pid, uid, "No Timestamp Fund", 5000.0, 4000.0)
+
+        h = MagicMock()
+        h.symbol = "MSFT"
+        h.name = "Microsoft Corp."
+        h.quantity = 10.0
+        h.current_value = 2000.0
+        h.asset_class = AssetClass.EQUITY
+        h.sector = "Technology"
+        h.quote_source = "AuthoritativeFeed"
+        h.quote_timestamp = None  # Missing timestamp!
+        h.is_stale = False
+
+        summary_mock = MagicMock()
+        summary_mock.portfolio_id = pid
+        summary_mock.total_value = 5000.0
+        summary_mock.total_cost = 4000.0
+        summary_mock.total_gain_loss = 1000.0
+        summary_mock.total_gain_loss_pct = 25.0
+        summary_mock.quote_source = "AuthoritativeFeed"
+        summary_mock.quote_timestamp = None  # Missing timestamp!
+        summary_mock.data_status = "LIVE"  # Attempting to claim LIVE
+        summary_mock.asset_allocation = []
+        summary_mock.sector_allocation = []
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p])
+        portfolio_mock.list_holdings = AsyncMock(return_value=[h])
+        portfolio_mock.get_portfolio_summary = AsyncMock(return_value=summary_mock)
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+        ctx = await service.assemble_ai_context(uid)
+
+        # Quote timestamp is missing, so valuation freshness cannot be verified as LIVE
+        assert ctx.portfolio.quote_source == "AuthoritativeFeed"
+        assert ctx.portfolio.quote_timestamp is None
+        assert ctx.quote_timestamp is None
+        assert ctx.portfolio.data_status != "LIVE"
+        assert ctx.portfolio.data_status == "UNAVAILABLE"
+        assert ctx.data_status != "LIVE"
+        assert ctx.data_status == "UNAVAILABLE"
+        assert ctx.portfolio.portfolios[0].data_status != "LIVE"
+        assert ctx.portfolio.portfolios[0].data_status == "UNAVAILABLE"
+        assert ctx.portfolio.portfolios[0].top_holdings[0].data_status != "LIVE"
+        assert ctx.portfolio.portfolios[0].top_holdings[0].data_status == "UNAVAILABLE"
+
+    @pytest.mark.asyncio
+    async def test_both_metadata_missing_never_reports_live(self) -> None:
+        """
+        When both quote source and timestamp are missing,
+        valuation is UNAVAILABLE (never LIVE).
+        """
+        uid = "usr_both_missing"
+        pid = "port_both_missing"
+        p = _make_sample_portfolio(pid, uid, "Both Missing Fund", 5000.0, 4000.0)
+
+        h = MagicMock()
+        h.symbol = "GOOGL"
+        h.name = "Alphabet Inc."
+        h.quantity = 10.0
+        h.current_value = 1500.0
+        h.asset_class = AssetClass.EQUITY
+        h.sector = "Technology"
+        h.quote_source = None
+        h.quote_timestamp = None
+        h.is_stale = False
+
+        summary_mock = MagicMock()
+        summary_mock.portfolio_id = pid
+        summary_mock.total_value = 5000.0
+        summary_mock.total_cost = 4000.0
+        summary_mock.total_gain_loss = 1000.0
+        summary_mock.total_gain_loss_pct = 25.0
+        summary_mock.quote_source = None
+        summary_mock.quote_timestamp = None
+        summary_mock.data_status = "LIVE"
+        summary_mock.asset_allocation = []
+        summary_mock.sector_allocation = []
+
+        portfolio_mock = MagicMock()
+        portfolio_mock.list_portfolios = AsyncMock(return_value=[p])
+        portfolio_mock.list_holdings = AsyncMock(return_value=[h])
+        portfolio_mock.get_portfolio_summary = AsyncMock(return_value=summary_mock)
+
+        service = AIContextService(portfolio_service=portfolio_mock)
+        ctx = await service.assemble_ai_context(uid)
+
+        assert ctx.portfolio.quote_source is None
+        assert ctx.portfolio.quote_timestamp is None
+        assert ctx.quote_source is None
+        assert ctx.quote_timestamp is None
+        assert ctx.portfolio.data_status != "LIVE"
+        assert ctx.portfolio.data_status == "UNAVAILABLE"
+        assert ctx.data_status != "LIVE"
+        assert ctx.data_status == "UNAVAILABLE"
+        assert ctx.portfolio.portfolios[0].data_status != "LIVE"
+        assert ctx.portfolio.portfolios[0].data_status == "UNAVAILABLE"
+        assert ctx.portfolio.portfolios[0].top_holdings[0].data_status != "LIVE"
+        assert ctx.portfolio.portfolios[0].top_holdings[0].data_status == "UNAVAILABLE"
 
     @pytest.mark.asyncio
     async def test_stale_quote_downgrades_live_to_delayed(self) -> None:
