@@ -97,6 +97,44 @@ def _seed_users() -> None:
     assert admin.id == ADMIN_ID
 
 
+class MatrixFraudRepository:
+    def __init__(self) -> None:
+        self.checks: dict[tuple[str, str], Any] = {}
+        self.feedback: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def save_check(self, user_id: str, analysis: Any) -> None:
+        self.checks[(user_id, analysis.analysis_id)] = analysis
+
+    def submit_feedback(
+        self,
+        *,
+        user_id: str,
+        check_id: str,
+        feedback_id: str,
+        feedback_label: str,
+        notes: str | None,
+    ) -> dict[str, Any] | None:
+        if (user_id, check_id) not in self.checks:
+            return None
+        feedback = {
+            "feedback_id": feedback_id,
+            "analysis_id": check_id,
+            "user_id": user_id,
+            "feedback_category": feedback_label,
+            "user_comments": notes,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "status": "SUBMITTED",
+        }
+        self.feedback[(user_id, feedback_id)] = feedback
+        return feedback
+
+    def get_feedback(self, *, user_id: str, feedback_id: str) -> dict[str, Any] | None:
+        return self.feedback.get((user_id, feedback_id))
+
+    def list_feedback(self, *, user_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        return [row for (owner, _), row in self.feedback.items() if owner == user_id][:limit]
+
+
 @pytest.fixture(scope="module")
 def token_a() -> str:
     return _make_token(USER_A_ID)
@@ -858,6 +896,20 @@ USER_AUTH_ROUTE_KEYS: set[RouteKey] = {
     ("POST", "/api/v1/twin/what-if"),
 }
 
+FRAUD_USER_AUTH_ROUTE_KEYS: set[RouteKey] = {
+    ("GET", "/api/v1/fraud/feedback"),
+    ("GET", "/api/v1/fraud/feedback/{feedback_id}"),
+    ("POST", "/api/v1/fraud/analyze"),
+    ("POST", "/api/v1/fraud/feedback"),
+}
+registered_app_routes = {
+    (method.upper(), route.path)
+    for route in app.routes
+    if getattr(route, "path", None) and getattr(route, "methods", None)
+    for method in route.methods
+}
+USER_AUTH_ROUTE_KEYS.update(FRAUD_USER_AUTH_ROUTE_KEYS & registered_app_routes)
+
 ADMIN_ONLY_ROUTE_KEYS: set[RouteKey] = {
     ("POST", "/api/v1/ops/flags/{flag_key}/toggle"),
     ("POST", "/api/v1/release/uat-signoffs"),
@@ -946,6 +998,11 @@ def paper_matrix_dependencies(
     matrix_app = matrix_client.app
     monkeypatch.setattr(users_router, "user_repository", user_repository)
     monkeypatch.setattr(profile_service, "user_repository", user_repository)
+    if FRAUD_USER_AUTH_ROUTE_KEYS & ROUTE_ACCESS.keys():
+        import importlib
+
+        fraud_router = importlib.import_module("app.routers.fraud")
+        monkeypatch.setattr(fraud_router, "fraud_repository", MatrixFraudRepository())
     repository = MemoryPaperTradingRepository()
     service = PaperTradingService(
         repository,
@@ -1158,6 +1215,9 @@ def _request_arguments(
     ]
     body_overrides: dict[RouteKey, dict[str, Any]] = {
         ("POST", "/api/v1/auth/google/callback"): {"id_token": "invalid-matrix-token"},
+        ("POST", "/api/v1/fraud/analyze"): {
+            "message": "Your account is secure. No action is required."
+        },
         ("POST", "/api/v1/risk/evaluate"): {"answers": risk_answers},
         ("POST", "/api/v1/risk/explain"): {"answers": risk_answers},
         ("POST", "/api/v1/risk/evaluate-and-explain"): {"answers": risk_answers},
@@ -1544,6 +1604,46 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
                 f"{open_response.status_code} {open_response.text}"
             )
 
+    fraud_analysis_ids: dict[str, str] = {}
+    fraud_feedback_ids: dict[str, str] = {}
+    fraud_feedback_reads = {
+        ("GET", "/api/v1/fraud/feedback"),
+        ("GET", "/api/v1/fraud/feedback/{feedback_id}"),
+    }
+    if (method, path) == ("POST", "/api/v1/fraud/feedback") or (
+        method,
+        path,
+    ) in fraud_feedback_reads:
+        for fraud_actor in ("user_a", "user_b", "admin"):
+            analysis_response = route_client.post(
+                "/api/v1/fraud/analyze",
+                json={"message": "Your account is secure. No action is required."},
+                headers=actor_headers[fraud_actor],
+            )
+            assert analysis_response.status_code == status.HTTP_201_CREATED, (
+                f"Could not seed {fraud_actor}'s fraud analysis: "
+                f"{analysis_response.status_code} {analysis_response.text}"
+            )
+            analysis_id = analysis_response.json()["data"].get("analysis_id")
+            assert isinstance(analysis_id, str) and analysis_id
+            fraud_analysis_ids[fraud_actor] = analysis_id
+            if (method, path) in fraud_feedback_reads:
+                feedback_response = route_client.post(
+                    "/api/v1/fraud/feedback",
+                    json={
+                        "analysis_id": analysis_id,
+                        "feedback_category": "FALSE_ALARM",
+                    },
+                    headers=actor_headers[fraud_actor],
+                )
+                assert feedback_response.status_code == status.HTTP_201_CREATED, (
+                    f"Could not seed {fraud_actor}'s fraud feedback: "
+                    f"{feedback_response.status_code} {feedback_response.text}"
+                )
+                feedback_id = feedback_response.json()["data"].get("feedback_id")
+                assert isinstance(feedback_id, str) and feedback_id
+                fraud_feedback_ids[fraud_actor] = feedback_id
+
     for actor in ("anonymous", "user_a", "user_b", "admin"):
         headers = None if actor == "anonymous" else actor_headers[actor]
         # A generic JWT is deliberately not a local-app session and is denied there.
@@ -1574,6 +1674,16 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
                 "c0b8947b-8cec-4db4-b743-8d16dbf105b0",
                 owned_local_watchlists[actor],
             )
+        if actor in fraud_feedback_ids and path == "/api/v1/fraud/feedback/{feedback_id}":
+            actor_request_path = f"/api/v1/fraud/feedback/{fraud_feedback_ids[actor]}"
+        if actor in fraud_analysis_ids and (method, path) == (
+            "POST",
+            "/api/v1/fraud/feedback",
+        ):
+            kwargs["json"] = {
+                "analysis_id": fraud_analysis_ids[actor],
+                "feedback_category": "FALSE_ALARM",
+            }
         response = route_client.request(
             method,
             actor_request_path,
@@ -1648,6 +1758,7 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
             path.startswith("/api/v1/watchlists/{watchlist_id}")
             or path.startswith("/api/v1/local-portfolios/{portfolio_id}")
             or path.startswith("/api/v1/local-watchlists/{watchlist_id}")
+            or path == "/api/v1/fraud/feedback/{feedback_id}"
         )
         expected = (
             {expected_success}
@@ -1659,3 +1770,34 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
             f"{method} {path}; expected {sorted(expected)}, got "
             f"{response.status_code}: {response.text}"
         )
+        if (method, path) == ("POST", "/api/v1/fraud/analyze"):
+            assert response.json()["data"].get("analysis_id")
+        elif (method, path) == ("POST", "/api/v1/fraud/feedback"):
+            data = response.json()["data"]
+            assert data["analysis_id"] == fraud_analysis_ids[actor]
+            assert data["user_id"] == str(
+                {"user_a": USER_A_ID, "user_b": USER_B_ID, "admin": ADMIN_ID}[actor]
+            )
+            if actor == "user_b":
+                cross_user_feedback = route_client.post(
+                    "/api/v1/fraud/feedback",
+                    json={
+                        "analysis_id": fraud_analysis_ids["user_a"],
+                        "feedback_category": "FALSE_ALARM",
+                    },
+                    headers=actor_headers["user_b"],
+                )
+                assert cross_user_feedback.status_code == status.HTTP_404_NOT_FOUND
+        elif (method, path) == ("GET", "/api/v1/fraud/feedback"):
+            listed_ids = {item["feedback_id"] for item in response.json()["data"]}
+            assert fraud_feedback_ids[actor] in listed_ids
+            if actor == "user_b":
+                assert fraud_feedback_ids["user_a"] not in listed_ids
+        elif (method, path) == ("GET", "/api/v1/fraud/feedback/{feedback_id}"):
+            assert response.json()["data"]["feedback_id"] == fraud_feedback_ids[actor]
+            if actor == "user_b":
+                cross_user_feedback = route_client.get(
+                    f"/api/v1/fraud/feedback/{fraud_feedback_ids['user_a']}",
+                    headers=actor_headers["user_b"],
+                )
+                assert cross_user_feedback.status_code == status.HTTP_404_NOT_FOUND
