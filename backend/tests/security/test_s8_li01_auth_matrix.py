@@ -243,6 +243,10 @@ AUTH_REQUIRED_ROUTES: list[tuple[str, str, str, dict[str, Any] | None]] = [
     # --- Alerts ---
     ("alerts", "GET", "/api/v1/alerts/rules", None),
     ("alerts", "GET", "/api/v1/alerts/notifications", None),
+    ("alerts", "GET", "/api/v1/alerts/events", None),
+    ("alerts", "GET", "/api/v1/alerts/preferences", None),
+    ("alerts", "PATCH", "/api/v1/alerts/preferences", {}),
+    ("alerts", "PATCH", "/api/v1/alerts/rules/" + "{rule_id}", {}),
     # --- Privacy ---
     ("privacy", "GET", "/api/v1/privacy/consent", None),
     (
@@ -875,6 +879,10 @@ USER_AUTH_ROUTE_KEYS: set[RouteKey] = {
     ("POST", "/api/v1/alerts/rules"),
     ("DELETE", "/api/v1/alerts/rules/{rule_id}"),
     ("GET", "/api/v1/alerts/notifications"),
+    ("GET", "/api/v1/alerts/events"),
+    ("GET", "/api/v1/alerts/preferences"),
+    ("PATCH", "/api/v1/alerts/preferences"),
+    ("PATCH", "/api/v1/alerts/rules/" + "{rule_id}"),
     ("POST", "/api/v1/alerts/notifications/{notif_id}/read"),
     ("GET", "/api/v1/ops/observability"),
     ("GET", "/api/v1/ops/flags"),
