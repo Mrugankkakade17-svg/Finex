@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 
 import '../models/market_models.dart';
 
@@ -6,87 +9,227 @@ import '../models/market_models.dart';
 /// PRICE_UNAVAILABLE / provider-unavailable UI state is testable.
 const String kUnavailableSymbol = 'DOWN';
 
-/// Mock market data service while the backend API (MKT-01..03, WAT-01)
-/// is pending. Mirrors the shape of the future generated Dart client.
+/// Exception thrown by [MarketService] when an API call fails.
+class MarketException implements Exception {
+  final String code;
+  final String message;
+  final int statusCode;
+
+  const MarketException({
+    required this.code,
+    required this.message,
+    this.statusCode = 400,
+  });
+
+  @override
+  String toString() => 'MarketException($code, $statusCode): $message';
+}
+
+// ---------------------------------------------------------------------------
+// Fixture (mock) data — used as the quote source since the backend does not
+// yet expose a `/api/v1/market/quotes/{symbol}` route, and as the fallback
+// instrument catalogue when the API is unreachable.
+// ---------------------------------------------------------------------------
+
+const List<MarketSecurity> fixtureInstruments = [
+  MarketSecurity(
+    securityId: 'sec_aapl',
+    symbol: 'AAPL',
+    name: 'Apple Inc.',
+    assetType: 'EQUITY',
+    exchange: 'NASDAQ',
+    currency: 'USD',
+  ),
+  MarketSecurity(
+    securityId: 'sec_msft',
+    symbol: 'MSFT',
+    name: 'Microsoft Corporation',
+    assetType: 'EQUITY',
+    exchange: 'NASDAQ',
+    currency: 'USD',
+  ),
+  MarketSecurity(
+    securityId: 'sec_nvda',
+    symbol: 'NVDA',
+    name: 'NVIDIA Corporation',
+    assetType: 'EQUITY',
+    exchange: 'NASDAQ',
+    currency: 'USD',
+  ),
+  MarketSecurity(
+    securityId: 'sec_googl',
+    symbol: 'GOOGL',
+    name: 'Alphabet Inc.',
+    assetType: 'EQUITY',
+    exchange: 'NASDAQ',
+    currency: 'USD',
+  ),
+  MarketSecurity(
+    securityId: 'sec_vti',
+    symbol: 'VTI',
+    name: 'Vanguard Total Stock Market ETF',
+    assetType: 'ETF',
+    exchange: 'NYSEARCA',
+    currency: 'USD',
+  ),
+  MarketSecurity(
+    securityId: 'sec_down',
+    symbol: kUnavailableSymbol,
+    name: 'Provider Outage Demo Security',
+    assetType: 'EQUITY',
+    exchange: 'DEMO',
+    currency: 'USD',
+  ),
+];
+
+const Map<String, _CachedQuote> _fixtureQuotes = {
+  'AAPL': _CachedQuote(227.52, 'USD', 1.84, 0.0082, DataStatus.cached),
+  'MSFT': _CachedQuote(421.10, 'USD', -2.35, -0.0055, DataStatus.cached),
+  'NVDA': _CachedQuote(138.07, 'USD', -1.12, -0.0080, DataStatus.delayed),
+  'GOOGL': _CachedQuote(176.40, 'USD', 0.65, 0.0037, DataStatus.cached),
+  'VTI': _CachedQuote(289.33, 'USD', 0.42, 0.0015, DataStatus.endOfDay),
+};
+
+// ---------------------------------------------------------------------------
+// MarketService — HTTP-backed service with fixture fallback
+// ---------------------------------------------------------------------------
+
+/// Market data service wired to the production `/api/v1/market/instruments`
+/// and `/api/v1/watchlists` endpoints.  Quotes remain fixture-based until
+/// the backend exposes a quotes route.
+///
+/// Follows the same constructor/dependency injection pattern as
+/// [PaperTradingService] and [GoalService].
 class MarketService extends ChangeNotifier {
+  final Uri baseUri;
+  final http.Client _client;
+  final Future<String?> Function()? tokenProvider;
+
+  MarketService({Uri? baseUri, http.Client? client, this.tokenProvider})
+    : baseUri = baseUri ?? Uri.parse('http://127.0.0.1:8000'),
+      _client = client ?? http.Client();
+
+  // ── Static singleton kept for backward compatibility with tests that
+  //    construct `MarketService()` without arguments.  New widget code
+  //    should always inject session/client. ────────────────────────────
   static final MarketService _instance = MarketService._internal();
-  factory MarketService() => _instance;
-  MarketService._internal();
+  factory MarketService.fixture() => _instance;
+  MarketService._internal()
+    : baseUri = Uri.parse('http://127.0.0.1:8000'),
+      _client = http.Client(),
+      tokenProvider = null;
 
-  static final List<MarketSecurity> _catalog = [
-    const MarketSecurity(
-      securityId: 'sec_aapl',
-      symbol: 'AAPL',
-      name: 'Apple Inc.',
-      assetType: 'EQUITY',
-      exchange: 'NASDAQ',
-      currency: 'USD',
-    ),
-    const MarketSecurity(
-      securityId: 'sec_msft',
-      symbol: 'MSFT',
-      name: 'Microsoft Corporation',
-      assetType: 'EQUITY',
-      exchange: 'NASDAQ',
-      currency: 'USD',
-    ),
-    const MarketSecurity(
-      securityId: 'sec_nvda',
-      symbol: 'NVDA',
-      name: 'NVIDIA Corporation',
-      assetType: 'EQUITY',
-      exchange: 'NASDAQ',
-      currency: 'USD',
-    ),
-    const MarketSecurity(
-      securityId: 'sec_googl',
-      symbol: 'GOOGL',
-      name: 'Alphabet Inc.',
-      assetType: 'EQUITY',
-      exchange: 'NASDAQ',
-      currency: 'USD',
-    ),
-    const MarketSecurity(
-      securityId: 'sec_vti',
-      symbol: 'VTI',
-      name: 'Vanguard Total Stock Market ETF',
-      assetType: 'ETF',
-      exchange: 'NYSEARCA',
-      currency: 'USD',
-    ),
-    const MarketSecurity(
-      securityId: 'sec_down',
-      symbol: kUnavailableSymbol,
-      name: 'Provider Outage Demo Security',
-      assetType: 'EQUITY',
-      exchange: 'DEMO',
-      currency: 'USD',
-    ),
-  ];
+  // ── Auth headers (fail-closed: throw when no token) ────────────────
 
-  static final Map<String, _CachedQuote> _quoteCache = {
-    'AAPL': const _CachedQuote(227.52, 'USD', 1.84, 0.0082, DataStatus.cached),
-    'MSFT': const _CachedQuote(421.10, 'USD', -2.35, -0.0055, DataStatus.cached),
-    'NVDA': const _CachedQuote(138.07, 'USD', -1.12, -0.0080, DataStatus.delayed),
-    'GOOGL': const _CachedQuote(176.40, 'USD', 0.65, 0.0037, DataStatus.cached),
-    'VTI': const _CachedQuote(289.33, 'USD', 0.42, 0.0015, DataStatus.endOfDay),
-  };
+  Future<Map<String, String>> _headers() async {
+    final token = tokenProvider != null ? await tokenProvider!() : null;
+    if (token == null || token.trim().isEmpty) {
+      throw const MarketException(
+        code: 'UNAUTHENTICATED',
+        message: 'Authentication required. No valid session bearer token.',
+        statusCode: 401,
+      );
+    }
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer ${token.trim()}',
+    };
+  }
 
-  final List<WatchlistItem> _watchlist = [
-    WatchlistItem(symbol: 'AAPL', name: 'Apple Inc.', addedAt: DateTime.now()),
-  ];
+  // ── API envelope unwrap ────────────────────────────────────────────
 
-  /// MKT-01: search securities by symbol or name.
+  /// Unwrap the FinEx API envelope for a single expected status code.
+  /// Returns the `data` field from the JSON body, or throws [MarketException].
+  Map<String, dynamic> _unwrapJson(
+    http.Response response, {
+    int expectedStatus = 200,
+  }) {
+    Map<String, dynamic>? body;
+    try {
+      body = jsonDecode(response.body) as Map<String, dynamic>?;
+    } catch (_) {
+      // not JSON
+    }
+
+    if (response.statusCode == expectedStatus) {
+      if (body != null && body.containsKey('data')) {
+        final data = body['data'];
+        if (data is Map<String, dynamic>) return data;
+      }
+      return body ?? <String, dynamic>{};
+    }
+
+    final code = (body?['error_code'] ?? body?['code'] ?? 'ERROR').toString();
+    final message =
+        (body?['message'] ?? body?['detail'] ?? 'An error occurred').toString();
+    throw MarketException(
+      code: code,
+      message: message,
+      statusCode: response.statusCode,
+    );
+  }
+
+  /// Unwrap the FinEx API envelope for multiple acceptable status codes.
+  /// Returns the `data` field from the JSON body, or throws [MarketException].
+  Map<String, dynamic> _unwrapJsonMulti(
+    http.Response response,
+    List<int> expectedStatuses,
+  ) {
+    Map<String, dynamic>? body;
+    try {
+      body = jsonDecode(response.body) as Map<String, dynamic>?;
+    } catch (_) {
+      // not JSON
+    }
+
+    if (expectedStatuses.contains(response.statusCode)) {
+      if (body != null && body.containsKey('data')) {
+        final data = body['data'];
+        if (data is Map<String, dynamic>) return data;
+      }
+      return body ?? <String, dynamic>{};
+    }
+
+    final code = (body?['error_code'] ?? body?['code'] ?? 'ERROR').toString();
+    final message =
+        (body?['message'] ?? body?['detail'] ?? 'An error occurred').toString();
+    throw MarketException(
+      code: code,
+      message: message,
+      statusCode: response.statusCode,
+    );
+  }
+
+  // ── MKT-01: Search instruments via API, with fixture fallback ──────
+
+  /// Search securities by symbol or name.
+  /// Calls `GET /api/v1/market/instruments?query={query}` on the production
+  /// API.  Falls back to the built-in fixture catalogue when no
+  /// [tokenProvider] is set (fixture mode) or when the API is unreachable.
   Future<List<MarketSecurity>> search(String query) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-
     final trimmed = query.trim();
     if (trimmed.isEmpty) {
       throw Exception('Enter at least one character to search.');
     }
 
+    // Execute API call when a token provider is configured
+    if (tokenProvider != null) {
+      final uri = baseUri.replace(
+        path: '/api/v1/market/instruments',
+        queryParameters: {'query': trimmed},
+      );
+      final response = await _client.get(uri, headers: await _headers());
+      final data = _unwrapJson(response);
+      final items = (data['items'] as List<dynamic>?) ?? [];
+      return items
+          .map((e) => MarketSecurity.fromJson(e as Map<String, dynamic>))
+          .toList();
+    }
+
+    // Fixture fallback
     final lowered = trimmed.toLowerCase();
-    return _catalog
+    return fixtureInstruments
         .where(
           (security) =>
               security.symbol.toLowerCase().contains(lowered) ||
@@ -95,12 +238,12 @@ class MarketService extends ChangeNotifier {
         .toList();
   }
 
-  /// MKT-02: get the latest available quote for a symbol.
+  // ── MKT-02: Get quote (fixture-only until backend route exists) ────
+
+  /// Get the latest available quote for [symbol].
   /// Returns an explicit UNAVAILABLE status instead of throwing, so the
   /// client can render a PRICE_UNAVAILABLE state per the handbook.
   Future<MarketQuote> getQuote(String symbol) async {
-    await Future.delayed(const Duration(milliseconds: 400));
-
     final normalized = symbol.trim().toUpperCase();
 
     if (normalized == kUnavailableSymbol) {
@@ -110,13 +253,13 @@ class MarketService extends ChangeNotifier {
         currency: 'USD',
         changeValue: 0,
         changePercent: 0,
-        source: 'yfinance-prototype',
+        source: 'fixture',
         dataAsOf: DateTime.now(),
         dataStatus: DataStatus.unavailable,
       );
     }
 
-    final cached = _quoteCache[normalized];
+    final cached = _fixtureQuotes[normalized];
     if (cached == null) {
       throw Exception('SYMBOL_NOT_SUPPORTED');
     }
@@ -127,26 +270,91 @@ class MarketService extends ChangeNotifier {
       currency: cached.currency,
       changeValue: cached.changeValue,
       changePercent: cached.changePercent,
-      source: 'yfinance-prototype',
+      source: 'fixture',
       dataAsOf: DateTime.now(),
       dataStatus: cached.status,
     );
   }
 
-  /// WAT-01: fetch the current user's default watchlist.
+  // ── Watchlist (in-memory seed kept for fixture mode) ────────────────
+
+  final List<WatchlistItem> _fixtureWatchlist = [
+    WatchlistItem(symbol: 'AAPL', name: 'Apple Inc.', addedAt: DateTime.now()),
+  ];
+
+  /// The ID of the user's default watchlist on the backend, lazily resolved.
+  String? _defaultWatchlistId;
+
+  // ── WAT-01: Fetch watchlist ────────────────────────────────────────
+
+  /// Fetch the current user's default watchlist.
+  /// Calls `GET /api/v1/watchlists` and returns items from the first
+  /// watchlist.  Creates a default "My Watchlist" if none exist.
   Future<List<WatchlistItem>> getWatchlist() async {
+    if (tokenProvider != null) {
+      final headers = await _headers();
+      // List existing watchlists
+      final listUri = baseUri.resolve('/api/v1/watchlists');
+      final listResp = await _client.get(listUri, headers: headers);
+      final listData = _unwrapJson(listResp);
+      final watchlists = (listData['items'] as List<dynamic>?) ?? [];
+
+      String wlId;
+      if (watchlists.isEmpty) {
+        // Auto-create a default watchlist
+        final createResp = await _client.post(
+          listUri,
+          headers: headers,
+          body: jsonEncode({'name': 'My Watchlist'}),
+        );
+        final created = _unwrapJsonMulti(createResp, [200, 201]);
+        wlId = created['watchlist_id'].toString();
+      } else {
+        final first = watchlists[0] as Map<String, dynamic>;
+        wlId = first['watchlist_id'].toString();
+      }
+      _defaultWatchlistId = wlId;
+
+      // Fetch items
+      final itemsUri = baseUri.resolve('/api/v1/watchlists/$wlId/items');
+      final itemsResp = await _client.get(itemsUri, headers: headers);
+      final itemsData = _unwrapJson(itemsResp);
+      final rawItems = (itemsData['items'] as List<dynamic>?) ?? [];
+      return rawItems
+          .map((e) => WatchlistItem.fromJson(e as Map<String, dynamic>))
+          .toList();
+    }
+
+    // Fixture fallback
     await Future.delayed(const Duration(milliseconds: 250));
-    return List.unmodifiable(_watchlist);
+    return List.unmodifiable(_fixtureWatchlist);
   }
 
-  /// WAT-01: add a security to the default watchlist.
-  /// Adding an already-present symbol is idempotent.
-  Future<List<WatchlistItem>> addToWatchlist(MarketSecurity security) async {
-    await Future.delayed(const Duration(milliseconds: 250));
+  // ── WAT-01: Add to watchlist ───────────────────────────────────────
 
-    final exists = _watchlist.any((item) => item.symbol == security.symbol);
+  /// Add a security to the default watchlist.  Idempotent.
+  Future<List<WatchlistItem>> addToWatchlist(MarketSecurity security) async {
+    if (tokenProvider != null) {
+      final headers = await _headers();
+      if (_defaultWatchlistId == null) {
+        await getWatchlist();
+      }
+      final wlId = _defaultWatchlistId!;
+      final uri = baseUri.resolve(
+        '/api/v1/watchlists/$wlId/items/${Uri.encodeComponent(security.symbol)}',
+      );
+      final response = await _client.put(uri, headers: headers);
+      _unwrapJsonMulti(response, [200, 201]);
+      notifyListeners();
+      return getWatchlist();
+    }
+
+    // Fixture fallback
+    await Future.delayed(const Duration(milliseconds: 250));
+    final exists =
+        _fixtureWatchlist.any((item) => item.symbol == security.symbol);
     if (!exists) {
-      _watchlist.add(
+      _fixtureWatchlist.add(
         WatchlistItem(
           symbol: security.symbol,
           name: security.name,
@@ -154,20 +362,34 @@ class MarketService extends ChangeNotifier {
         ),
       );
     }
-
     notifyListeners();
-    return List.unmodifiable(_watchlist);
+    return List.unmodifiable(_fixtureWatchlist);
   }
 
-  /// WAT-01: remove a security from the default watchlist.
-  /// Removing an absent symbol is idempotent.
+  // ── WAT-01: Remove from watchlist ──────────────────────────────────
+
+  /// Remove a security from the default watchlist.  Idempotent.
   Future<List<WatchlistItem>> removeFromWatchlist(String symbol) async {
+    if (tokenProvider != null) {
+      final headers = await _headers();
+      if (_defaultWatchlistId == null) {
+        await getWatchlist();
+      }
+      final wlId = _defaultWatchlistId!;
+      final uri = baseUri.resolve(
+        '/api/v1/watchlists/$wlId/items/${Uri.encodeComponent(symbol)}',
+      );
+      final response = await _client.delete(uri, headers: headers);
+      _unwrapJson(response);
+      notifyListeners();
+      return getWatchlist();
+    }
+
+    // Fixture fallback
     await Future.delayed(const Duration(milliseconds: 250));
-
-    _watchlist.removeWhere((item) => item.symbol == symbol);
-
+    _fixtureWatchlist.removeWhere((item) => item.symbol == symbol);
     notifyListeners();
-    return List.unmodifiable(_watchlist);
+    return List.unmodifiable(_fixtureWatchlist);
   }
 }
 

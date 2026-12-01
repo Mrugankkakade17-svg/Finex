@@ -38,6 +38,8 @@ async def http_exception_handler(
         error_code = "NOT_FOUND"
     elif exc.status_code == 400:
         error_code = "BAD_REQUEST"
+    elif exc.status_code == 503:
+        error_code = "SERVICE_UNAVAILABLE"
 
     message = exc.detail if isinstance(exc.detail, str) else "HTTP request failed"
 

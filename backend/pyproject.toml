@@ -3,6 +3,7 @@ line-length = 100
 
 [tool.ruff.format]
 exclude = ["notebooks/*.ipynb"]
+line-ending = "lf"
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
@@ -11,3 +12,6 @@ select = ["E", "F", "I"]
 testpaths = ["tests"]
 pythonpath = [".", ".."]
 addopts = "--cov=app --cov-report=term-missing --cov-fail-under=70"
+markers = [
+    "postgres: requires a PostgreSQL database, optionally with pgvector",
+]

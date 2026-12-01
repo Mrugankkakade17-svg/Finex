@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
+import '../../../core/local_application/local_session.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/empty_view.dart';
@@ -9,14 +11,18 @@ import '../models/market_models.dart';
 import '../services/market_service.dart';
 
 class MarketPage extends StatefulWidget {
-  const MarketPage({super.key});
+  final LocalSession? session;
+  final MarketService? service;
+  final http.Client? client;
+
+  const MarketPage({super.key, this.session, this.service, this.client});
 
   @override
   State<MarketPage> createState() => _MarketPageState();
 }
 
 class _MarketPageState extends State<MarketPage> {
-  final _marketService = MarketService();
+  late MarketService _marketService;
   final _queryController = TextEditingController();
 
   bool _searchLoading = false;
@@ -29,7 +35,43 @@ class _MarketPageState extends State<MarketPage> {
   String? _quoteError;
   MarketQuote? _quote;
 
-  final Set<String> _watchlistSymbols = {'AAPL'};
+  final Set<String> _watchlistSymbols = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _initService();
+    _loadWatchlistSymbols();
+  }
+
+  void _initService() {
+    if (widget.service != null) {
+      _marketService = widget.service!;
+    } else if (widget.session != null || widget.client != null) {
+      _marketService = MarketService(
+        client: widget.client,
+        tokenProvider: widget.session != null
+            ? () async => widget.session!.getBearerToken()
+            : null,
+      );
+    } else {
+      _marketService = MarketService.fixture();
+    }
+  }
+
+  Future<void> _loadWatchlistSymbols() async {
+    try {
+      final items = await _marketService.getWatchlist();
+      if (!mounted) return;
+      setState(() {
+        _watchlistSymbols
+          ..clear()
+          ..addAll(items.map((item) => item.symbol));
+      });
+    } catch (_) {
+      // Non-blocking: search remains usable even if watchlist fetch fails.
+    }
+  }
 
   @override
   void dispose() {
@@ -57,14 +99,18 @@ class _MarketPageState extends State<MarketPage> {
 
     try {
       final found = await _marketService.search(query);
+      if (!mounted) return;
       setState(() => _results = found);
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _searchError = 'Search is temporarily unavailable.';
         _results = null;
       });
     } finally {
-      setState(() => _searchLoading = false);
+      if (mounted) {
+        setState(() => _searchLoading = false);
+      }
     }
   }
 
@@ -78,21 +124,35 @@ class _MarketPageState extends State<MarketPage> {
 
     try {
       final result = await _marketService.getQuote(security.symbol);
+      if (!mounted) return;
       setState(() => _quote = result);
     } catch (e) {
+      if (!mounted) return;
       setState(() => _quoteError = 'PRICE_UNAVAILABLE');
     } finally {
-      setState(() => _quoteLoading = false);
+      if (mounted) {
+        setState(() => _quoteLoading = false);
+      }
     }
   }
 
   Future<void> _addToWatchlist(MarketSecurity security) async {
-    final updated = await _marketService.addToWatchlist(security);
-    setState(() {
-      _watchlistSymbols
-        ..clear()
-        ..addAll(updated.map((item) => item.symbol));
-    });
+    try {
+      final updated = await _marketService.addToWatchlist(security);
+      if (!mounted) return;
+      setState(() {
+        _watchlistSymbols
+          ..clear()
+          ..addAll(updated.map((item) => item.symbol));
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to add security to watchlist right now.'),
+        ),
+      );
+    }
   }
 
   @override

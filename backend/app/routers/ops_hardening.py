@@ -1,49 +1,38 @@
 """
 Router for Sprint 7: Production Hardening, Observability, Feature Flags, and Release Preflight.
-Provides system health monitoring, circuit breaker status, and promotion gates.
+Provides system health monitoring, circuit breaker status, operational kill switches,
+and promotion gates.
 """
 
+from __future__ import annotations
+
+import logging
 import time
-from typing import Dict
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.auth.principal import Principal, get_current_principal, require_admin_role
 from app.core.responses import APIResponse
+from app.repositories.feature_flag_repository import (
+    get_feature_flag_repository,
+    is_flag_enabled,
+)
 from app.schemas.sprint7_ops_hardening import (
     DependencyHealth,
-    FeatureFlagStatus,
     ReleasePreflightCheck,
     SystemObservabilityReport,
 )
 
-router = APIRouter(prefix="/api/v1/ops", tags=["Sprint 7 - Production Hardening & Ops"])
+logger = logging.getLogger(__name__)
+
+router = APIRouter(
+    prefix="/api/v1/ops",
+    tags=["Sprint 7 - Production Hardening & Ops"],
+    dependencies=[Depends(get_current_principal)],
+)
 
 _START_TIME = time.time()
-
-_flags_db: Dict[str, FeatureFlagStatus] = {
-    "FEATURE_AI_ASSISTANT": FeatureFlagStatus(
-        flag_key="FEATURE_AI_ASSISTANT",
-        description="Enable Grounded RAG conversational learning assistant",
-        enabled=True,
-        owner="P6-AI-QA",
-        safe_fallback="Show static curriculum directory if disabled",
-    ),
-    "FEATURE_PAPER_TRADING": FeatureFlagStatus(
-        flag_key="FEATURE_PAPER_TRADING",
-        description="Simulated order placement and virtual balance ledger",
-        enabled=True,
-        owner="P2-API-Identity",
-        safe_fallback="Show read-only simulated holdings if disabled",
-    ),
-    "FEATURE_SPENDING_IMPORT": FeatureFlagStatus(
-        flag_key="FEATURE_SPENDING_IMPORT",
-        description="CSV upload for monthly spending categorization",
-        enabled=True,
-        owner="P3-Data-Quality",
-        safe_fallback="Manual transaction input only",
-    ),
-}
 
 
 @router.get("/observability", summary="System health, latency, dependencies, and active flags")
@@ -51,12 +40,14 @@ def get_observability_report(request: Request):
     correlation_id = getattr(request.state, "correlation_id", str(uuid4()))
     uptime = time.time() - _START_TIME
 
+    active_flags = get_feature_flag_repository().list_flags()
+
     report = SystemObservabilityReport(
         environment="dev-local",
         app_version="v1.0.0-rc7",
         uptime_seconds=round(uptime, 2),
         healthy=True,
-        active_feature_flags=list(_flags_db.values()),
+        active_feature_flags=active_flags,
         dependencies=[
             DependencyHealth(name="LakebasePostgres", status="HEALTHY", latency_ms=4.2),
             DependencyHealth(name="DeltaAnalytics", status="HEALTHY", latency_ms=12.5),
@@ -77,9 +68,11 @@ def get_observability_report(request: Request):
 @router.get("/flags", summary="List active feature flags")
 def list_feature_flags(request: Request):
     correlation_id = getattr(request.state, "correlation_id", str(uuid4()))
+    flags_data = [f.model_dump() for f in get_feature_flag_repository().list_flags()]
+
     return APIResponse.success(
         message="Feature flags retrieved",
-        data=[f.model_dump() for f in _flags_db.values()],
+        data=flags_data,
         correlation_id=correlation_id,
     )
 
@@ -87,15 +80,38 @@ def list_feature_flags(request: Request):
 @router.post(
     "/flags/{flag_key}/toggle", summary="Toggle feature flag state for emergency circuit breaking"
 )
-def toggle_flag(flag_key: str, enabled: bool, request: Request):
+def toggle_flag(
+    flag_key: str,
+    enabled: bool,
+    request: Request,
+    admin: Principal = Depends(require_admin_role),
+):
     correlation_id = getattr(request.state, "correlation_id", str(uuid4()))
-    if flag_key not in _flags_db:
+    previous_val = is_flag_enabled(flag_key)
+    try:
+        updated_status = get_feature_flag_repository().set_flag(
+            flag_key=flag_key, enabled=enabled, updated_by=admin.user_id
+        )
+    except KeyError:
+        logger.warning(
+            "Toggle rejected: unknown flag '%s' by admin user_id=%s correlation_id=%s",
+            flag_key,
+            admin.user_id,
+            correlation_id,
+        )
         raise HTTPException(status_code=404, detail="Feature flag not found.")
 
-    _flags_db[flag_key].enabled = enabled
+    logger.info(
+        "AUDIT: Feature flag '%s' toggled from %s to %s by admin user_id=%s (correlation_id=%s)",
+        flag_key,
+        previous_val,
+        enabled,
+        admin.user_id,
+        correlation_id,
+    )
     return APIResponse.success(
         message=f"Feature flag {flag_key} set to {enabled}",
-        data=_flags_db[flag_key].model_dump(),
+        data=updated_status.model_dump(),
         correlation_id=correlation_id,
     )
 

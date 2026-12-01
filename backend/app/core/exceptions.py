@@ -130,6 +130,23 @@ class ConfigurationError(FinExException):
         )
 
 
+class FeatureDisabledException(FinExException):
+    """An operational feature flag or kill switch has disabled this functionality."""
+
+    def __init__(
+        self,
+        feature_name: str = "Feature",
+        message: str | None = None,
+        error_code: str = "FEATURE_DISABLED",
+    ):
+        msg = message or f"{feature_name} is temporarily disabled by an administrator."
+        super().__init__(
+            message=msg,
+            error_code=error_code,
+            status_code=503,
+        )
+
+
 class CORSConfigurationError(ConfigurationError):
     def __init__(
         self,
@@ -184,6 +201,57 @@ class RateLimitExceededException(FinExException):
         )
 
 
+class DatabaseUnavailableException(FinExException):
+    """Raised when the database cannot be reached."""
+
+    def __init__(
+        self,
+        message: str = "Database is unavailable",
+        error_code: str = "DATABASE_UNAVAILABLE",
+        status_code: int = 503,
+    ):
+        super().__init__(
+            message=message,
+            error_code=error_code,
+            status_code=status_code,
+        )
+
+
+DatabaseError = DatabaseUnavailableException
+
+
+class ServiceUnavailableException(FinExException):
+    """Raised when an external dependency (such as Google JWKS service) is unavailable."""
+
+    def __init__(
+        self,
+        message: str = "Service is unavailable",
+        error_code: str = "SERVICE_UNAVAILABLE",
+        status_code: int = 503,
+    ):
+        super().__init__(
+            message=message,
+            error_code=error_code,
+            status_code=status_code,
+        )
+
+
+class LoginRateLimitExceededException(FinExException):
+    """Raised when consecutive failed login attempts exceed the allowed threshold."""
+
+    def __init__(
+        self,
+        message: str = "Too many failed login attempts. Please try again later.",
+        retry_after_seconds: int | None = None,
+    ):
+        super().__init__(
+            message=message,
+            error_code="RATE_LIMIT_EXCEEDED",
+            status_code=429,
+        )
+        self.retry_after_seconds = retry_after_seconds
+
+
 class SymbolNotFoundException(NotFoundException):
     """A requested market symbol is not available from the selected provider."""
 
@@ -191,4 +259,20 @@ class SymbolNotFoundException(NotFoundException):
         super().__init__(
             message=f"Market symbol '{symbol}' was not found.",
             error_code="MARKET_SYMBOL_NOT_FOUND",
+        )
+
+
+class SuitabilityException(FinExException):
+    """Raised when suitability, drift, or rebalance validation/computation fails."""
+
+    def __init__(
+        self,
+        message: str = "Suitability error",
+        error_code: str = "SUITABILITY_ERROR",
+        status_code: int = 400,
+    ):
+        super().__init__(
+            message=message,
+            error_code=error_code,
+            status_code=status_code,
         )
