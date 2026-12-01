@@ -8,6 +8,7 @@ connection strings.
 from __future__ import annotations
 
 import hashlib
+import inspect
 import io
 import sqlite3
 import sys
@@ -313,31 +314,41 @@ def _sha256(text: str) -> str:
 
 
 def _rollback_contract() -> str:
-    """Checksum every revision's rollback function plus the parent graph.
+    """Checksum every revision's rollback implementation plus the parent graph.
 
-    Alembic's offline downgrade of a merge revision picks one parent at random,
-    so that SQL text is not a stable artifact. The contract instead checks that
-    every revision defines downgrade() and that the parent links do not change.
+    Alembic's offline downgrade of a merge revision can pick one parent at random,
+    so rollback SQL is not necessarily a stable artifact. The contract therefore
+    checks the actual downgrade implementation and source location for every
+    revision, and verifies that the migration parent graph does not change.
     """
     lines: list[str] = []
     for revision in _script_directory().walk_revisions():
         downgrade = getattr(revision.module, "downgrade", None)
         if not callable(downgrade):
             raise RehearsalError("A migration is missing a rollback function.")
-        lines.append(f"{revision.revision}:downgrade")
+        try:
+            rollback_source = inspect.getsource(downgrade)
+        except (OSError, TypeError) as exc:
+            raise RehearsalError("A migration rollback implementation is unreadable.") from exc
+        lines.append(f"{revision.revision}:downgrade:{_sha256(rollback_source)}")
     return _sha256("\n".join(sorted(lines)) + "\n" + _graph_digest())
 
 
 def _sql_fingerprint(sql: str) -> str:
-    """Canonical hash of an SQL script that is order-invariant across index statements.
+    """Hash SQL while normalizing only independently ordered CREATE INDEX statements."""
+    lines = sql.splitlines(keepends=True)
+    index_positions: list[int] = []
+    index_lines: list[str] = []
+    for position, line in enumerate(lines):
+        stripped = line.strip().upper()
+        if stripped.startswith("CREATE INDEX ") or stripped.startswith("CREATE UNIQUE INDEX "):
+            index_positions.append(position)
+            index_lines.append(line)
 
-    Alembic's offline renderer visits parallel migration branches in insertion
-    order, which can vary between in-process calls when branch merges exist.
-    Sorting the non-empty lines before hashing removes that ordering noise while
-    still detecting any change to the actual SQL text.
-    """
-    lines = sorted(line.rstrip() for line in sql.splitlines() if line.strip())
-    return _sha256("\n".join(lines))
+    normalized = list(lines)
+    for position, line in zip(index_positions, sorted(index_lines), strict=True):
+        normalized[position] = line
+    return _sha256("".join(normalized))
 
 
 def migration_reproducibility() -> tuple[str, str, str, bool, bool]:

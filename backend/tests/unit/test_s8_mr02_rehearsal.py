@@ -10,6 +10,8 @@ import pytest
 from app.ops.s8_mr02_rehearsal import (
     OWNER_A,
     RehearsalError,
+    _rollback_contract,
+    _sql_fingerprint,
     alembic_head,
     bootstrap_clean,
     drill_rollback,
@@ -109,3 +111,33 @@ def test_restore_refuses_an_existing_destination(tmp_path: Path) -> None:
     with pytest.raises(RehearsalError, match="already exists"):
         sqlite_restore(backup, restored)
     assert restored.read_bytes() == b"keep"
+
+
+def test_sql_fingerprint_preserves_statement_order() -> None:
+    first = "CREATE TABLE alpha (id INTEGER);\nCREATE TABLE beta (id INTEGER);\n"
+    second = "CREATE TABLE beta (id INTEGER);\nCREATE TABLE alpha (id INTEGER);\n"
+
+    assert _sql_fingerprint(first) != _sql_fingerprint(second)
+
+
+def test_sql_fingerprint_normalizes_only_index_order() -> None:
+    first = (
+        "CREATE TABLE alpha (id INTEGER);\n"
+        "CREATE INDEX ix_alpha_id ON alpha (id);\n"
+        "CREATE INDEX ix_alpha_name ON alpha (name);\n"
+    )
+    second = (
+        "CREATE TABLE alpha (id INTEGER);\n"
+        "CREATE INDEX ix_alpha_name ON alpha (name);\n"
+        "CREATE INDEX ix_alpha_id ON alpha (id);\n"
+    )
+
+    assert _sql_fingerprint(first) == _sql_fingerprint(second)
+
+
+def test_rollback_contract_includes_migration_implementations() -> None:
+    first = _rollback_contract()
+    second = _rollback_contract()
+
+    assert len(first) == 64
+    assert first == second
