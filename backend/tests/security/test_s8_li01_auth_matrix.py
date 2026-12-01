@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -41,9 +42,11 @@ from app.repositories.spending_repository import spending_repository
 from app.repositories.user_repository import user_repository
 from app.repositories.watchlist_repository import WatchlistRepository
 from app.routers import market as market_router
+from app.routers import users as users_router
 from app.routers import watchlists as watchlists_router
 from app.routers.paper import get_paper_trading_service
 from app.routers.twin import get_twin_service
+from app.services import profile_service
 from app.services.paper_trading_service import PaperTradingService
 from app.services.portfolio_service import portfolio_service
 from app.services.twin_service import TwinService
@@ -107,6 +110,12 @@ def token_b() -> str:
 @pytest.fixture(scope="module")
 def token_admin() -> str:
     return _make_token(ADMIN_ID, roles=["user", "admin"])
+
+
+@pytest.fixture
+def memory_user_repositories(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(users_router, "user_repository", user_repository)
+    monkeypatch.setattr(profile_service, "user_repository", user_repository)
 
 
 # ---------------------------------------------------------------------------
@@ -258,7 +267,7 @@ def test_anonymous_rejected_on_auth_required_routes(
 # ---------------------------------------------------------------------------
 
 
-def test_user_b_cannot_read_user_a_profile(token_b: str) -> None:
+def test_user_b_cannot_read_user_a_profile(token_b: str, memory_user_repositories: None) -> None:
     """user_b requesting user_a's /users/{id} must get 404 (enforced by user isolation)."""
     _seed_users()
     resp = client.get(f"/api/v1/users/{USER_A_ID}", headers=_auth(token_b))
@@ -268,7 +277,7 @@ def test_user_b_cannot_read_user_a_profile(token_b: str) -> None:
     )
 
 
-def test_user_a_can_read_own_profile(token_a: str) -> None:
+def test_user_a_can_read_own_profile(token_a: str, memory_user_repositories: None) -> None:
     """user_a can retrieve their own /users/{id}."""
     _seed_users()
     resp = client.get(f"/api/v1/users/{USER_A_ID}", headers=_auth(token_a))
@@ -378,7 +387,9 @@ def test_user_b_privacy_consent_is_isolated(token_a: str, token_b: str) -> None:
     assert revoked_b.json()["data"]["audit_history"][0]["consent_version"] == ("user-b-consent.v1")
 
 
-def test_profile_mutations_are_user_scoped(token_a: str, token_b: str) -> None:
+def test_profile_mutations_are_user_scoped(
+    token_a: str, token_b: str, memory_user_repositories: None
+) -> None:
     """Each identity can mutate its own profile without changing the other profile."""
     _seed_users()
     initial_a = client.get("/api/v1/users/me/profile", headers=_auth(token_a))
@@ -424,6 +435,13 @@ def test_owned_resource_isolation_for_spending_alerts_watchlists_and_portfolios(
     from app.services.portfolio_service import portfolio_service
 
     monkeypatch.setattr(spending_repository, "db_path", tmp_path / "matrix-spending.sqlite3")
+    watchlist_repository = WatchlistRepository(tmp_path / "matrix-isolation-watchlists.sqlite3")
+    watchlist_service = WatchlistService(watchlist_repository)
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        watchlists_router._get_service,
+        lambda: watchlist_service,
+    )
 
     transactions_a = spending_repository.list_transactions(str(USER_A_ID))
     transactions_b = spending_repository.list_transactions(str(USER_B_ID))
@@ -462,16 +480,17 @@ def test_owned_resource_isolation_for_spending_alerts_watchlists_and_portfolios(
         == status.HTTP_404_NOT_FOUND
     )
 
+    watchlist_name = f"User A private {uuid.uuid4().hex[:8]}"
     watchlist_resp = client.post(
         "/api/v1/watchlists",
-        json={"name": "User A private watchlist"},
+        json={"name": watchlist_name},
         headers=_auth(token_a),
     )
-    assert watchlist_resp.status_code == status.HTTP_201_CREATED
+    assert watchlist_resp.status_code == status.HTTP_201_CREATED, watchlist_resp.text
     watchlist_id = watchlist_resp.json()["data"]["watchlist_id"]
     own_watchlist = client.get(f"/api/v1/watchlists/{watchlist_id}", headers=_auth(token_a))
     assert own_watchlist.status_code == status.HTTP_200_OK
-    assert own_watchlist.json()["data"]["name"] == "User A private watchlist"
+    assert own_watchlist.json()["data"]["name"] == watchlist_name
     assert (
         client.get(f"/api/v1/watchlists/{watchlist_id}", headers=_auth(token_b)).status_code
         == status.HTTP_404_NOT_FOUND
@@ -907,8 +926,26 @@ def local_matrix_personas(
         local_client.close()
 
 
+@pytest.fixture(scope="module")
+def matrix_client() -> Iterator[TestClient]:
+    matrix_app = create_app(
+        Settings(
+            app_persistence="sqlite",
+            rate_limit_requests_per_window=100_000,
+            auth_rate_limit_requests_per_window=10_000,
+        )
+    )
+    with TestClient(matrix_app, raise_server_exceptions=False) as test_client:
+        yield test_client
+
+
 @pytest.fixture
-def paper_matrix_dependencies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def paper_matrix_dependencies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, matrix_client: TestClient
+) -> Iterator[TestClient]:
+    matrix_app = matrix_client.app
+    monkeypatch.setattr(users_router, "user_repository", user_repository)
+    monkeypatch.setattr(profile_service, "user_repository", user_repository)
     repository = MemoryPaperTradingRepository()
     service = PaperTradingService(
         repository,
@@ -920,13 +957,13 @@ def paper_matrix_dependencies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         clock=lambda: datetime(2026, 11, 23, 15, 0, tzinfo=timezone.utc),
         market_open=lambda _exchange, _now: True,
     )
-    app.dependency_overrides[get_paper_trading_service] = lambda: service
-    app.dependency_overrides[get_twin_service] = lambda: TwinService(
+    matrix_app.dependency_overrides[get_paper_trading_service] = lambda: service
+    matrix_app.dependency_overrides[get_twin_service] = lambda: TwinService(
         portfolio_source=portfolio_service,
         paper_source=service,
         spending_source=spending_repository,
     )
-    app.dependency_overrides[watchlists_router._get_service] = lambda: WatchlistService(
+    matrix_app.dependency_overrides[watchlists_router._get_service] = lambda: WatchlistService(
         WatchlistRepository(tmp_path / "matrix-watchlists.sqlite3")
     )
 
@@ -946,11 +983,11 @@ def paper_matrix_dependencies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(market_router, "execute_query", execute_matrix_query)
     try:
-        yield
+        yield matrix_client
     finally:
-        app.dependency_overrides.pop(get_paper_trading_service, None)
-        app.dependency_overrides.pop(get_twin_service, None)
-        app.dependency_overrides.pop(watchlists_router._get_service, None)
+        matrix_app.dependency_overrides.pop(get_paper_trading_service, None)
+        matrix_app.dependency_overrides.pop(get_twin_service, None)
+        matrix_app.dependency_overrides.pop(watchlists_router._get_service, None)
 
 
 def _fresh_local_headers(local_client: TestClient, alias: str) -> dict[str, str]:
@@ -1380,13 +1417,13 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
     token_b: str,
     token_admin: str,
     local_matrix_personas: tuple[TestClient, dict[str, str]],
-    paper_matrix_dependencies: None,
+    paper_matrix_dependencies: TestClient,
 ) -> None:
     """Exercise all four actors against every registered method/path."""
     _seed_users()
     local_client, personas = local_matrix_personas
-    openapi = app.openapi()
-    route_client = local_client if path.startswith("/api/v1/local-") else client
+    openapi = paper_matrix_dependencies.app.openapi()
+    route_client = local_client if path.startswith("/api/v1/local-") else paper_matrix_dependencies
     operation = openapi.get("paths", {}).get(path, {}).get(method.lower(), {})
     request_path = _route_path(path)
     actor_tokens = {
@@ -1406,7 +1443,7 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
     owned_watchlists: dict[str, str] = {}
     if path.startswith("/api/v1/watchlists/{watchlist_id}"):
         for actor in ("user_a", "user_b", "admin"):
-            created = client.post(
+            created = paper_matrix_dependencies.post(
                 "/api/v1/watchlists",
                 json={"name": f"Matrix {actor}"},
                 headers=actor_headers[actor],
@@ -1415,7 +1452,7 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
                 f"Could not seed {actor}'s watchlist: {created.status_code} {created.text}"
             )
             owned_watchlists[actor] = created.json()["data"]["watchlist_id"]
-        cross_user = client.get(
+        cross_user = paper_matrix_dependencies.get(
             f"/api/v1/watchlists/{owned_watchlists['user_a']}",
             headers=actor_headers["user_b"],
         )
@@ -1587,7 +1624,9 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
             if path.endswith("/toggle"):
                 assert response.json().get("success") is True
                 assert response.json()["data"]["enabled"] is True
-                flags_response = client.get("/api/v1/ops/flags", headers=_auth(token_admin))
+                flags_response = paper_matrix_dependencies.get(
+                    "/api/v1/ops/flags", headers=_auth(token_admin)
+                )
                 assert flags_response.status_code == status.HTTP_200_OK
                 flags = flags_response.json()["data"]
                 assert (
@@ -1598,7 +1637,9 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
                 )
             else:
                 signer = response.json()["stakeholder_name"]
-                signoffs = client.get("/api/v1/release/uat-signoffs", headers=_auth(token_admin))
+                signoffs = paper_matrix_dependencies.get(
+                    "/api/v1/release/uat-signoffs", headers=_auth(token_admin)
+                )
                 assert signoffs.status_code == status.HTTP_200_OK
                 assert any(item["stakeholder_name"] == signer for item in signoffs.json())
             continue
