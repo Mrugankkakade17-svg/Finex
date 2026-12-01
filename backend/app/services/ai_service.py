@@ -1219,6 +1219,16 @@ class AIService:
         5. Unsupported Claim Filtering (AC 2).
         6. Response Construction & Fail-Safe Fallbacks.
         """
+        from app.core.exceptions import FeatureDisabledException
+        from app.repositories.feature_flag_repository import is_flag_enabled
+
+        if not is_flag_enabled("FEATURE_AI_ASSISTANT"):
+            raise FeatureDisabledException(
+                feature_name="AI Assistant",
+                message="AI assistant is temporarily unavailable: disabled by administrator.",
+                error_code="FEATURE_DISABLED",
+            )
+
         conv_id = conversation_id or f"conv-{uuid4().hex}"
         msg_id = f"msg-{uuid4().hex}"
 
