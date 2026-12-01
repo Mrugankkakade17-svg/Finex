@@ -217,7 +217,9 @@ def inspect_schema(connection: sqlite3.Connection) -> int:
         3: EXPECTED_S3_OBJECTS,
         4: EXPECTED_S4_OBJECTS,
     }[version]
-    if objects != expected:
+    # Other FinEx repositories share settings.local_db_path, so verify all owned
+    # local objects match without rejecting sibling application tables.
+    if any(objects.get(name) != definition for name, definition in expected.items()):
         raise LocalStoreUnavailable()
     return version
 
