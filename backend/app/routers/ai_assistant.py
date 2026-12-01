@@ -55,6 +55,13 @@ def chat_ai(
             correlation_id=correlation_id,
         )
 
+    if response.intent == "REFUSAL_UNSUPPORTED":
+        return APIResponse.success(
+            message="AI response: claims unsupported by verified curriculum",
+            data=response.model_dump(),
+            correlation_id=correlation_id,
+        )
+
     return APIResponse.success(
         message="Grounded AI response generated",
         data=response.model_dump(),
