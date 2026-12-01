@@ -658,6 +658,141 @@ class AlertRepository:
             )
         return events
 
+    def persist_event_once(
+        self,
+        *,
+        user_id: str,
+        event_id: str,
+        rule_id: str,
+        dedupe_key: str,
+        event_type: str,
+        payload: dict[str, object],
+        created_at: datetime,
+    ) -> bool:
+        """Store a deduplicated event and its in-app notification atomically."""
+        if not user_id or not event_id or not rule_id or not dedupe_key:
+            raise ValueError("Alert event ownership and identity fields are required")
+        event_time = created_at.isoformat()
+        notification_title = str(payload.get("rule_name") or f"{event_type.title()} alert")
+        target = str(payload.get("target") or payload.get("symbol") or "Alert condition")
+        observed = payload.get("observed_value", "threshold met")
+        operator = str(payload.get("operator") or "")
+        threshold = payload.get("threshold")
+        comparison = f" {operator} {threshold}" if operator and threshold is not None else ""
+        notification_body = f"{target}: observed {observed}{comparison}."
+
+        if self.settings.app_persistence == "postgresql" and self.settings.app_database_url:
+            from sqlalchemy import create_engine, text
+
+            engine = create_engine(
+                self.settings.app_database_url.replace("postgresql+asyncpg://", "postgresql://")
+            )
+            try:
+                with engine.begin() as connection:
+                    connection.execute(
+                        text(
+                            "INSERT INTO finex.alert_preferences (user_id) VALUES (:user_id) "
+                            "ON CONFLICT (user_id) DO NOTHING"
+                        ),
+                        {"user_id": user_id},
+                    )
+                    preferences = connection.execute(
+                        text(
+                            "SELECT in_app_enabled FROM finex.alert_preferences "
+                            "WHERE user_id=:user_id"
+                        ),
+                        {"user_id": user_id},
+                    ).scalar_one()
+                    inserted = connection.execute(
+                        text(
+                            "INSERT INTO finex.alert_events "
+                            "(user_id, event_id, rule_id, dedupe_key, event_type, payload, "
+                            "created_at) "
+                            "VALUES (:user_id, :event_id, :rule_id, :dedupe_key, :event_type, "
+                            "CAST(:payload AS jsonb), :created_at) "
+                            "ON CONFLICT (user_id, dedupe_key) DO NOTHING RETURNING event_id"
+                        ),
+                        {
+                            "user_id": user_id,
+                            "event_id": event_id,
+                            "rule_id": rule_id,
+                            "dedupe_key": dedupe_key,
+                            "event_type": event_type,
+                            "payload": json.dumps(payload, sort_keys=True, separators=(",", ":")),
+                            "created_at": created_at,
+                        },
+                    ).first()
+                    if inserted is None:
+                        return False
+                    if preferences:
+                        connection.execute(
+                            text(
+                                "INSERT INTO finex.alerts "
+                                "(user_id, notification_id, rule_id, title, body, severity, "
+                                "created_at) "
+                                "VALUES (:user_id, :notification_id, :rule_id, :title, :body, "
+                                "'WARNING', :created_at)"
+                            ),
+                            {
+                                "user_id": user_id,
+                                "notification_id": event_id,
+                                "rule_id": rule_id,
+                                "title": notification_title,
+                                "body": notification_body,
+                                "created_at": created_at,
+                            },
+                        )
+                    return True
+            finally:
+                engine.dispose()
+
+        with self._sqlite_connection() as connection:
+            with connection:
+                connection.execute(
+                    "INSERT INTO alert_preferences (user_id, updated_at) VALUES (?, ?) "
+                    "ON CONFLICT(user_id) DO NOTHING",
+                    (user_id, event_time),
+                )
+                preferences = connection.execute(
+                    "SELECT in_app_enabled FROM alert_preferences WHERE user_id=?", (user_id,)
+                ).fetchone()
+                inserted = connection.execute(
+                    """
+                    INSERT INTO alert_events (
+                        user_id, event_id, rule_id, dedupe_key, event_type, payload, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(user_id, dedupe_key) DO NOTHING
+                    """,
+                    (
+                        user_id,
+                        event_id,
+                        rule_id,
+                        dedupe_key,
+                        event_type,
+                        json.dumps(payload, sort_keys=True, separators=(",", ":")),
+                        event_time,
+                    ),
+                )
+                if inserted.rowcount == 0:
+                    return False
+                if preferences is not None and bool(preferences["in_app_enabled"]):
+                    connection.execute(
+                        """
+                        INSERT INTO alerts (
+                            user_id, notification_id, rule_id, title, body, severity, created_at
+                        ) VALUES (?, ?, ?, ?, ?, 'WARNING', ?)
+                        """,
+                        (
+                            user_id,
+                            event_id,
+                            rule_id,
+                            notification_title,
+                            notification_body,
+                            event_time,
+                        ),
+                    )
+            return True
+
     def list_notifications(self, user_id: str) -> list[NotificationItem]:
         if not user_id:
             return []

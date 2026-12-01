@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -86,6 +87,14 @@ def test_alert_rule_patch_is_partial_and_owner_scoped(
         ).status_code
         == 422
     )
+    assert (
+        client.patch(
+            "/api/v1/alerts/rules/rule-a",
+            headers=_headers("user-a"),
+            json={"unexpected": True},
+        ).status_code
+        == 422
+    )
 
 
 def test_notification_preferences_default_patch_and_restart_are_user_scoped(
@@ -113,6 +122,14 @@ def test_notification_preferences_default_patch_and_restart_are_user_scoped(
     assert restarted.get_preferences("user-b").push_enabled is False
     assert (
         client.patch("/api/v1/alerts/preferences", headers=_headers("user-a"), json={}).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            "/api/v1/alerts/preferences",
+            headers=_headers("user-a"),
+            json={"unexpected": True},
+        ).status_code
         == 422
     )
 
@@ -176,8 +193,57 @@ def test_alert_events_are_paginated_filtered_and_private_to_the_owner(
     )
 
 
+def test_new_events_create_deduplicated_persistent_notifications(
+    alert_client: tuple[TestClient, AlertRepository],
+) -> None:
+    _client, repository = alert_client
+    repository.create_rule("user-a", _rule("rule-a"))
+    event = {
+        "user_id": "user-a",
+        "event_id": "event-a1",
+        "rule_id": "rule-a",
+        "dedupe_key": "price:AAPL:201",
+        "event_type": "price",
+        "payload": {
+            "rule_name": "AAPL threshold",
+            "target": "AAPL",
+            "operator": "GT",
+            "threshold": 200.0,
+            "observed_value": 201.0,
+        },
+        "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+    }
+    assert repository.persist_event_once(**event) is True
+    assert repository.persist_event_once(**event) is False
+    notifications = repository.list_notifications("user-a")
+    notification = next(item for item in notifications if item.notification_id == "event-a1")
+    assert notification.title == "AAPL threshold"
+    assert "observed 201.0" in notification.body
+    assert notification.is_read is False
+
+    repository.update_preferences("user-a", {"in_app_enabled": False})
+    disabled_event = {**event, "event_id": "event-a2", "dedupe_key": "price:AAPL:202"}
+    assert repository.persist_event_once(**disabled_event) is True
+    assert all(
+        item.notification_id != "event-a2" for item in repository.list_notifications("user-a")
+    )
+
+
 def test_alert_rule_patch_schema_rejects_empty_and_null_payloads() -> None:
     with pytest.raises(ValidationError):
         AlertRulePatch.model_validate({})
     with pytest.raises(ValidationError):
         AlertRulePatch.model_validate({"cooldown_minutes": None})
+
+
+def test_alert_rule_and_preference_routes_require_authentication(
+    alert_client: tuple[TestClient, AlertRepository],
+) -> None:
+    client, _repository = alert_client
+    responses = (
+        client.get("/api/v1/alerts/preferences"),
+        client.patch("/api/v1/alerts/preferences", json={"push_enabled": True}),
+        client.get("/api/v1/alerts/events"),
+        client.patch("/api/v1/alerts/rules/rule-a", json={"is_active": False}),
+    )
+    assert [response.status_code for response in responses] == [401, 401, 401, 401]

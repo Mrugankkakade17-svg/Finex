@@ -2,7 +2,7 @@
 
 from typing import Any, List, Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 IntentType = Literal[
     "CONCEPT_EDUCATION",
@@ -65,6 +65,8 @@ class AlertRuleCreate(BaseModel):
 
 
 class AlertRulePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     rule_name: Optional[str] = Field(default=None, min_length=2, max_length=80)
     condition_type: Optional[
         Literal["PRICE_THRESHOLD", "PCT_CHANGE", "CONCENTRATION_LIMIT", "GOAL_OFF_TRACK"]
@@ -88,6 +90,8 @@ class AlertRulePatch(BaseModel):
 
 
 class NotificationPreferencesPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     in_app_enabled: Optional[bool] = None
     push_enabled: Optional[bool] = None
     email_enabled: Optional[bool] = None
