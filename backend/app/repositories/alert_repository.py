@@ -486,13 +486,13 @@ class AlertRepository:
 
         with self._sqlite_connection() as connection:
             with connection:
-                updated = connection.execute(
+                sqlite_updated = connection.execute(
                     "UPDATE alert_rules SET "
                     + ", ".join(f"{field}=?" for field in changes)
                     + " WHERE user_id=? AND rule_id=?",
                     tuple(changes.values()) + (user_id, rule_id),
                 )
-                if updated.rowcount == 0:
+                if sqlite_updated.rowcount == 0:
                     return None
             row = connection.execute(
                 "SELECT * FROM alert_rules WHERE user_id=? AND rule_id=?",
@@ -756,7 +756,7 @@ class AlertRepository:
                 preferences = connection.execute(
                     "SELECT in_app_enabled FROM alert_preferences WHERE user_id=?", (user_id,)
                 ).fetchone()
-                inserted = connection.execute(
+                sqlite_inserted = connection.execute(
                     """
                     INSERT INTO alert_events (
                         user_id, event_id, rule_id, dedupe_key, event_type, payload, created_at
@@ -773,7 +773,7 @@ class AlertRepository:
                         event_time,
                     ),
                 )
-                if inserted.rowcount == 0:
+                if sqlite_inserted.rowcount == 0:
                     return False
                 if preferences is not None and bool(preferences["in_app_enabled"]):
                     connection.execute(
