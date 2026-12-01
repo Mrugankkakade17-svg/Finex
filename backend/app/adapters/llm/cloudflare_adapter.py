@@ -224,7 +224,7 @@ class CloudflareLLMAdapter(LLMProvider):
                 provider="cloudflare",
             )
 
-        data = resp.json()
+        data = SchemaValidator.parse_http_json_body(resp, provider="cloudflare")
         # Cloudflare response format check
         if data.get("success") is False:
             errors = data.get("errors", [])

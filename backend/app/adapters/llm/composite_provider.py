@@ -131,19 +131,36 @@ class CompositeLLMProvider(LLMProvider):
         PII, and raw prompt/response payloads never leak into logs or telemetry.
         """
         msg = str(exc)
-        # Redact Authorization header / Bearer tokens
+        # Redact Authorization header, x-goog-api-key, Bearer, and JWT tokens
         msg = re.sub(
             r"(?i)authorization:\s*(?:bearer\s+)?[^\s]+",
             "Authorization: [REDACTED]",
             msg,
         )
+        msg = re.sub(
+            r"(?i)x-goog-api-key:\s*[^\s]+",
+            "x-goog-api-key: [REDACTED]",
+            msg,
+        )
+        msg = re.sub(
+            r"(?i)\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password|passwd)\s*[:=]\s*['\"]?[^\s'\"]+['\"]?",
+            "[REDACTED_SECRET]",
+            msg,
+        )
         msg = re.sub(r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]+", "[REDACTED_BEARER_TOKEN]", msg)
-        # Redact Google Gemini API keys
+        msg = re.sub(
+            r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}",
+            "[REDACTED_JWT]",
+            msg,
+        )
+        # Redact Google Gemini, Groq, and generic sk- API keys
         msg = re.sub(r"AIza[0-9A-Za-z_\-]{20,}", "[REDACTED_GEMINI_KEY]", msg)
-        # Redact Groq API keys
-        msg = re.sub(r"gsk_[0-9A-Za-z_]{20,}", "[REDACTED_GROQ_KEY]", msg)
-        # Redact emails and phone numbers
+        msg = re.sub(r"gsk_[0-9A-Za-z_]{16,}", "[REDACTED_GROQ_KEY]", msg)
+        msg = re.sub(r"\bsk-[A-Za-z0-9_\-]{16,}", "[REDACTED_API_KEY]", msg)
+        # Redact emails, PAN, Aadhaar, and phone numbers
         msg = re.sub(r"[\w\.-]+@[\w\.-]+\.\w+", "[REDACTED_EMAIL]", msg)
+        msg = re.sub(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b", "[REDACTED_PAN]", msg)
+        msg = re.sub(r"\b[2-9]\d{3}[-\s]\d{4}[-\s]\d{4}\b", "[REDACTED_AADHAAR]", msg)
         msg = re.sub(
             r"(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}",
             "[REDACTED_PHONE]",

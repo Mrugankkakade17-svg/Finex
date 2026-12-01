@@ -36,6 +36,9 @@ PROHIBITED_PHRASES: tuple[str, ...] = (
 )
 
 
+DEFAULT_MAX_RAW_RESPONSE_CHARS = 262_144
+
+
 def _compile_phrase(phrase: str) -> re.Pattern[str]:
     # Normalize hyphens so 'risk-free', 'risk - free', and 'risk free' match
     phrase = phrase.replace("-", " - ")
@@ -71,15 +74,50 @@ class SchemaValidator:
         return cleaned
 
     @classmethod
+    def parse_http_json_body(
+        cls,
+        response: Any,
+        *,
+        provider: str = "unknown",
+        max_chars: int = DEFAULT_MAX_RAW_RESPONSE_CHARS,
+    ) -> dict[str, Any]:
+        """Parse an HTTP response JSON object with size bounding and structured error mapping."""
+        raw_text = getattr(response, "text", None)
+        if isinstance(raw_text, str) and len(raw_text) > max_chars:
+            raise SchemaValidationError(
+                f"LLM HTTP response exceeded max allowed size ({max_chars} chars)",
+                provider=provider,
+            )
+        try:
+            data = response.json()
+        except Exception as exc:
+            raise SchemaValidationError(
+                f"Failed to parse HTTP response body as JSON: {exc}",
+                provider=provider,
+            ) from exc
+        if not isinstance(data, dict):
+            raise SchemaValidationError(
+                f"LLM HTTP response JSON must be an object, received {type(data).__name__}",
+                provider=provider,
+            )
+        return data
+
+    @classmethod
     def parse_and_validate(
         cls,
         raw_text_or_dict: str | dict[str, Any],
         schema_ref: str,
         *,
         provider: str = "unknown",
+        max_chars: int = DEFAULT_MAX_RAW_RESPONSE_CHARS,
     ) -> dict[str, Any]:
         """Parse raw text or dict, verify compliance guardrails, and validate against schema_ref."""
         if isinstance(raw_text_or_dict, str):
+            if len(raw_text_or_dict) > max_chars:
+                raise SchemaValidationError(
+                    f"LLM output exceeded max allowed size ({max_chars} chars)",
+                    provider=provider,
+                )
             cleaned = cls.clean_json_text(raw_text_or_dict)
             try:
                 data = json.loads(cleaned)

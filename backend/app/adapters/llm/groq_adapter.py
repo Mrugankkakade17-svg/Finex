@@ -222,7 +222,7 @@ class GroqLLMAdapter(LLMProvider):
                 provider="groq",
             )
 
-        data = resp.json()
+        data = SchemaValidator.parse_http_json_body(resp, provider="groq")
         try:
             choices = data.get("choices", [])
             if not choices:

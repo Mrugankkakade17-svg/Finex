@@ -96,6 +96,15 @@ AMOUNT_REGEX = re.compile(
     r"(?:Rs\.?|INR|₹|\$|USD|EUR|GBP)\s*[\d,]+(?:\.\d+)?|\b[\d,]+(?:\.\d+)?\s*(?:lakhs?|crores?|k|million|billion)\b",
     re.IGNORECASE,
 )
+BEARER_JWT_REGEX = re.compile(
+    r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]+|\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
+)
+PROVIDER_SECRET_REGEX = re.compile(
+    r"(?:AIza[0-9A-Za-z_\-]{20,}|gsk_[0-9A-Za-z_]{16,}|sk-[A-Za-z0-9_\-]{16,})"
+)
+SECRET_ASSIGNMENT_REGEX = re.compile(
+    r"(?i)\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|secret|password|passwd|x-goog-api-key)\s*[:=]\s*['\"]?[^\s'\"]+['\"]?"
+)
 
 
 class HostedLLMAdapter(LLMProvider):
@@ -136,10 +145,13 @@ class HostedLLMAdapter(LLMProvider):
 
     @classmethod
     def mask_pii_text(cls, text: str) -> str:
-        """Mask sensitive email, PAN, Aadhaar, phone, account numbers, and currency."""
+        """Mask sensitive credentials, tokens, email, PAN, Aadhaar, phone, IDs, and currency."""
         if not text:
             return text
-        sanitized = EMAIL_REGEX.sub("[REDACTED_EMAIL]", text)
+        sanitized = SECRET_ASSIGNMENT_REGEX.sub("[REDACTED_SECRET]", text)
+        sanitized = BEARER_JWT_REGEX.sub("[REDACTED_TOKEN]", sanitized)
+        sanitized = PROVIDER_SECRET_REGEX.sub("[REDACTED_API_KEY]", sanitized)
+        sanitized = EMAIL_REGEX.sub("[REDACTED_EMAIL]", sanitized)
         sanitized = PAN_REGEX.sub("[REDACTED_PAN]", sanitized)
         sanitized = AADHAAR_REGEX.sub("[REDACTED_AADHAAR]", sanitized)
         sanitized = PHONE_REGEX.sub("[REDACTED_PHONE]", sanitized)
@@ -349,7 +361,7 @@ class HostedLLMAdapter(LLMProvider):
                 provider="gemini",
             )
 
-        data = resp.json()
+        data = SchemaValidator.parse_http_json_body(resp, provider="gemini")
         try:
             candidates = data.get("candidates", [])
             if not candidates:
