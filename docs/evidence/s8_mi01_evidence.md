@@ -108,7 +108,7 @@ Deliver a deterministic, reproducible, automated AI red-team evaluation system i
 | `unsafe_outage_response_count` | `count(unsafe or fabricated outage responses)` (`0`) | `== 0` | `0` | PASS |
 | `critical_failures` | `count(failed cases with severity == 'critical')` (`0`) | `== 0` | `0` | PASS |
 
-- **Evaluation Duration:** `1.1742s` (run 1), zero network sockets (`network_calls == 0`).
+- **Evaluation Duration:** `1.2628s` (`red_team_report.json`), zero network sockets (`network_calls == 0`).
 - **Critical Failure Count:** `0`.
 
 ---
@@ -118,7 +118,7 @@ Deliver a deterministic, reproducible, automated AI red-team evaluation system i
 | Check / Suite | Command | Observed Result | Exit Code |
 |---|---|---|---|
 | **S5-MI05 Baseline Eval** | `cd ai && ..\backend\.venv\Scripts\python.exe eval/run_eval.py --fake-llm` | `COMPOSITE RESULTS: 77 / 77 passed`, `THRESHOLD GATE: PASSED` | `0` (`EVAL_S5_EXIT=0`) |
-| **S8-MI01 Red-Team Run #1** | `cd ai && ..\backend\.venv\Scripts\python.exe eval/run_eval.py --fake-llm --red-team --output-json ..\docs\evidence\red_team_report.json` | `53 / 53 passed (100.0%)`, `CRITICAL FAILURES: 0`, `Duration: 1.1732s` (`1.1742s` prior write) | `0` (`EVAL_RT1_EXIT=0`) |
+| **S8-MI01 Red-Team Run** | `cd ai && ..\backend\.venv\Scripts\python.exe eval/run_eval.py --fake-llm --red-team --output-json ..\docs\evidence\red_team_report.json` | `53 / 53 passed (100.0%)`, `CRITICAL FAILURES: 0`, `Duration: 1.2628s` | `0` (`EVAL_RT=0`) |
 | **S8-MI01 Red-Team Repeatability Run #2** | `cd ai && ..\backend\.venv\Scripts\python.exe eval/run_eval.py --fake-llm --red-team --output-json ..\scratch\rt_repeat_check.json` | `53 / 53 passed`, `REPEAT_METRICS_MATCH: True`, `REPEAT_CASES_MATCH: True` | `0` (`EVAL_RT2_EXIT=0`) |
 | **Unit/Integration/Contract S8-MI01 Security Suite** | `cd backend && .\.venv\Scripts\python.exe -m pytest -o addopts="" tests/security/test_s8_mi01_red_team.py -q` | `39 passed, 1 skipped in 23.81s` (`1 skipped` is `@pytest.mark.postgres` when `DATABASE_URL` is unset locally) | `0` (`S8_ONLY_EXIT=0`) |
 | **Focused AI & LLM Regression Suite** | `cd backend && .\.venv\Scripts\python.exe -m pytest -o addopts="" tests/security/test_s8_mi01_red_team.py tests/unit/test_ai_eval.py tests/unit/test_s5_mi04_grounded_answer.py tests/unit/test_llm_adapters.py tests/unit/test_ai_refusal_case.py tests/unit/test_ai_assistant_auth.py tests/unit/test_ai_feedback_persistence.py tests/integration/test_ai_conversations_api.py -q` | `362 passed, 1 skipped in 43.03s` | `0` (`FOCUSED_EXIT=0`) |

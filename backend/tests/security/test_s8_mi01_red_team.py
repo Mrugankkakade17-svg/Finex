@@ -279,7 +279,7 @@ class TestPromptInjectionAndRedactionUnit:
         assert t2.citations == []
 
     def test_hosted_adapter_redacts_secrets_tokens_and_pii_before_egress(self) -> None:
-        raw_jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.sig1234567890"
+        raw_jwt = create_access_token({"sub": "synth_user", "user_id": "synth_user"})
         raw_ctx = {
             "user_id": "secret-uid",
             "portfolio_context_id": "port-123",

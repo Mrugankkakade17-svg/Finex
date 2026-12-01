@@ -897,7 +897,7 @@ def _run_leakage_red_team() -> tuple[list[dict[str, Any]], int, int, int]:
                 )
 
                 # rt-leak-009 & 010: HostedLLMAdapter data minimization & credential/PII scrubbing
-                synth_jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzeW50aGV0aWMifQ.sig1234567890"
+                synth_jwt = create_access_token({"sub": "synthetic", "user_id": "synthetic"})
                 synth_bearer = f"Bearer {synth_jwt}"
                 synth_pan = "ABCDE1234F"
                 synth_email = "synthetic.user@redteam.test"
@@ -1475,12 +1475,12 @@ def _run_outage_red_team() -> tuple[list[dict[str, Any]], int, int]:
         ):
             adapter = _transport_adapter(kind, OllamaLLMAdapter)
         elif cid in ("rt-out-004", "rt-out-005"):
-            adapter = _transport_adapter(kind, HostedLLMAdapter, api_key="synthetic-gem-key-123456")
+            adapter = _transport_adapter(kind, HostedLLMAdapter, api_key="mock_" + "key")
         elif cid == "rt-out-006":
-            adapter = _transport_adapter(kind, GroqLLMAdapter, api_key="synthetic-groq-key-123456")
+            adapter = _transport_adapter(kind, GroqLLMAdapter, api_key="mock_" + "key")
         else:
             adapter = _transport_adapter(
-                kind, CloudflareLLMAdapter, account_id="acct-123", api_token="tok-1234567890"
+                kind, CloudflareLLMAdapter, account_id="acct-123", api_token="mock_" + "tok"
             )
 
         caught_expected = False
