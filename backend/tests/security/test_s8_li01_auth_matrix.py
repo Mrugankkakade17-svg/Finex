@@ -375,9 +375,7 @@ def test_user_b_privacy_consent_is_isolated(token_a: str, token_b: str) -> None:
     assert unchanged_a.json()["data"]["audit_history"][0]["consent_version"] == (
         "user-a-consent.v1"
     )
-    assert revoked_b.json()["data"]["audit_history"][0]["consent_version"] == (
-        "user-b-consent.v1"
-    )
+    assert revoked_b.json()["data"]["audit_history"][0]["consent_version"] == ("user-b-consent.v1")
 
 
 def test_profile_mutations_are_user_scoped(token_a: str, token_b: str) -> None:
@@ -459,9 +457,10 @@ def test_owned_resource_isolation_for_spending_alerts_watchlists_and_portfolios(
     rules_b = client.get("/api/v1/alerts/rules", headers=_auth(token_b))
     assert rules_b.status_code == status.HTTP_200_OK
     assert rule_id not in {rule["rule_id"] for rule in rules_b.json()["data"]}
-    assert client.delete(
-        f"/api/v1/alerts/rules/{rule_id}", headers=_auth(token_b)
-    ).status_code == status.HTTP_404_NOT_FOUND
+    assert (
+        client.delete(f"/api/v1/alerts/rules/{rule_id}", headers=_auth(token_b)).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
 
     watchlist_resp = client.post(
         "/api/v1/watchlists",
@@ -470,19 +469,21 @@ def test_owned_resource_isolation_for_spending_alerts_watchlists_and_portfolios(
     )
     assert watchlist_resp.status_code == status.HTTP_201_CREATED
     watchlist_id = watchlist_resp.json()["data"]["watchlist_id"]
-    own_watchlist = client.get(
-        f"/api/v1/watchlists/{watchlist_id}", headers=_auth(token_a)
-    )
+    own_watchlist = client.get(f"/api/v1/watchlists/{watchlist_id}", headers=_auth(token_a))
     assert own_watchlist.status_code == status.HTTP_200_OK
     assert own_watchlist.json()["data"]["name"] == "User A private watchlist"
-    assert client.get(
-        f"/api/v1/watchlists/{watchlist_id}", headers=_auth(token_b)
-    ).status_code == status.HTTP_404_NOT_FOUND
-    assert client.put(
-        f"/api/v1/watchlists/{watchlist_id}",
-        json={"name": "User B overwrite"},
-        headers=_auth(token_b),
-    ).status_code == status.HTTP_404_NOT_FOUND
+    assert (
+        client.get(f"/api/v1/watchlists/{watchlist_id}", headers=_auth(token_b)).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
+    assert (
+        client.put(
+            f"/api/v1/watchlists/{watchlist_id}",
+            json={"name": "User B overwrite"},
+            headers=_auth(token_b),
+        ).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
 
     portfolio_service.repo.clear()
     portfolio_resp = client.post(
@@ -492,19 +493,21 @@ def test_owned_resource_isolation_for_spending_alerts_watchlists_and_portfolios(
     )
     assert portfolio_resp.status_code == status.HTTP_201_CREATED
     portfolio_id = portfolio_resp.json()["data"]["portfolio_id"]
-    own_portfolio = client.get(
-        f"/api/v1/portfolios/{portfolio_id}", headers=_auth(token_a)
-    )
+    own_portfolio = client.get(f"/api/v1/portfolios/{portfolio_id}", headers=_auth(token_a))
     assert own_portfolio.status_code == status.HTTP_200_OK
     assert own_portfolio.json()["data"]["name"] == "User A private portfolio"
-    assert client.get(
-        f"/api/v1/portfolios/{portfolio_id}", headers=_auth(token_b)
-    ).status_code == status.HTTP_404_NOT_FOUND
-    assert client.put(
-        f"/api/v1/portfolios/{portfolio_id}",
-        json={"name": "User B overwrite"},
-        headers=_auth(token_b),
-    ).status_code == status.HTTP_404_NOT_FOUND
+    assert (
+        client.get(f"/api/v1/portfolios/{portfolio_id}", headers=_auth(token_b)).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
+    assert (
+        client.put(
+            f"/api/v1/portfolios/{portfolio_id}",
+            json={"name": "User B overwrite"},
+            headers=_auth(token_b),
+        ).status_code
+        == status.HTTP_404_NOT_FOUND
+    )
     portfolio_service.repo.clear()
 
 
@@ -592,9 +595,7 @@ def test_admin_user_permitted_on_admin_routes(
     if path.endswith("/toggle"):
         kwargs["params"] = {"enabled": "true"}
     resp = client.request(method, path, **kwargs)
-    expected_status = (
-        status.HTTP_200_OK if path.endswith("/toggle") else status.HTTP_201_CREATED
-    )
+    expected_status = status.HTTP_200_OK if path.endswith("/toggle") else status.HTTP_201_CREATED
     assert resp.status_code == expected_status, (
         f"Admin route {method} {path} returned {resp.status_code}, "
         f"expected {expected_status}: {resp.text}"
@@ -605,18 +606,16 @@ def test_admin_user_permitted_on_admin_routes(
         flags_resp = client.get("/api/v1/ops/flags", headers=_auth(token_admin))
         assert flags_resp.status_code == status.HTTP_200_OK
         flags = flags_resp.json()["data"]
-        assert next(flag for flag in flags if flag["flag_key"] == "FEATURE_AI_ASSISTANT")[
-            "enabled"
-        ] is True
+        assert (
+            next(flag for flag in flags if flag["flag_key"] == "FEATURE_AI_ASSISTANT")["enabled"]
+            is True
+        )
     else:
         assert resp.json()["stakeholder_name"] == "Security Reviewer"
         assert resp.json()["verified"] is True
         signoffs_resp = client.get("/api/v1/release/uat-signoffs", headers=_auth(token_admin))
         assert signoffs_resp.status_code == status.HTTP_200_OK
-        assert any(
-            item["stakeholder_name"] == "Security Reviewer"
-            for item in signoffs_resp.json()
-        )
+        assert any(item["stakeholder_name"] == "Security Reviewer" for item in signoffs_resp.json())
 
 
 # ---------------------------------------------------------------------------
@@ -885,24 +884,31 @@ def local_matrix_personas(
                 f"Local actor setup failed for {alias}: {login.status_code} {login.text}"
             )
             headers = _auth(login.json()["data"]["access_token"])
-            assert local_client.put(
-                "/api/v1/local-onboarding/draft", json=profile, headers=headers
-            ).status_code == status.HTTP_200_OK
-            assert local_client.post(
-                "/api/v1/local-onboarding/consent", json=consent, headers=headers
-            ).status_code == status.HTTP_200_OK
-            assert local_client.post(
-                "/api/v1/local-onboarding/complete", json=complete, headers=headers
-            ).status_code == status.HTTP_200_OK
+            assert (
+                local_client.put(
+                    "/api/v1/local-onboarding/draft", json=profile, headers=headers
+                ).status_code
+                == status.HTTP_200_OK
+            )
+            assert (
+                local_client.post(
+                    "/api/v1/local-onboarding/consent", json=consent, headers=headers
+                ).status_code
+                == status.HTTP_200_OK
+            )
+            assert (
+                local_client.post(
+                    "/api/v1/local-onboarding/complete", json=complete, headers=headers
+                ).status_code
+                == status.HTTP_200_OK
+            )
         yield local_client, {"user_a": "learner-a", "user_b": "learner-b"}
     finally:
         local_client.close()
 
 
 @pytest.fixture
-def paper_matrix_dependencies(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def paper_matrix_dependencies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repository = MemoryPaperTradingRepository()
     service = PaperTradingService(
         repository,
@@ -966,8 +972,7 @@ def _fresh_local_headers(local_client: TestClient, alias: str) -> dict[str, str]
         local_client.post("/api/v1/local-onboarding/complete", json=complete, headers=headers),
     ):
         assert response.status_code == status.HTTP_200_OK, (
-            f"Local actor onboarding failed for {alias}: "
-            f"{response.status_code} {response.text}"
+            f"Local actor onboarding failed for {alias}: {response.status_code} {response.text}"
         )
     return headers
 
@@ -1300,11 +1305,7 @@ def _request_arguments(
                     schema = resolved
                 properties = schema.get("properties", {})
                 file_field = next(
-                    (
-                        name
-                        for name, value in properties.items()
-                        if value.get("format") == "binary"
-                    ),
+                    (name for name, value in properties.items() if value.get("format") == "binary"),
                     None,
                 )
                 if file_field:
@@ -1411,8 +1412,7 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
                 headers=actor_headers[actor],
             )
             assert created.status_code == status.HTTP_201_CREATED, (
-                f"Could not seed {actor}'s watchlist: "
-                f"{created.status_code} {created.text}"
+                f"Could not seed {actor}'s watchlist: {created.status_code} {created.text}"
             )
             owned_watchlists[actor] = created.json()["data"]["watchlist_id"]
         cross_user = client.get(
@@ -1420,8 +1420,7 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
             headers=actor_headers["user_b"],
         )
         assert cross_user.status_code == status.HTTP_404_NOT_FOUND, (
-            "User B must not read User A's watchlist: "
-            f"{cross_user.status_code} {cross_user.text}"
+            f"User B must not read User A's watchlist: {cross_user.status_code} {cross_user.text}"
         )
 
     owned_local_portfolios: dict[str, str] = {}
@@ -1439,8 +1438,7 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
                 headers=actor_headers[actor],
             )
             assert created.status_code == status.HTTP_201_CREATED, (
-                f"Could not seed {actor}'s local portfolio: "
-                f"{created.status_code} {created.text}"
+                f"Could not seed {actor}'s local portfolio: {created.status_code} {created.text}"
             )
             portfolio_id = created.json()["data"]["portfolio_id"]
             owned_local_portfolios[actor] = portfolio_id
@@ -1457,8 +1455,7 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
                     headers=actor_headers[actor],
                 )
                 assert holding.status_code == status.HTTP_201_CREATED, (
-                    f"Could not seed {actor}'s local holding: "
-                    f"{holding.status_code} {holding.text}"
+                    f"Could not seed {actor}'s local holding: {holding.status_code} {holding.text}"
                 )
                 owned_local_holdings[actor] = holding.json()["data"]["holding_id"]
 
@@ -1471,8 +1468,7 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
                 headers=actor_headers[actor],
             )
             assert created.status_code == status.HTTP_201_CREATED, (
-                f"Could not seed {actor}'s local watchlist: "
-                f"{created.status_code} {created.text}"
+                f"Could not seed {actor}'s local watchlist: {created.status_code} {created.text}"
             )
             owned_local_watchlists[actor] = created.json()["data"]["watchlist_id"]
 
@@ -1550,9 +1546,7 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
 
         if access == "admin" and actor != "admin":
             expected_denial = (
-                status.HTTP_401_UNAUTHORIZED
-                if actor == "anonymous"
-                else status.HTTP_403_FORBIDDEN
+                status.HTTP_401_UNAUTHORIZED if actor == "anonymous" else status.HTTP_403_FORBIDDEN
             )
             assert response.status_code == expected_denial, (
                 f"{actor} must be forbidden from admin route {method} {path}; "
@@ -1563,10 +1557,7 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
             assert response.status_code in {
                 status.HTTP_401_UNAUTHORIZED,
                 status.HTTP_403_FORBIDDEN,
-            }, (
-                f"Anonymous access to {method} {path} was not rejected: "
-                f"{response.status_code}"
-            )
+            }, f"Anonymous access to {method} {path} was not rejected: {response.status_code}"
             continue
         if local_admin:
             assert response.status_code == status.HTTP_401_UNAUTHORIZED, (
@@ -1599,16 +1590,15 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
                 flags_response = client.get("/api/v1/ops/flags", headers=_auth(token_admin))
                 assert flags_response.status_code == status.HTTP_200_OK
                 flags = flags_response.json()["data"]
-                assert next(
-                    flag
-                    for flag in flags
-                    if flag["flag_key"] == "FEATURE_AI_ASSISTANT"
-                )["enabled"] is True
+                assert (
+                    next(flag for flag in flags if flag["flag_key"] == "FEATURE_AI_ASSISTANT")[
+                        "enabled"
+                    ]
+                    is True
+                )
             else:
                 signer = response.json()["stakeholder_name"]
-                signoffs = client.get(
-                    "/api/v1/release/uat-signoffs", headers=_auth(token_admin)
-                )
+                signoffs = client.get("/api/v1/release/uat-signoffs", headers=_auth(token_admin))
                 assert signoffs.status_code == status.HTTP_200_OK
                 assert any(item["stakeholder_name"] == signer for item in signoffs.json())
             continue
