@@ -219,13 +219,15 @@ class AlertRepository:
             created_at=row["created_at"],
         )
 
-    def list_rules(self, user_id: str) -> list[AlertRule]:
+    def list_rules(self, user_id: str, *, seed_if_empty: bool = True) -> list[AlertRule]:
         if not user_id:
             return []
         if self.settings.app_persistence == "postgresql" and self.settings.app_database_url:
-            self._postgres_seed_if_empty(user_id)
+            if seed_if_empty:
+                self._postgres_seed_if_empty(user_id)
             return self._postgres_list_rules(user_id)
-        self._seed_if_empty(user_id)
+        if seed_if_empty:
+            self._seed_if_empty(user_id)
         with self._sqlite_connection() as connection:
             rows = connection.execute(
                 "SELECT * FROM alert_rules WHERE user_id=? ORDER BY rule_id",
