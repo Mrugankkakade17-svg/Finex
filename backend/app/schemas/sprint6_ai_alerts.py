@@ -53,7 +53,14 @@ class AlertRuleCreate(BaseModel):
     ]
     target_symbol_or_goal: str = Field(..., min_length=1, max_length=40)
     comparison_operator: Literal["GT", "LT", "GTE", "LTE", "EQ"]
-    threshold_value: float
+    threshold_value: float = Field(
+        ...,
+        description=(
+            "Comparison threshold value. For CONCENTRATION_LIMIT (portfolio drift) and "
+            "PCT_CHANGE rules, values represent percentage points (e.g., 5.0 for 5% drift "
+            "or price change). For PRICE_THRESHOLD, values represent native currency units."
+        ),
+    )
     cooldown_minutes: int = Field(default=60, ge=5, le=1440)
 
 
@@ -119,7 +126,13 @@ class AlertRule(BaseModel):
     condition_type: str
     target_symbol_or_goal: str
     comparison_operator: str
-    threshold_value: float
+    threshold_value: float = Field(
+        ...,
+        description=(
+            "Comparison threshold value. For CONCENTRATION_LIMIT and PCT_CHANGE rules, "
+            "values represent percentage points (e.g., 5.0 for 5%)."
+        ),
+    )
     cooldown_minutes: int
     is_active: bool = True
     created_at: str

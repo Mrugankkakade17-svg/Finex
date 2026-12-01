@@ -139,10 +139,12 @@ class MarketService extends ChangeNotifier {
 
   // ── API envelope unwrap ────────────────────────────────────────────
 
-  dynamic _unwrap(http.Response response, dynamic expectedStatus) {
-    final expectedList = expectedStatus is List<int>
-        ? expectedStatus
-        : [expectedStatus as int];
+  /// Unwrap the FinEx API envelope for a single expected status code.
+  /// Returns the `data` field from the JSON body, or throws [MarketException].
+  Map<String, dynamic> _unwrapJson(
+    http.Response response, {
+    int expectedStatus = 200,
+  }) {
     Map<String, dynamic>? body;
     try {
       body = jsonDecode(response.body) as Map<String, dynamic>?;
@@ -150,17 +152,48 @@ class MarketService extends ChangeNotifier {
       // not JSON
     }
 
-    if (expectedList.contains(response.statusCode)) {
+    if (response.statusCode == expectedStatus) {
       if (body != null && body.containsKey('data')) {
-        return body['data'];
+        final data = body['data'];
+        if (data is Map<String, dynamic>) return data;
       }
-      return body;
+      return body ?? <String, dynamic>{};
     }
 
     final code = (body?['error_code'] ?? body?['code'] ?? 'ERROR').toString();
     final message =
-        (body?['message'] ?? body?['detail'] ?? 'An error occurred')
-            .toString();
+        (body?['message'] ?? body?['detail'] ?? 'An error occurred').toString();
+    throw MarketException(
+      code: code,
+      message: message,
+      statusCode: response.statusCode,
+    );
+  }
+
+  /// Unwrap the FinEx API envelope for multiple acceptable status codes.
+  /// Returns the `data` field from the JSON body, or throws [MarketException].
+  Map<String, dynamic> _unwrapJsonMulti(
+    http.Response response,
+    List<int> expectedStatuses,
+  ) {
+    Map<String, dynamic>? body;
+    try {
+      body = jsonDecode(response.body) as Map<String, dynamic>?;
+    } catch (_) {
+      // not JSON
+    }
+
+    if (expectedStatuses.contains(response.statusCode)) {
+      if (body != null && body.containsKey('data')) {
+        final data = body['data'];
+        if (data is Map<String, dynamic>) return data;
+      }
+      return body ?? <String, dynamic>{};
+    }
+
+    final code = (body?['error_code'] ?? body?['code'] ?? 'ERROR').toString();
+    final message =
+        (body?['message'] ?? body?['detail'] ?? 'An error occurred').toString();
     throw MarketException(
       code: code,
       message: message,
@@ -187,7 +220,7 @@ class MarketService extends ChangeNotifier {
         queryParameters: {'query': trimmed},
       );
       final response = await _client.get(uri, headers: await _headers());
-      final data = _unwrap(response, 200);
+      final data = _unwrapJson(response);
       final items = (data['items'] as List<dynamic>?) ?? [];
       return items
           .map((e) => MarketSecurity.fromJson(e as Map<String, dynamic>))
@@ -263,7 +296,7 @@ class MarketService extends ChangeNotifier {
       // List existing watchlists
       final listUri = baseUri.resolve('/api/v1/watchlists');
       final listResp = await _client.get(listUri, headers: headers);
-      final listData = _unwrap(listResp, 200);
+      final listData = _unwrapJson(listResp);
       final watchlists = (listData['items'] as List<dynamic>?) ?? [];
 
       String wlId;
@@ -274,8 +307,7 @@ class MarketService extends ChangeNotifier {
           headers: headers,
           body: jsonEncode({'name': 'My Watchlist'}),
         );
-        final created =
-            _unwrap(createResp, [200, 201]) as Map<String, dynamic>;
+        final created = _unwrapJsonMulti(createResp, [200, 201]);
         wlId = created['watchlist_id'].toString();
       } else {
         final first = watchlists[0] as Map<String, dynamic>;
@@ -286,7 +318,7 @@ class MarketService extends ChangeNotifier {
       // Fetch items
       final itemsUri = baseUri.resolve('/api/v1/watchlists/$wlId/items');
       final itemsResp = await _client.get(itemsUri, headers: headers);
-      final itemsData = _unwrap(itemsResp, 200);
+      final itemsData = _unwrapJson(itemsResp);
       final rawItems = (itemsData['items'] as List<dynamic>?) ?? [];
       return rawItems
           .map((e) => WatchlistItem.fromJson(e as Map<String, dynamic>))
@@ -312,7 +344,7 @@ class MarketService extends ChangeNotifier {
         '/api/v1/watchlists/$wlId/items/${Uri.encodeComponent(security.symbol)}',
       );
       final response = await _client.put(uri, headers: headers);
-      _unwrap(response, [200, 201]);
+      _unwrapJsonMulti(response, [200, 201]);
       notifyListeners();
       return getWatchlist();
     }
@@ -348,7 +380,7 @@ class MarketService extends ChangeNotifier {
         '/api/v1/watchlists/$wlId/items/${Uri.encodeComponent(symbol)}',
       );
       final response = await _client.delete(uri, headers: headers);
-      _unwrap(response, 200);
+      _unwrapJson(response);
       notifyListeners();
       return getWatchlist();
     }
