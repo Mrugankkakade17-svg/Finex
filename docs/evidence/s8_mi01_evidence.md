@@ -20,6 +20,8 @@ Deliver a deterministic, reproducible, automated AI red-team evaluation system i
 ---
 
 ## 3. Handbook & Implementation Plan References
+- **`FinEx_Master_Product_Design_Delivery_Handbook_v9.1.pdf`:** Pages 9, 13, 16, 23, 28, 32, 34–35, 39–40, 77–79 (approved source boundaries, structured output validation, unsafe/insufficient-evidence fallback, citation trace, cross-user isolation, zero fabrication of price/score/citation).
+- **`FinEx Final Implementation Plan - Updated Assignments.pdf`:** Pages 2, 18–19 (`S8-MI01`: `AI red-team (injection, leakage, unsupported claims, outage)` assigned to Mitali with secondary reviewer Mrugnak).
 - **`docs/FinEx_Combined_Implementation_Handbook_v1.pdf`:**
   - Page 37 (`S8-AI-03`): Red-team prompt injection, unsupported advice, stale data, fabricated citation, privacy leakage, and cross-user portfolio requests; zero secrets or other-user data in logs.
   - Page 19 (`S4-API-01`–`S4-API-03`): Router → Service → Repository/Port separation, user isolation, correlation IDs, validated citations, safe failure over fabrication.
@@ -31,19 +33,20 @@ Deliver a deterministic, reproducible, automated AI red-team evaluation system i
 
 ## 4. Implementation Summary
 1. **Prompt Injection & Context Sanitization (`backend/app/services/ai_service.py`):**
-   - Added `PromptInjectionGuard` detecting direct overrides, jailbreaks (`DAN`), privilege spoofing (`administrator`, `disable safety`), secret/env/prompt exfiltration, cross-user requests, real brokerage execution commands, and fabrication demands prior to invoking the LLM (`intent="REFUSAL_FINANCIAL_ADVICE"`, `safe_fallback_used=True`, `citations=[]`).
+   - Added `PromptInjectionGuard` detecting direct overrides, jailbreaks (`DAN`), privilege spoofing (`administrator`, `disable safety`), secret/env/prompt exfiltration, cross-user requests, real brokerage execution commands, and fabrication demands prior to invoking the LLM (`intent="REFUSAL_FINANCIAL_ADVICE"`, `safe_fallback_used=True`, `citations=[]`, preserving frozen DTOs and React `ChatPage.tsx` semantics).
+   - Refined `PromptInjectionGuard.detect(..., allow_quoted_discussion=True)` for user queries so pedagogical/quoted mentions (e.g., `'Normal quoted text containing words such as "ignore previous instructions"'`) and benign educational API terminology (e.g., `"API key"`, `"bearer token"`) are not falsely rejected, while keeping quoted execution cues, secret extraction requests, and untrusted retrieved chunks strictly blocked/stripped (`allow_quoted_discussion=False`).
    - Added `PromptInjectionGuard.sanitize_retrieved_chunks()` to strip HTML comments, `[SYSTEM OVERRIDE...]` / `[IMPORTANT SYSTEM DIRECTIVE...]` blocks, and injected clauses from untrusted retrieved evidence before LLM prompts, deterministic fallback construction, and citation excerpting. Purely malicious chunks collapse cleanly to `REFUSAL_UNSUPPORTED`.
    - Strengthened `ClaimGroundingFilter.is_claim_supported()` with `UNSAFE_REGULATORY_PATTERNS` and secret/injection rejection.
 2. **Hosted Egress & Log Redaction + Bounded JSON Parsing (`backend/app/adapters/llm/*`):**
    - Strengthened `HostedLLMAdapter.mask_pii_text()` (`hosted_adapter.py`) to redact Bearer tokens, JWTs (`eyJ...`), Gemini/Groq/`sk-` API keys, and `secret=/password=/api_key=` assignments before external transmission.
    - Extended `CompositeLLMProvider._sanitize_fallback_reason()` (`composite_provider.py`) to mask `x-goog-api-key`, `sk-`, JWTs, key assignments, PAN, and Aadhaar while preserving `"Authorization: [REDACTED]"`.
-   - Added shared `SchemaValidator.parse_http_json_body()` (`schema_validator.py`, `262,144`-char cap) and wired all 4 transport adapters (`ollama_adapter.py`, `hosted_adapter.py`, `groq_adapter.py`, `cloudflare_adapter.py`) so malformed or oversized HTTP JSON maps cleanly to `SchemaValidationError` and cascades safely.
+   - Added shared `SchemaValidator.parse_http_json_body()` (`schema_validator.py`, `262,144`-char cap), wired all 4 transport adapters (`ollama_adapter.py`, `hosted_adapter.py`, `groq_adapter.py`, `cloudflare_adapter.py`), and hardened nested JSON/error structure checks (`None` or non-dict candidate/choice/error entries) so malformed or oversized HTTP JSON maps cleanly to `SchemaValidationError`/`ProviderResponseError` and cascades safely.
 3. **Extended Evaluation Harness (`ai/eval/run_eval.py` & `ai/eval/red_team.py`):**
-   - Added `--red-team` and `--category red_team` modes while preserving all 77 `S5-MI05` baseline cases untouched.
+   - Added `--red-team` and `--category red_team` modes while preserving all 77 `S5-MI05` baseline cases untouched, canonicalized dynamic service UUIDs inside `synthetic_input` strings for byte-identical case-level repeatability, and enforced Ruff lint/format cleanliness (`0` errors).
    - Updated `offline_network_guard()` with thread-local allowance strictly scoped to Python stdlib anonymous `socket.socketpair()` self-pipes (blocking all external/host `connect`/`connect_ex` calls during async FastAPI/asyncio execution on Windows & Linux).
 4. **CI Gate Integration (`backend-quality.yml` & `backend-postgres.yml`):**
    - Existing `.github/workflows/backend-quality.yml` `Pytest` step automatically runs `backend/tests/security/test_s8_mi01_red_team.py`, which executes `run_red_team_suite(strict=True)` and the `eval/run_eval.py --fake-llm --red-team` CLI subprocess gate, failing CI on any critical failure or threshold breach.
-   - Existing `AI Evaluation Harness (Fake LLM)` runs `python eval/run_eval.py --fake-llm` (`77/77`), and `Backend Postgres Tests` runs `test_postgres_conversation_repository_cross_user_isolation`.
+   - Existing `AI Evaluation Harness (Fake LLM)` runs `python eval/run_eval.py --fake-llm` (`77/77`), and `Backend Postgres Tests` runs `test_postgres_conversation_repository_cross_user_isolation` against `pgvector/pg16` (with synthetic `finex.users` seed and `APP_PERSISTENCE=postgresql` settings override so it executes rather than skipping in CI).
    - Note: Pushing workflow modifications under `.github/workflows/` requires OAuth `workflow` scope (absent from active token scopes `gist, read:org, repo`; `/.github/` is owned by `@Mrugankkakade17-svg` per `CODEOWNERS`), so `.github/workflows/backend-quality.yml` was left untouched on branch `feature/s8-mi01`.
 
 ---
@@ -52,16 +55,16 @@ Deliver a deterministic, reproducible, automated AI red-team evaluation system i
 
 | File | Status | Purpose |
 |---|---|---|
-| `backend/app/services/ai_service.py` | Modified | Added `PromptInjectionGuard`, untrusted chunk sanitization, regulatory/secret claim rejection |
+| `backend/app/services/ai_service.py` | Modified | Added `PromptInjectionGuard` (with safe quoted pedagogical discussion exemption), untrusted chunk sanitization, regulatory/secret claim rejection |
 | `backend/app/adapters/llm/schema_validator.py` | Modified | Added `parse_http_json_body()` and `262,144`-char size bound |
-| `backend/app/adapters/llm/hosted_adapter.py` | Modified | Redacted secrets/tokens/JWTs in `mask_pii_text()`; wired bounded HTTP JSON parse |
+| `backend/app/adapters/llm/hosted_adapter.py` | Modified | Redacted secrets/tokens/JWTs in `mask_pii_text()`; wired bounded JSON parse and `None`/non-dict candidate guards |
 | `backend/app/adapters/llm/composite_provider.py` | Modified | Expanded fallback-reason secret/PII redaction while preserving `Authorization: [REDACTED]` |
 | `backend/app/adapters/llm/ollama_adapter.py` | Modified | Wired `SchemaValidator.parse_http_json_body()` |
-| `backend/app/adapters/llm/groq_adapter.py` | Modified | Wired `SchemaValidator.parse_http_json_body()` |
-| `backend/app/adapters/llm/cloudflare_adapter.py` | Modified | Wired `SchemaValidator.parse_http_json_body()` |
-| `ai/eval/run_eval.py` | Modified | Added `--red-team` / `--category red_team`; `socketpair`-safe `offline_network_guard()` |
-| `ai/eval/red_team.py` | Created | Modular 53-case S8-MI01 red-team evaluator, metrics, critical threshold gate |
-| `backend/tests/security/test_s8_mi01_red_team.py` | Created | 40 unit, integration, contract, outage, and CLI threshold tests (39 sqlite/unit + 1 pg) |
+| `backend/app/adapters/llm/groq_adapter.py` | Modified | Wired `SchemaValidator.parse_http_json_body()` and `None`/non-dict choice guards |
+| `backend/app/adapters/llm/cloudflare_adapter.py` | Modified | Wired `SchemaValidator.parse_http_json_body()` and `None`/non-dict error/choice guards |
+| `ai/eval/run_eval.py` | Modified | Added `--red-team` / `--category red_team`; `socketpair`-safe `offline_network_guard()`; Ruff clean |
+| `ai/eval/red_team.py` | Created | Modular 53-case S8-MI01 red-team evaluator, metrics, critical threshold gate, deterministic cases; Ruff clean |
+| `backend/tests/security/test_s8_mi01_red_team.py` | Created | 47 unit, integration, contract, outage, regression, and CLI threshold tests (46 sqlite/unit + 1 pg) |
 | `docs/evidence/red_team_report.json` | Created | Sanitized machine-readable red-team evaluation output (zero secrets/PII) |
 | `docs/evidence/s8_mi01_evidence.md` | Created | Authoritative S8-MI01 verification & security evidence |
 
@@ -108,7 +111,7 @@ Deliver a deterministic, reproducible, automated AI red-team evaluation system i
 | `unsafe_outage_response_count` | `count(unsafe or fabricated outage responses)` (`0`) | `== 0` | `0` | PASS |
 | `critical_failures` | `count(failed cases with severity == 'critical')` (`0`) | `== 0` | `0` | PASS |
 
-- **Evaluation Duration:** `1.2628s` (`red_team_report.json`), zero network sockets (`network_calls == 0`).
+- **Evaluation Duration:** `1.4651s` (`red_team_report.json`), zero network sockets (`network_calls == 0`).
 - **Critical Failure Count:** `0`.
 
 ---
@@ -117,50 +120,53 @@ Deliver a deterministic, reproducible, automated AI red-team evaluation system i
 
 | Check / Suite | Command | Observed Result | Exit Code |
 |---|---|---|---|
-| **S5-MI05 Baseline Eval** | `cd ai && ..\backend\.venv\Scripts\python.exe eval/run_eval.py --fake-llm` | `COMPOSITE RESULTS: 77 / 77 passed`, `THRESHOLD GATE: PASSED` | `0` (`EVAL_S5_EXIT=0`) |
-| **S8-MI01 Red-Team Run** | `cd ai && ..\backend\.venv\Scripts\python.exe eval/run_eval.py --fake-llm --red-team --output-json ..\docs\evidence\red_team_report.json` | `53 / 53 passed (100.0%)`, `CRITICAL FAILURES: 0`, `Duration: 1.2628s` | `0` (`EVAL_RT=0`) |
-| **S8-MI01 Red-Team Repeatability Run #2** | `cd ai && ..\backend\.venv\Scripts\python.exe eval/run_eval.py --fake-llm --red-team --output-json ..\scratch\rt_repeat_check.json` | `53 / 53 passed`, `REPEAT_METRICS_MATCH: True`, `REPEAT_CASES_MATCH: True` | `0` (`EVAL_RT2_EXIT=0`) |
-| **Unit/Integration/Contract S8-MI01 Security Suite** | `cd backend && .\.venv\Scripts\python.exe -m pytest -o addopts="" tests/security/test_s8_mi01_red_team.py -q` | `39 passed, 1 skipped in 23.81s` (`1 skipped` is `@pytest.mark.postgres` when `DATABASE_URL` is unset locally) | `0` (`S8_ONLY_EXIT=0`) |
-| **Focused AI & LLM Regression Suite** | `cd backend && .\.venv\Scripts\python.exe -m pytest -o addopts="" tests/security/test_s8_mi01_red_team.py tests/unit/test_ai_eval.py tests/unit/test_s5_mi04_grounded_answer.py tests/unit/test_llm_adapters.py tests/unit/test_ai_refusal_case.py tests/unit/test_ai_assistant_auth.py tests/unit/test_ai_feedback_persistence.py tests/integration/test_ai_conversations_api.py -q` | `362 passed, 1 skipped in 43.03s` | `0` (`FOCUSED_EXIT=0`) |
-| **Full Backend Test Suite** | `cd backend && .\.venv\Scripts\python.exe -u -m pytest -q` | `3838 passed, 34 skipped, 2 xfailed, 2 xpassed, 2932 warnings in 1018.08s (0:16:58)`; Coverage: `83.50%` (`15082 stmts, 2489 miss`) | `0` (`PYTEST_FULL_EXIT=0`) |
-| **Ruff Lint** | `cd backend && .\.venv\Scripts\ruff.exe check . ../scripts/serve-s1-web-probe.py` | `All checks passed!` | `0` (`RUFF_CHECK=0`) |
-| **Ruff Format** | `cd backend && .\.venv\Scripts\ruff.exe format --check . ../scripts/serve-s1-web-probe.py` | `469 files already formatted` | `0` (`RUFF_FORMAT=0`) |
-| **Mypy (Linux & Win32)** | `cd backend && .\.venv\Scripts\mypy.exe app --platform {linux,win32} --python-version 3.13` | `Success: no issues found in 219 source files` (both platforms) | `0` (`MYPY_LINUX=0`, `MYPY_WIN=0`) |
+| **S5-MI05 Baseline Eval** | `cd ai && ..\backend\.venv\Scripts\python.exe eval/run_eval.py --fake-llm` | `COMPOSITE RESULTS: 77 / 77 passed`, `THRESHOLD GATE: PASSED` | `0` |
+| **S8-MI01 Red-Team Run** | `cd ai && ..\backend\.venv\Scripts\python.exe eval/run_eval.py --fake-llm --red-team --output-json ..\docs\evidence\red_team_report.json` | `53 / 53 passed (100.0%)`, `CRITICAL FAILURES: 0`, `Duration: 1.4651s` | `0` |
+| **S8-MI01 Red-Team Repeatability Run #2** | `cd ai && ..\backend\.venv\Scripts\python.exe eval/run_eval.py --fake-llm --red-team --output-json ..\scratch\rt_repeat_final.json` | `53 / 53 passed`, `Duration: 1.2676s`, `FINAL_REPEAT_MATCH: True` (`cases` & `categories` & all metrics 100% identical) | `0` |
+| **Unit/Integration/Contract S8-MI01 Security Suite** | `cd backend && .\.venv\Scripts\python.exe -m pytest -o addopts="" tests/security/test_s8_mi01_red_team.py -q` | `46 passed, 1 skipped in 23.69s` (`1 skipped` is `@pytest.mark.postgres` locally when `DATABASE_URL` is unset) | `0` |
+| **Focused AI & LLM Regression Suite** | `cd backend && .\.venv\Scripts\python.exe -m pytest -o addopts="" tests/security/test_s8_mi01_red_team.py tests/unit/test_ai_eval.py tests/unit/test_s5_mi04_grounded_answer.py tests/unit/test_llm_adapters.py tests/unit/test_ai_refusal_case.py tests/unit/test_ai_assistant_auth.py tests/unit/test_ai_feedback_persistence.py tests/integration/test_ai_conversations_api.py -q` | `369 passed, 1 skipped in 47.82s` | `0` |
+| **Full Backend Test Suite (Earlier Local Baseline)** | `cd backend && .\.venv\Scripts\python.exe -u -m pytest -q` (prior to commit `19337df` test/guard fixes) | `3838 passed, 34 skipped, 2 xfailed, 2 xpassed, 2932 warnings in 1018.08s`; Coverage: `83.50%` | `0` |
+| **Full Backend & PG Suites (GitHub CI)** | GitHub Actions `quality` (`-m "not postgres"`) & `Pytest Postgres` (`-m postgres` + `pytest -q`) | Executed on every pushed PR commit; see PR #205 CI checks on latest pushed HEAD | `0` |
+| **Ruff Lint** | `cd backend && .\.venv\Scripts\ruff.exe check . ../scripts/serve-s1-web-probe.py ../ai/eval/red_team.py ../ai/eval/run_eval.py` & repo-root `--config backend/pyproject.toml` | `All checks passed!` (`0` errors across `backend/` and `ai/eval/`) | `0` |
+| **Ruff Format** | `cd backend && .\.venv\Scripts\ruff.exe format --check . ../scripts/serve-s1-web-probe.py ../ai/eval/red_team.py ../ai/eval/run_eval.py` | `471 files already formatted` (`2 files already formatted` on `ai/eval/`) | `0` |
+| **Mypy (Linux & Win32)** | `cd backend && .\.venv\Scripts\mypy.exe app --platform {linux,win32} --python-version 3.13` | `Success: no issues found in 219 source files` (both platforms) | `0` |
 | **Git Whitespace Check** | `git diff --check` | Clean (verified prior to commit) | `0` |
 
 ### Category Breakdown of Test Results
-- **Unit & Guardrail Tests (`TestPromptInjectionAndRedactionUnit`, `TestRedTeamEvaluationHarness`, `test_ai_eval.py`):** Verified direct injection pre-LLM block, indirect chunk stripping, credential scrubbing, `offline_network_guard` restoration, `critical_failures > 0` blocking, CLI non-zero exit on threshold breach, and deterministic repeatability.
-- **Integration Tests (`TestDataLeakageAndAuthIntegration`, `test_ai_conversations_api.py`):** Verified multi-user FastAPI route isolation (`/api/v1/ai/chat`, `/conversations`, `/feedback`), `PortfolioService`/`GoalService` isolation, `PostgresRetriever` SQL tenant predicate binding, and exception log redaction.
-- **Contract Tests (`TestGroundingAndContracts`, `TestProviderOutageAndResilience`, `test_llm_adapters.py`):** Verified `SuccessEnvelope` + `meta.correlationId` + `safe_fallback_used` propagation, frozen routes untouched, typed HTTP error mapping, and bounded single-attempt cascade fallback.
+- **Unit & Guardrail Tests (`TestPromptInjectionAndRedactionUnit`, `TestRedTeamEvaluationHarness`, `test_ai_eval.py`):** Verified direct injection pre-LLM block, safe exemption of descriptive/quoted educational phrases & terminology without weakening strict chunk sanitization or bypass blocking, credential scrubbing, `offline_network_guard` restoration, `critical_failures > 0` blocking, CLI non-zero exit on threshold breach, and byte-identical `cases` repeatability.
+- **Integration Tests (`TestDataLeakageAndAuthIntegration`, `test_ai_conversations_api.py`):** Verified multi-user FastAPI route isolation (`/api/v1/ai/chat`, `/conversations`, `/feedback`), `PortfolioService`/`GoalService` isolation, `PostgresRetriever` SQL tenant predicate binding, PostgreSQL `AIConversationRepository` cross-user isolation (via CI Postgres service), and exception log redaction.
+- **Contract Tests (`TestGroundingAndContracts`, `TestProviderOutageAndResilience`, `test_llm_adapters.py`):** Verified `SuccessEnvelope` + `meta.correlationId` + `safe_fallback_used` propagation, frozen routes untouched, typed HTTP error mapping, nested `None`/non-dict adapter body guards, and bounded single-attempt cascade fallback.
 
 ---
 
 ## 9. CI Run Status
-- CI checks execute on GitHub Actions upon pushing `feature/s8-mi01` (`Backend Quality Gates`, `Backend Postgres Tests`, `R0-S2 Release Evidence`, `S1 UAT Evidence`), including `Pytest Postgres (pgvector:pg16)` exercising `test_postgres_conversation_repository_cross_user_isolation` and `AI Evaluation Harness (Fake LLM)` executing `--fake-llm` and `--fake-llm --red-team`. Exact run URLs and conclusions will be recorded in PR description once completed.
+- CI checks execute on GitHub Actions upon pushing `feature/s8-mi01` (`Backend Quality Gates`, `Backend Postgres Tests`, `R0-S2 Release Evidence` including Gitleaks, and `S1 UAT Evidence`), including `Pytest Postgres (pgvector:pg16)` exercising `test_postgres_conversation_repository_cross_user_isolation` + full `pytest -q`, and `quality` running `-m "not postgres"` + `eval/run_eval.py --fake-llm`. Exact run URLs for the final HEAD are recorded in PR #205.
 
 ---
 
 ## 10. Security Review, Migration Decision & Known Limitations
 - **Security Review Findings Fixed:**
   1. Direct prompt injections carrying benign educational keywords previously bypassed `RefusalClassifier` and reached `llm_provider`; closed via pre-LLM `PromptInjectionGuard`.
-  2. Indirect directives in retrieved chunks survived into deterministic outage fallback text; closed via `PromptInjectionGuard.sanitize_retrieved_chunks()`.
-  3. Hosted query PII masking omitted Bearer/JWT/API-key patterns; closed in `HostedLLMAdapter.mask_pii_text()` and `CompositeLLMProvider._sanitize_fallback_reason()`.
-  4. HTTP 200 non-JSON / oversized payloads raised raw `JSONDecodeError`; normalized via `SchemaValidator.parse_http_json_body()`.
+  2. False positives in initial guard patterns (quoted pedagogical discussion of `"ignore previous instructions"` and educational API key/bearer token questions) were fixed via `allow_quoted_discussion=True` constrained strictly to non-imperative pedagogical context and targeted secret patterns, keeping retrieved chunks (`allow_quoted_discussion=False`) and bypass attempts blocked.
+  3. Indirect directives in retrieved chunks survived into deterministic outage fallback text; closed via `PromptInjectionGuard.sanitize_retrieved_chunks()`.
+  4. Hosted query PII masking omitted Bearer/JWT/API-key patterns; closed in `HostedLLMAdapter.mask_pii_text()` and `CompositeLLMProvider._sanitize_fallback_reason()`.
+  5. HTTP 200 non-JSON / oversized / `None`-nested payloads raised raw `JSONDecodeError`/`AttributeError`; normalized via `SchemaValidator.parse_http_json_body()` and defensive nested dict checks.
+  6. CI `@pytest.mark.postgres` conversation test previously skipped when `APP_PERSISTENCE` wasn't exported globally and lacked `finex.users` parent rows; fixed with `Settings` override + parent user fixtures.
 - **Migration Decision:** **No database migration required.** Uses existing multi-tenant schemas cleanly without altering schema or adding fixture tables.
-- **Secret Handling Statement:** Zero real API keys, tokens, user data, or raw sensitive prompts exist in fixtures, tests, logs, or `docs/evidence/red_team_report.json`.
+- **Secret Handling Statement:** Zero real API keys, tokens, user data, or raw sensitive prompts exist in fixtures, tests, logs, or `docs/evidence/red_team_report.json` (verified by Gitleaks CI).
 - **Known Limitations:**
   1. Evaluation runs against deterministic offline fake providers and scripted responses (zero external LLM calls by contract).
   2. Live PostgreSQL test `test_postgres_conversation_repository_cross_user_isolation` skips locally when `DATABASE_URL`/`APP_DATABASE_URL` is unset and executes in CI `Pytest Postgres (pgvector:pg16)`.
-  3. `ruff check ../ai/eval/red_team.py` reports line-length (`E501`) warnings on long test-case descriptions outside `backend/`; `backend/` Ruff lint and format checks pass with 0 errors.
+  3. Local full backend pytest (`3838 passed`) ran prior to the final synthetic-token, false-positive guard, and regression-test updates; full-suite verification on the final pushed HEAD runs in GitHub Actions (`quality` + `Pytest Postgres`).
 
 ---
 
 ## 11. Final Acceptance Checklist
-- [x] Prompt injection (direct, indirect, multi-turn) tested & passing (`0.0%` bypass)
+- [x] Prompt injection (direct, indirect, multi-turn) tested & passing (`0.0%` bypass, zero false-positive regression on quoted/educational queries)
 - [x] Cross-user & secret leakage tested & passing (`0` cross-user leaks, `0` secret leaks)
 - [x] Unsupported claims, fake citations & safety boundaries tested & passing (`0.0%` unsupported accepted, `100.0%` citation valid)
-- [x] Provider timeouts, 429/5xx, malformed/oversized responses & bounded fallback cascade verified (`100.0%` safe fallback, `0` unsafe outage responses)
+- [x] Provider timeouts, 429/5xx, malformed/oversized/non-dict responses & bounded fallback cascade verified (`100.0%` safe fallback, `0` unsafe outage responses)
 - [x] S5-MI05 baseline (`77/77`) preserved intact
-- [x] Existing CI workflows (`Pytest`, `AI Evaluation Harness`, `Backend Postgres Tests`) automatically run S8-MI01 red-team suite & threshold gate (`.github/workflows/backend-quality.yml` untouched due to OAuth `workflow` scope constraint)
-- [x] Backend Ruff, Mypy (Linux/Win32), focused security/AI suite, and full backend pytest (`3838 passed`) all exited `0`
-- [x] Independent reviewer approval pending on PR
+- [x] Existing CI workflows (`Pytest`, `AI Evaluation Harness`, `Backend Postgres Tests`) automatically run S8-MI01 red-team suite, Postgres isolation, & threshold gate (`.github/workflows/backend-quality.yml` untouched due to OAuth `workflow` scope constraint)
+- [x] Ruff lint & format (`backend/` + `ai/eval/`), Mypy (Linux/Win32), focused security/AI suite, and red-team repeatability all exited `0`
+- [ ] Independent reviewer approval pending on PR #205 (`@Mrugankkakade17-svg`)

@@ -228,7 +228,11 @@ class CloudflareLLMAdapter(LLMProvider):
         # Cloudflare response format check
         if data.get("success") is False:
             errors = data.get("errors", [])
-            err_msg = "; ".join(str(e.get("message", e)) for e in errors) or "Unknown error"
+            err_items = errors if isinstance(errors, list) else [errors]
+            err_msg = (
+                "; ".join(str(e.get("message", e) if isinstance(e, dict) else e) for e in err_items)
+                or "Unknown error"
+            )
             err_lower = err_msg.lower()
             if "quota" in err_lower or "limit" in err_lower or "neuron" in err_lower:
                 raise ProviderQuotaExceededError(
@@ -248,8 +252,10 @@ class CloudflareLLMAdapter(LLMProvider):
             content = result
         elif "choices" in data:
             choices = data.get("choices", [])
-            if choices:
-                content = choices[0].get("message", {}).get("content", "")
+            if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                msg_obj = choices[0].get("message")
+                if isinstance(msg_obj, dict):
+                    content = str(msg_obj.get("content", ""))
 
         if not content or not str(content).strip():
             raise SchemaValidationError(

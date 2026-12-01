@@ -225,15 +225,19 @@ class GroqLLMAdapter(LLMProvider):
         data = SchemaValidator.parse_http_json_body(resp, provider="groq")
         try:
             choices = data.get("choices", [])
-            if not choices:
+            if not isinstance(choices, list) or not choices:
                 raise SchemaValidationError("Groq response contained no choices", provider="groq")
-            content = choices[0].get("message", {}).get("content", "")
+            first_choice = choices[0]
+            if not isinstance(first_choice, dict):
+                raise SchemaValidationError("Groq choice entry must be an object", provider="groq")
+            msg_obj = first_choice.get("message")
+            content = msg_obj.get("content", "") if isinstance(msg_obj, dict) else ""
             if not content or not str(content).strip():
                 raise SchemaValidationError(
                     "Groq response contained empty message content", provider="groq"
                 )
-            return content
-        except (KeyError, IndexError) as exc:
+            return str(content)
+        except (KeyError, IndexError, AttributeError, TypeError) as exc:
             raise SchemaValidationError(
                 f"Unexpected Groq response structure: {exc}",
                 provider="groq",

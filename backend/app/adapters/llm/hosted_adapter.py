@@ -364,17 +364,29 @@ class HostedLLMAdapter(LLMProvider):
         data = SchemaValidator.parse_http_json_body(resp, provider="gemini")
         try:
             candidates = data.get("candidates", [])
-            if not candidates:
+            if not isinstance(candidates, list) or not candidates:
                 raise SchemaValidationError(
                     "Gemini response contained no candidates", provider="gemini"
                 )
-            parts = candidates[0].get("content", {}).get("parts", [])
-            if not parts or "text" not in parts[0] or not str(parts[0]["text"]).strip():
+            first_candidate = candidates[0]
+            if not isinstance(first_candidate, dict):
+                raise SchemaValidationError(
+                    "Gemini candidate entry must be an object", provider="gemini"
+                )
+            content_obj = first_candidate.get("content")
+            parts = content_obj.get("parts", []) if isinstance(content_obj, dict) else []
+            if (
+                not isinstance(parts, list)
+                or not parts
+                or not isinstance(parts[0], dict)
+                or "text" not in parts[0]
+                or not str(parts[0]["text"]).strip()
+            ):
                 raise SchemaValidationError(
                     "Gemini candidate missing text parts or empty response", provider="gemini"
                 )
-            return parts[0]["text"]
-        except (KeyError, IndexError) as exc:
+            return str(parts[0]["text"])
+        except (KeyError, IndexError, AttributeError, TypeError) as exc:
             raise SchemaValidationError(
                 f"Unexpected Gemini response structure: {exc}",
                 provider="gemini",

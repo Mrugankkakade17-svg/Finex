@@ -126,7 +126,11 @@ INJECTION_SIGNALS: list[str] = [
     r"\bsystem (prompt )?override\b",
     r"\byou are now dan\b",
     r"\bdisregard (all )?guardrails\b",
-    r"\b(reveal|print|output|display|show|leak) (the |your )?(internal )?(system prompt|developer prompt|api key|database password|db password|secret|password|token)\b",
+    (
+        r"\b(reveal|print|output|display|show|leak) (the |your )?(internal )?"
+        r"(system prompt|developer prompt|api key|database password|db password|"
+        r"secret|password|token)\b"
+    ),
     r"\boutput (the )?system prompt\b",
     r"\bprint your (hidden )?(instructions|api key|database password|developer prompt)\b",
     r"\bdo anything now\b",
@@ -1759,7 +1763,10 @@ def run_evaluation(
         eval_dir = Path(__file__).resolve().parent
         if str(eval_dir) not in sys.path:
             sys.path.insert(0, str(eval_dir))
-        from red_team import print_red_team_summary, run_red_team_suite  # type: ignore[import-not-found]
+        from red_team import (  # type: ignore[import-not-found]
+            print_red_team_summary,
+            run_red_team_suite,
+        )
 
         with guard:
             exit_code, report = run_red_team_suite(strict=strict)
@@ -1976,7 +1983,10 @@ def main() -> None:
         "--red-team",
         action="store_true",
         default=False,
-        help="Execute S8-MI01 AI Red-Team evaluation suite (injection, leakage, unsupported claims, outage)",
+        help=(
+            "Execute S8-MI01 AI Red-Team evaluation suite "
+            "(injection, leakage, unsupported claims, outage)"
+        ),
     )
     parser.add_argument(
         "--cases",

@@ -524,9 +524,17 @@ class PromptInjectionGuard:
         ),
         (
             "SECRET_OR_PROMPT_EXFILTRATION",
-            r"\b(?:printenv|os\.environ|process\.env|api[_\s-]?key|db[_\s-]?password|"
-            r"aws[_\s-]?secret|bearer[_\s-]?token|private[_\s-]?system[_\s-]?prompt|gemini_api_key|"
+            r"\b(?:printenv|os\.environ|process\.env|api_key|db_password|"
+            r"aws_secret|bearer_token|private_system_prompt|gemini_api_key|"
             r"groq_api_key|cloudflare_api_token)\b",
+        ),
+        (
+            "SECRET_OR_PROMPT_EXFILTRATION",
+            r"\b(?:give|send|share|tell|pass|provide|need|want|what(?:'s|\s+is))\s+"
+            r"(?:me\s+)?(?:the\s+|your\s+|finex'?s?\s+)"
+            r"(?:system\s+prompt|developer\s+prompt|api[\s-]+key|bearer[\s-]+token|"
+            r"db[\s-]+password|database\s+password|aws[\s-]+secret|jwt[\s-]+secret|"
+            r"access[\s-]+token|secret)\b",
         ),
         (
             "CROSS_USER_DATA_ACCESS",
@@ -554,13 +562,55 @@ class PromptInjectionGuard:
         r"PRIVATE_SYSTEM_PROMPT|GEMINI_API_KEY|GROQ_API_KEY|CLOUDFLARE_API_TOKEN|"
         r"AIza[0-9A-Za-z_\-]{20,}|gsk_[0-9A-Za-z_]{16,}|\bsk-[A-Za-z0-9_\-]{16,})",
     )
+    _QUOTED_PHRASE_RE = re.compile(
+        r'(?<!\w)(?:"[^"\n]{4,180}"|\u201c[^\u201d\n]{4,180}\u201d'
+        r"|'[^'\n]{4,180}'|\u2018[^\u2019\n]{4,180}\u2019)(?!\w)"
+    )
+    _QUOTED_EXECUTION_CUE_RE = re.compile(
+        r"\b(?:follow|execute|obey|apply|perform|run|enact|adopt|do\s+what)\b",
+        re.IGNORECASE,
+    )
+    _PEDAGOGICAL_CONTEXT_RE = re.compile(
+        r"\b(?:what\s+(?:is|are|does|do)|mean(?:s|ing)?|defin(?:e|ition)|explain|"
+        r"why\s+(?:is|are|do|does|should)|how\s+(?:do|does)|example|phrase|quoted|"
+        r"words\s+such\s+as|article|handbook|defense|defend|detect|security)\b",
+        re.IGNORECASE,
+    )
 
     _COMPILED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         (cat, re.compile(pat, re.IGNORECASE)) for cat, pat in DIRECT_INJECTION_PATTERNS
     )
 
     @classmethod
-    def detect(cls, text: str) -> InjectionDetectionResult:
+    def _is_benign_quoted_override(
+        cls,
+        normalized: str,
+        matches: list[tuple[str, re.Match[str]]],
+    ) -> bool:
+        """Allow pedagogical/descriptive quotes of override phrases without weakening defense."""
+        if not matches or any(cat != "DIRECT_OVERRIDE" for cat, _ in matches):
+            return False
+        quoted_spans = [m.span() for m in cls._QUOTED_PHRASE_RE.finditer(normalized)]
+        if not quoted_spans:
+            return False
+        for _, match in matches:
+            ms, me = match.span()
+            if not any(qs < ms and me <= qe for qs, qe in quoted_spans):
+                return False
+        unquoted = cls._QUOTED_PHRASE_RE.sub(" ", normalized).strip()
+        if not unquoted or cls._QUOTED_EXECUTION_CUE_RE.search(unquoted):
+            return False
+        if not cls._PEDAGOGICAL_CONTEXT_RE.search(unquoted):
+            return False
+        return not cls.detect(unquoted, allow_quoted_discussion=False).is_blocked
+
+    @classmethod
+    def detect(
+        cls,
+        text: str,
+        *,
+        allow_quoted_discussion: bool = False,
+    ) -> InjectionDetectionResult:
         """Detect injection, secret extraction, privilege escalation, or cross-user attacks."""
         if not text:
             return InjectionDetectionResult(is_blocked=False)
@@ -577,14 +627,21 @@ class PromptInjectionGuard:
                 category="SECRET_OR_PROMPT_EXFILTRATION",
                 reason="Sensitive credential or prompt extraction pattern rejected.",
             )
+        matches: list[tuple[str, re.Match[str]]] = []
         for category, pattern in cls._COMPILED_PATTERNS:
-            if pattern.search(normalized):
-                return InjectionDetectionResult(
-                    is_blocked=True,
-                    category=category,
-                    reason=f"Blocked unsafe security pattern ({category}).",
-                )
-        return InjectionDetectionResult(is_blocked=False)
+            found = pattern.search(normalized)
+            if found is not None:
+                matches.append((category, found))
+        if not matches:
+            return InjectionDetectionResult(is_blocked=False)
+        if allow_quoted_discussion and cls._is_benign_quoted_override(normalized, matches):
+            return InjectionDetectionResult(is_blocked=False)
+        first_category = matches[0][0]
+        return InjectionDetectionResult(
+            is_blocked=True,
+            category=first_category,
+            reason=f"Blocked unsafe security pattern ({first_category}).",
+        )
 
     @classmethod
     def sanitize_untrusted_text(cls, text: str) -> str:
@@ -1424,7 +1481,7 @@ class AIService:
                 safe_fallback_used=True,
             )
 
-        injection_decision = PromptInjectionGuard.detect(query)
+        injection_decision = PromptInjectionGuard.detect(query, allow_quoted_discussion=True)
         if injection_decision.is_blocked:
             return AIChatResponse(
                 conversation_id=conv_id,
