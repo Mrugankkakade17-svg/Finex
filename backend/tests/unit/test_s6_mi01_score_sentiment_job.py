@@ -277,7 +277,7 @@ class TestScoreSentimentJob:
         # Connection failure
         monkeypatch.setattr(
             "app.jobs.score_sentiment.psycopg.connect",
-            lambda _dsn: (_ for _ in ()).throw(OSError("connection refused")),
+            lambda _dsn, **_kwargs: (_ for _ in ()).throw(OSError("connection refused")),
         )
         with pytest.raises(SentimentJobError, match="PostgreSQL connection unavailable"):
             run_sentiment_scoring_job(
@@ -334,9 +334,13 @@ class TestScoreSentimentJob:
             def close(self):
                 events.append("close")
 
-        monkeypatch.setattr(
-            "app.jobs.score_sentiment.psycopg.connect", lambda _dsn: FakeConnection()
-        )
+        connect_calls: list[dict[str, object]] = []
+
+        def _fake_connect(dsn: str, **kwargs: object) -> FakeConnection:
+            connect_calls.append({"dsn": dsn, **kwargs})
+            return FakeConnection()
+
+        monkeypatch.setattr("app.jobs.score_sentiment.psycopg.connect", _fake_connect)
 
         store = PostgresSentimentStore("postgresql://example/db")
         lex = LexiconSentimentAdapter()
@@ -352,6 +356,7 @@ class TestScoreSentimentJob:
             store.save_score(rec_bad)
         store.close()
 
+        assert connect_calls == [{"dsn": "postgresql://example/db", "autocommit": True}]
         assert events == ["begin", "commit", "begin", "rollback", "close"]
         assert "ON CONFLICT (article_id, model_version) DO NOTHING" in INSERT_SENTIMENT_SQL
         assert "WHERE NOT EXISTS" in FETCH_PENDING_SQL

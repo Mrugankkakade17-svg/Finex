@@ -19,7 +19,7 @@
 - `backend/app/adapters/sentiment/finbert_adapter.py` — Lazy-loaded, thread-safe `ProsusAI/finbert` adapter (`FinBERTSentimentAdapter`) with strict class-label mapping (`positive`, `negative`, `neutral`), finiteness & `[0, 1]` probability validation, normalization tolerance check, <= 64-char `finbert:<model>@<rev>` versioning, and injectable test backend.
 - `backend/app/adapters/sentiment/lexicon_adapter.py` — Deterministic financial domain lexicon fallback (`LexiconSentimentAdapter`, `DEFAULT_LEXICON_VERSION = "lexicon:loughran-mcdonald-v1"`), NFKC normalization, clause-scoped 2-token negation window, normalized rule-based `lexicon_score` in `[-1.0, 1.0]`, and `confidence=None` / `probabilities=None`.
 - `backend/app/adapters/sentiment/selector.py` — `ResilientSentimentAdapter` and `create_sentiment_adapter` enforcing the S0-MI02 API route guardrail (`execution_context="api"` never invokes FinBERT) and labelled lexicon fallback (`metadata["fallback_from"] = "finbert"`) without masking double-provider outages as neutral.
-- `backend/app/jobs/score_sentiment.py` — Asynchronous CLI job (`python -m app.jobs.score_sentiment`) reading unscored `finex.news_articles` and persisting validated rows into `finex.sentiment_scores` using per-article savepoints and `ON CONFLICT (article_id, model_version) DO NOTHING`.
+- `backend/app/jobs/score_sentiment.py` — Asynchronous CLI job (`python -m app.jobs.score_sentiment`) reading unscored `finex.news_articles` and persisting validated rows into `finex.sentiment_scores` using per-article committed transactions (`autocommit=True` + `with connection.transaction():`) and `ON CONFLICT (article_id, model_version) DO NOTHING`.
 
 ### Test Suites
 - `backend/tests/unit/test_s6_mi01_sentiment_adapter.py` — Lexicon normalization/negation/edge/invalid-type tests, FinBERT lazy-load/output-validation/mapping tests, and S0-MI02 fallback/API-guardrail tests.
@@ -69,7 +69,7 @@ python -m app.jobs.score_sentiment
   - `confidence`: genuine `[0.0, 1.0]` probability for FinBERT; `0.0` persisted for lexicon scoring alongside explicit `lexicon:*` `model_version` (satisfying `NOT NULL` + `ck_sentiment_scores_confidence` without fabricating probabilistic confidence)
   - `model_version`: exact `finbert:<model>@<rev>` or `lexicon:<id>` (`VARCHAR(64)`)
   - `is_informational`: always `True`
-- **Idempotency & Concurrency:** Backed by database constraint `uq_sentiment_scores_article_model` (`UNIQUE (article_id, model_version)`) and `ON CONFLICT (article_id, model_version) DO NOTHING`. Each write runs inside `with connection.transaction():` savepoints so per-article failures roll back without affecting other articles in the batch.
+- **Idempotency & Concurrency:** Backed by database constraint `uq_sentiment_scores_article_model` (`UNIQUE (article_id, model_version)`) and `ON CONFLICT (article_id, model_version) DO NOTHING`. Because the store opens its PostgreSQL connection with `autocommit=True`, each write inside `with connection.transaction():` commits independently or rolls back on failure without leaving an outer transaction open.
 
 ---
 
@@ -88,11 +88,11 @@ app\adapters\sentiment\__init__.py              4      0   100%
 app\adapters\sentiment\finbert_adapter.py     149     44    70%   49, 57, 73, 79-101, 105-116, 119-136, 182, 187, 189, 191, 193, 198, 250, 252, 259
 app\adapters\sentiment\lexicon_adapter.py      84      6    93%   320, 339, 343, 413-415
 app\adapters\sentiment\selector.py            119     23    81%   41-46, 77, 80, 96, 109, 112, 118, 121, 156-164, 186, 191-193, 208
-app\jobs\score_sentiment.py                   220     28    87%   153, 155, 157, 160, 164, 178, 184, 188, 215-230, 261, 263, 265, 267, 291, 300-301, 306-307, 319-320, 386, 481
+app\jobs\score_sentiment.py                   220     28    87%   153, 155, 157, 160, 164, 178, 184, 188, 217-232, 263, 265, 267, 269, 293, 302-303, 308-309, 321-322, 388, 483
 app\ports\sentiment_port.py                    58      3    95%   96, 98, 100
 -------------------------------------------------------------------------
 TOTAL                                         634    104    84%
-46 passed, 1 skipped in 1.48s
+46 passed, 1 skipped in 1.32s
 S6_MI01_EXIT=0
 ```
 *(The 1 skipped test is `test_sentiment_job_postgres_persistence_idempotency_and_fk_integrity`, which skips locally when `APP_DATABASE_URL` / `DATABASE_URL` is unset and executes against PostgreSQL in CI.)*
@@ -104,7 +104,7 @@ Command (from `backend/`):
 ```
 Observed output:
 ```text
-69 passed, 1 skipped in 1.30s
+69 passed, 1 skipped in 1.26s
 REG_EXIT=0
 ```
 
@@ -113,7 +113,7 @@ Command (from `backend/`):
 ```powershell
 .\.venv\Scripts\python.exe -u -m pytest -q
 ```
-Observed output:
+Observed output (baseline prior to the final `PostgresSentimentStore` `autocommit=True` fix; re-verified afterward via post-fix focused/S6 suites, Ruff, Mypy, and GitHub Actions CI):
 ```text
 TOTAL                                                  15629   2605    83%
 Required test coverage of 70% reached. Total coverage: 83.33%

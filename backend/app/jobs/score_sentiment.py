@@ -200,12 +200,14 @@ def build_score_record(
 
 
 class PostgresSentimentStore:
-    """PostgreSQL store managing explicit per-article savepoints and resource cleanup."""
+    """PostgreSQL store managing per-article committed transactions and resource cleanup."""
 
     def __init__(self, database_url: str) -> None:
         self._dsn = postgres_dsn(database_url)
         try:
-            self._connection: Any = psycopg.connect(self._dsn)
+            # Use autocommit=True so read queries do not leave an outer transaction open
+            # and each `with self._connection.transaction():` commits or rolls back atomically.
+            self._connection: Any = psycopg.connect(self._dsn, autocommit=True)
         except Exception as exc:
             raise SentimentJobError(
                 f"PostgreSQL connection unavailable: {type(exc).__name__}"
@@ -230,7 +232,7 @@ class PostgresSentimentStore:
         return articles
 
     def save_score(self, record: SentimentScoreRecord) -> bool:
-        """Persist inside an isolated transaction savepoint; roll back cleanly on failure."""
+        """Persist inside an isolated committed transaction; roll back cleanly on failure."""
         with self._connection.transaction():
             with self._connection.cursor() as cursor:
                 cursor.execute(
