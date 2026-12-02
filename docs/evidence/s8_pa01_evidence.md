@@ -20,8 +20,10 @@ python backend/s8_pa01_benchmark.py --duration-seconds 10 --concurrency 4 --outp
 
 To include portfolio analytics, set `FINEX_BENCHMARK_PORTFOLIO_ID` and
 `FINEX_BENCHMARK_BEARER_TOKEN` in the shell. The token is sent only as an
-Authorization header and is never written to the JSON report. The probe is
-bounded to 300 seconds, 64 concurrent requests, and 250 requests per route;
+Authorization header and is never written to the JSON report. When a bearer
+token is configured, non-loopback targets must use HTTPS; HTTP remains
+available for loopback testing. The probe is bounded to 300 seconds, 64
+concurrent requests, and 250 requests per route;
 defaults are 10 seconds, four concurrent requests, and 200 requests per route.
 Each route runs separately after a short warm-up. The default cap keeps the
 default run below the API's default per-client rate limit across all selected
@@ -54,15 +56,16 @@ configured. The full per-request aggregates and run configuration are saved in
 
 ## Verification
 
-Unit coverage for percentile calculation, error accounting, throughput, and
-authenticated-route selection is in `backend/tests/unit/test_s8_pa01_benchmark.py`.
+Unit coverage for percentile calculation, error accounting, throughput,
+authenticated-route selection, and authenticated transport validation is in
+`backend/tests/unit/test_s8_pa01_benchmark.py`.
 Run it from the repository root with:
 
 ```powershell
 backend/.venv/Scripts/python.exe -m pytest -q backend/tests/unit/test_s8_pa01_benchmark.py
 ```
 
-The benchmark unit tests passed (7 tests). Full backend Ruff lint and format
+The benchmark unit tests passed (14 tests). Full backend Ruff lint and format
 checks passed. The complete local backend suite reported 4,061 passed, 38
 skipped, and 45 failed on this Windows/Python 3.11 run. Two failures were stale
 S8 Alembic-head assertions; those were updated, and the focused benchmark plus

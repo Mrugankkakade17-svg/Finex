@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import sys
+
 import pytest
 
-from s8_pa01_benchmark import Sample, _targets, percentile, summarize
+from s8_pa01_benchmark import Sample, _parse_args, _targets, percentile, summarize
 
 
 def test_percentile_uses_nearest_rank_and_handles_empty_samples() -> None:
@@ -58,3 +60,83 @@ def test_targets_add_analytics_credentials_only_as_authorization_header() -> Non
     assert analytics.name == "portfolio_analytics"
     assert analytics.path.endswith("portfolio%2Fone/analytics")
     assert analytics.headers["Authorization"] == f"Bearer {secret}"
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    ["http://127.0.0.1:8000", "http://localhost:8000", "http://[::1]:8000"],
+)
+def test_authenticated_analytics_allows_http_loopback(
+    monkeypatch: pytest.MonkeyPatch, base_url: str
+) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "s8_pa01_benchmark.py",
+            "--base-url",
+            base_url,
+            "--portfolio-id",
+            "portfolio-1",
+            "--bearer-token",
+            "test-token",
+        ],
+    )
+
+    assert _parse_args().base_url == base_url
+
+
+@pytest.mark.parametrize("base_url", ["http://example.com:8000", "http://192.168.1.10:8000"])
+def test_authenticated_analytics_rejects_http_non_loopback(
+    monkeypatch: pytest.MonkeyPatch, base_url: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "s8_pa01_benchmark.py",
+            "--base-url",
+            base_url,
+            "--portfolio-id",
+            "portfolio-1",
+            "--bearer-token",
+            "test-token",
+        ],
+    )
+
+    with pytest.raises(SystemExit, match="2"):
+        _parse_args()
+
+    assert "must use HTTPS" in capsys.readouterr().err
+
+
+def test_authenticated_analytics_allows_https_non_loopback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "s8_pa01_benchmark.py",
+            "--base-url",
+            "https://api.example.com",
+            "--portfolio-id",
+            "portfolio-1",
+            "--bearer-token",
+            "test-token",
+        ],
+    )
+
+    assert _parse_args().base_url == "https://api.example.com"
+
+
+def test_unauthenticated_benchmark_allows_http_non_loopback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["s8_pa01_benchmark.py", "--base-url", "http://api.example.com"],
+    )
+
+    assert _parse_args().base_url == "http://api.example.com"

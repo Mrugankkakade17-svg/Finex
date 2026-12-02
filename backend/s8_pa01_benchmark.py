@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import ipaddress
 import json
 import math
 import os
@@ -158,6 +159,17 @@ def _positive_float(value: str) -> float:
     return parsed
 
 
+def _is_loopback_host(host: str | None) -> bool:
+    if host is None:
+        return False
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -200,6 +212,12 @@ def _parse_args() -> argparse.Namespace:
         parser.error("--portfolio-id requires --bearer-token")
     if args.bearer_token and not args.portfolio_id:
         parser.error("--bearer-token requires --portfolio-id")
+    if (
+        args.bearer_token
+        and parsed_url.scheme == "http"
+        and not _is_loopback_host(parsed_url.hostname)
+    ):
+        parser.error("--base-url must use HTTPS when sending a bearer token to a non-loopback host")
     return args
 
 
