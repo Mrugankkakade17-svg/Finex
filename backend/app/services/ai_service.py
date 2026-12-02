@@ -1207,7 +1207,8 @@ class AIService:
         if cls._CONVERSATIONAL_THANKS_RE.match(normalized):
             return (
                 "You're welcome! Let me know if you have any educational questions about "
-                "FinEx's curriculum—such as asset allocation, risk, volatility, or retirement planning."
+                "FinEx's curriculum—such as asset allocation, risk, volatility, or retirement "
+                "planning."
             )
         if cls._CONVERSATIONAL_HELP_RE.match(normalized):
             return (
