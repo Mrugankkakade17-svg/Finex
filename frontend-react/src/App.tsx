@@ -18,6 +18,7 @@ import { WatchlistPage } from './pages/WatchlistPage';
 import { PaperTradingPage } from './pages/PaperTradingPage';
 import { GoalsPage } from './pages/GoalsPage';
 import { SpendingPage } from './pages/SpendingPage';
+import { ScamCheckPage } from './pages/ScamCheckPage';
 import { LearningPage } from './pages/LearningPage';
 import { QuizPage } from './pages/QuizPage';
 import { ChatPage } from './pages/ChatPage';
@@ -109,6 +110,14 @@ function AppContent() {
         element={
           <LocalApplicationGuard>
             <SpendingPage />
+          </LocalApplicationGuard>
+        }
+      />
+      <Route
+        path="/scam-check"
+        element={
+          <LocalApplicationGuard>
+            <ScamCheckPage />
           </LocalApplicationGuard>
         }
       />
