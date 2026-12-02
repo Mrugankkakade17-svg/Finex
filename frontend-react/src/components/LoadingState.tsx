@@ -18,7 +18,6 @@ export const LoadingState: React.FC<LoadingStateProps> = ({
   return (
     <div
       role="status"
-      aria-live="polite"
       aria-busy="true"
       data-testid={testId}
       className={`fx-state-card fx-state-card--loading${compact ? '' : ' fx-state-card--center'}`}

@@ -16,9 +16,14 @@
 
   /* Brand and actions */
   --color-coral: #FF725E;
+  --color-action: #A83D2D;
+  --color-action-hover: #873126;
+  --color-on-action: #FFFFFF;
+  --color-link: #873126;
+  --color-link-hover: #5B201A;
   --color-sage: #E6ED73;
   --color-accent-coral: var(--color-coral);
-  --color-accent-violet: #7564DC;
+  --color-accent-violet: #5B4ABB;
   --color-accent-lime: var(--color-sage);
 
   /* Monthly Overview / Savings card */
@@ -26,9 +31,9 @@
   --color-overview-text: #182C31;
   --color-overview-border: #E1E8E3;
   --color-overview-divider: #E1E8E3;
-  --color-overview-label: #496368;
-  --color-overview-gain: #1D7A5F;
-  --color-overview-goal: #7564DC;
+  --color-overview-label: #575B52;
+  --color-overview-gain: #4E6B4A;
+  --color-overview-goal: #A9412B;
 
   /* Ledger in orbit variation */
   --color-ledger-background: #FBFAF6;
@@ -93,6 +98,11 @@
 
   /* Brand accents */
   --color-coral: #ED795D;
+  --color-action: #ED795D;
+  --color-action-hover: #D4674E;
+  --color-on-action: #111815;
+  --color-link: #FFAA96;
+  --color-link-hover: #FFD0C3;
   --color-sage: #D9DF9C;
   --color-accent-coral: #ED795D;
   --color-accent-lime: #D9DF9C;
@@ -103,9 +113,9 @@
   --color-overview-text: #242522;
   --color-overview-border: #E2DBC8;
   --color-overview-divider: #D4C9B5;
-  --color-overview-label: #6A6D63;
-  --color-overview-gain: #547250;
-  --color-overview-goal: #C84C32;
+  --color-overview-label: #575B52;
+  --color-overview-gain: #4E6B4A;
+  --color-overview-goal: #A9412B;
 
   /* Typography */
   --font-display: "Fraunces", Georgia, serif;
@@ -144,12 +154,22 @@ html {
   scroll-behavior: smooth;
 }
 
+:focus-visible {
+  outline: 3px solid var(--color-accent-violet, #7564dc);
+  outline-offset: 3px;
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 3px solid Highlight;
+  }
+}
+
 body {
   background: var(--color-background);
   color: var(--color-text);
   font-family: var(--font-ui);
   min-height: 100vh;
-  overflow-x: hidden;
   line-height: 1.6;
   transition: background-color var(--transition-normal), color var(--transition-normal);
   background-image:
@@ -254,8 +274,8 @@ input,
 /* Buttons */
 .btn-primary,
 .btn.btn-primary {
-  background: var(--color-coral);
-  color: #FFFFFF !important;
+  background: var(--color-action, var(--color-coral));
+  color: var(--color-on-action, #FFFFFF) !important;
   font-family: var(--font-ui);
   font-weight: 700;
   font-size: 0.95rem;
@@ -274,7 +294,7 @@ input,
 
 .btn-primary:hover,
 .btn.btn-primary:hover {
-  background: #e36546;
+  background: var(--color-action-hover, var(--color-action, var(--color-coral)));
   transform: translateY(-2px) scale(1.01);
   box-shadow: 0 12px 28px rgba(237, 121, 93, 0.4);
 }
@@ -350,15 +370,25 @@ textarea {
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
 }
 
-.input-field:focus,
-input[type='text']:focus,
-input[type='number']:focus,
-input[type='email']:focus,
-select:focus,
-textarea:focus {
-  outline: none;
+.input-field:focus-visible,
+input[type='text']:focus-visible,
+input[type='number']:focus-visible,
+input[type='email']:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
   border-color: var(--color-coral) !important;
   box-shadow: 0 0 0 4px rgba(237, 121, 93, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Status Badges */
@@ -400,7 +430,7 @@ textarea:focus {
 
 .badge-info {
   background: rgba(237, 121, 93, 0.15);
-  color: var(--color-coral);
+  color: var(--color-link, #873126);
   border: 1px solid rgba(237, 121, 93, 0.35);
 }
 
