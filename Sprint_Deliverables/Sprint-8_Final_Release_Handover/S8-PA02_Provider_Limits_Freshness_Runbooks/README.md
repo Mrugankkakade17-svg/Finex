@@ -8,9 +8,9 @@ response steps.
 
 ## Authoritative documentation
 
-- [Provider limits and data freshness](../../../../docs/market-data/provider-limits-and-freshness.md)
-- [Provider and data-freshness runbook](../../../../docs/runbooks/provider-and-data-freshness.md)
-- [Verification evidence](../../../../docs/evidence/s8_pa02_evidence.md)
+- [Provider limits and data freshness](../../../docs/market-data/provider-limits-and-freshness.md)
+- [Provider and data-freshness runbook](../../../docs/runbooks/provider-and-data-freshness.md)
+- [Verification evidence](../../../docs/evidence/s8_pa02_evidence.md)
 
 ## Acceptance
 

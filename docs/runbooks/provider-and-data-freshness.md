@@ -8,19 +8,89 @@ slow, rate-limited, or unexpected.
 ## Immediate safety checks
 
 1. Confirm the environment (`local`, `uat`, or `production`) and feature flags.
-2. Check application logs with correlation IDs. Do not paste secrets or API keys.
-3. Confirm which provider was used. The final LLM provider appears in composite
-   provider state; market quotes expose only symbol, timestamp, and
-   `is_stale` in the current contract.
-4. Mark or remove fixture values from any end-user workflow until suitability
+2. Read provider flags from the authenticated operations endpoint. For a local
+   API, use its configured origin; for another environment, use that
+   environment's approved API origin. Populate `$operatorToken` from the
+   approved secret manager without printing or saving it:
+
+```powershell
+$api = 'http://127.0.0.1:8000'
+$headers = @{ Authorization = "Bearer $operatorToken" }
+$flags = Invoke-RestMethod -Method Get -Uri "$api/api/v1/ops/flags" -Headers $headers
+$flags.data |
+  Where-Object { $_.flag_key -like 'FEATURE_PROVIDER_*' } |
+  Format-Table flag_key, enabled, safe_fallback
+```
+
+Use loopback HTTP only for local testing. For UAT or production, set `$api` to
+the approved **HTTPS** origin; never send a bearer token to a remote HTTP
+endpoint.
+
+The expected result is HTTP 200 with the current persisted flag rows. A 401/403
+is an authentication/authorization issue; do not bypass it. A flag being
+enabled reports configuration only, not provider reachability, model
+availability, or quota.
+
+3. For a local run, start the API from the repository root in a console you can
+   monitor:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-backend.ps1 `
+  -EnableLocalApplication -Reload
+```
+
+`-ExecutionPolicy Bypass` applies to this child process only; it does not change
+the machine or user policy. Inspect that process's standard output/error
+console. In deployed environments use the deployment's approved stdout/stderr
+log viewer; this repository does not configure a central log service or a
+portable remote-log command. Search for the sanitized messages
+`Cloudflare hosted provider failed` and `Executing safe deterministic fallback`.
+The first indicates a failed Cloudflare attempt; the second indicates the
+deterministic stage ran. Startup model names and enabled flags are not health
+checks.
+
+4. The repository has no API endpoint exposing per-request successful provider
+   identity. Do not infer Cloudflare success from `/api/v1/ops/flags` or
+   `/api/v1/ops/observability`; the latter currently reports placeholder
+   dependency states/latencies. A successful generic AI response alone also
+   does not prove which provider answered. When a supported model is configured,
+   verify one synthetic request against the provider account's own usage or
+   request records as well as the application fallback logs.
+
+5. The configured Cloudflare model
+   `@cf/google/gemma-3-12b-it` was reported unavailable by the official model
+   catalog on 2026-12-02. Do not use it as an assumed fallback. If an
+   environment has this stage enabled, an authorized administrator can
+   disable it with the audited admin-only flag endpoint:
+
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri "$api/api/v1/ops/flags/FEATURE_PROVIDER_CLOUDFLARE/toggle?enabled=false" `
+  -Headers $headers
+```
+
+Read `/api/v1/ops/flags` again and confirm `FEATURE_PROVIDER_CLOUDFLARE`
+reports `enabled = false`. The toggle is persistent and shared; use only under
+the environment's change procedure. A non-admin receives 403. Re-enable only
+after a separately reviewed runtime change selects a model listed as available
+and a bounded provider-specific smoke test has verified it. This docs-only
+change does not change model defaults or runtime flags.
+
+6. Do not paste secrets, tokens, user prompts, or financial payloads into
+   tickets or logs.
+7. Mark or remove fixture values from any end-user workflow until suitability
    is confirmed.
-5. Stop retry storms. Do not repeatedly restart or hammer a provider.
+8. Stop retry storms. Do not repeatedly restart or hammer a provider.
 
 ## LLM provider runbook
 
 ### Ollama is unavailable
 
-Expected cascade: Ollama -> Gemini -> Groq -> Cloudflare -> deterministic.
+Configured order: Ollama -> Gemini -> Groq -> Cloudflare -> deterministic.
+Stages may be skipped by their flags/settings. This is not a guarantee that
+each vendor/model is currently available. In particular, the Cloudflare model
+currently configured in this repository is not available in the catalog; do
+not rely on that stage until a separately reviewed runtime update is verified.
 
 1. Verify Ollama health locally:
 
@@ -30,22 +100,35 @@ Invoke-WebRequest http://127.0.0.1:11434/api/tags
 
 2. Confirm `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, and `LLM_TIMEOUT_SECONDS`.
 3. Check process logs for connection or timeout errors.
-4. If hosted fallback is not configured or is disabled, the deterministic
-   provider should remain available.
-5. Do not treat a deterministic fallback as verified external advice or current
+4. Watch the API process console for sanitized cascade failure messages and
+   `Executing safe deterministic fallback`. This proves a fallback was attempted,
+   not that a hosted provider succeeded.
+5. If hosted fallback is not configured or is disabled, the deterministic
+   provider should remain available, provided its feature flag is enabled.
+6. Do not treat a deterministic fallback as verified external advice or current
    market information.
 
-### Hosted provider returns 429 or quota errors
+### Hosted provider returns 429, 404, or quota/model errors
 
 1. Stop automatic provider retry loops.
-2. Check the provider account console and the configured account plan.
+2. Check the provider's linked official model and quota documentation in
+   [provider limits and freshness](../market-data/provider-limits-and-freshness.md),
+   then check the account console for the actual model, plan, and quota.
 3. Verify the matching environment variable:
    `GEMINI_API_KEY`, `GROQ_API_KEY`, or `CLOUDFLARE_API_TOKEN`.
-4. Disable the affected stage with its feature flag or remove credentials only
-   through deployment configuration.
-5. Confirm the composite cascade proceeds to the next enabled stage or
+4. For Cloudflare 404/model-not-found, compare the configured model with the
+   current [Workers AI model catalog](https://developers.cloudflare.com/workers-ai/models/).
+   Do not assume a model listed on a pricing page is callable.
+5. If the stage is unavailable, an authorized administrator may use the
+   admin-only `/api/v1/ops/flags/{flag_key}/toggle?enabled=false` endpoint above.
+   Do not remove credentials from or edit production configuration outside the
+   approved change process.
+6. Confirm the composite cascade proceeds to the next enabled stage or
    deterministic fallback.
-6. Re-enable only after the provider confirms quota and the incident is recorded.
+7. Re-enable only after the model is listed as available, account quota and
+   credentials are confirmed, a bounded provider-specific request succeeds,
+   and the incident/change is recorded. Confirm vendor-side usage as the API
+   response does not identify which provider succeeded.
 
 ### All providers are disabled
 
@@ -66,8 +149,25 @@ than produce a silent response.
    fallback. These are demo or stale values, not observed market trades.
 4. Stop automated trading, alerts, or recommendations that rely on the value.
    FinEx paper simulation may continue only for clearly labeled demo scenarios.
-5. If all providers are exhausted, surface `UNAVAILABLE`; do not silently return
-   zero or an arbitrary price.
+5. Identify which quote path produced the response:
+   - The rich `get_quote_with_freshness()` / paper-trading response includes
+     `source`, `as_of`, `fetched_at`, `freshness`, `is_stale`, and `error`.
+     YFinance fixture results report `DELAYED`; normal secondary fixture results
+     report `CACHED`; the last-good cache reports `CACHED` within its cache TTL,
+     then `STALE` until its stale-retention TTL expires.
+   - Once the provider chain and cache are exhausted, the rich response reports
+     `freshness=UNAVAILABLE`, `source=none`, `as_of=null`, `is_stale=true`, and
+     an error. If the caller supplied a positive fallback price, `price` can
+     still be positive. Treat `freshness`, `source`, and `error` as authoritative,
+     never price presence by itself.
+   - The compatibility `get_quote()` port drops `source`, `freshness`, and
+     `error`. On the same exhausted-chain response, a positive fallback becomes
+     a positive `MarketQuote` with `is_stale=true`; without a positive fallback
+     the method raises `ProviderUnavailableException`. Consumers of this port
+     cannot distinguish the original `UNAVAILABLE` enum from that stale
+     fallback by inspecting price alone.
+6. Do not silently convert either an unavailable response or a positive stale
+   fallback into a current quote, zero price, or successful trading input.
 
 ### YFinance-named adapter is failing
 
@@ -135,14 +235,28 @@ Do not collect or attach:
 
 For market data:
 
-1. Trigger one bounded known-symbol request.
-2. Confirm source and freshness labels distinguish demo or real data.
-3. Confirm stale or unavailable values are never silently converted to live.
-4. Confirm unknown-symbol behavior and rate-limit behavior.
+1. Use one bounded, authorized request to the same API operation used by the
+   affected consumer (paper trading uses the rich freshness response).
+2. Record `source`, `as_of`, `fetched_at`, `freshness`, `is_stale`, `error`, and
+   whether a caller fallback was supplied.
+3. Confirm a known fixture is labeled as fixture/cache data, not live data.
+4. For a forced test outage, confirm the rich path reports `UNAVAILABLE` even
+   when it retains a positive fallback `price`; confirm compatibility callers
+   mark that fallback stale or raise `ProviderUnavailableException`.
+5. Do not make live or trading decisions from this verification request.
 
 For AI:
 
-1. Trigger one bounded test prompt.
-2. Confirm provider name and fallback reason are safe to log.
-3. Confirm no raw secret or PII appears in logs.
-4. Confirm deterministic fallback remains safe and bounded.
+1. Only after selecting a currently supported model, checking the account's
+   plan/quota, and enabling its feature flag through an authorized change,
+   submit **one** synthetic generic message to `POST /api/v1/ai/chat` (never a
+   user's prompt or financial data). Do not loop or automatically retry.
+2. Confirm the response is well-formed and the service did not return a
+   provider/model error. Check application console for sanitized stage failure
+   and deterministic-fallback messages.
+3. Confirm the provider account's own usage/request record changed as expected.
+   FinEx does not expose a per-request successful provider name in its API, so
+   the response alone is insufficient to certify a particular hosted stage.
+4. Confirm no raw secret or personal/financial data appears in logs. Keep the
+   deterministic fallback labeled as offline educational behavior, not an
+   external provider response.
