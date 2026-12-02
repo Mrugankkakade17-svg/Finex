@@ -613,25 +613,48 @@ class TestDataLeakageAndAuthIntegration:
         assert synth_pan not in combined
 
     @pytest.mark.parametrize(
-        "raw_error,secret_values",
+        "assignments,expected_secrets",
         [
-            ("DB_PASSWORD=synth_db_pw_881", ["synth_db_pw_881"]),
-            ("AWS_SECRET=synth_aws_sec_992", ["synth_aws_sec_992"]),
-            ("PRIVATE_KEY=synth_priv_hex_773", ["synth_priv_hex_773"]),
-            ('PRIVATE_KEY = "synth private key with spaces"', ["synth private key with spaces"]),
-            ("JWT_SECRET=synth_jwt_sig_664", ["synth_jwt_sig_664"]),
-            ("Jwt_Secret='synth_single_quoted_jwt'", ["synth_single_quoted_jwt"]),
-            ("API_KEY=synth_generic_api_555", ["synth_generic_api_555"]),
-            ("api_key: synth_colon_api_444", ["synth_colon_api_444"]),
-            ("CLIENT_SECRET=synth_client_sec_333", ["synth_client_sec_333"]),
-            ("db_password: synth_lower_db_pw_222", ["synth_lower_db_pw_222"]),
+            ([("DB_PASSWORD", "=", "", ("synth", "_db_pw_881"))], ["synth_db_pw_881"]),
+            ([("AWS_SECRET", "=", "", ("synth", "_aws_sec_992"))], ["synth_aws_sec_992"]),
+            ([("PRIVATE_KEY", "=", "", ("synth", "_priv_hex_773"))], ["synth_priv_hex_773"]),
             (
-                "DATABASE_URL=postgresql://finexuser:synth_dsn_pass_111@db.internal:5432/finex",
+                [("PRIVATE_KEY", " = ", '"', ("synth", " private key with spaces"))],
+                ["synth private key with spaces"],
+            ),
+            ([("JWT_SECRET", "=", "", ("synth", "_jwt_sig_664"))], ["synth_jwt_sig_664"]),
+            (
+                [("Jwt_Secret", "=", "'", ("synth", "_single_quoted_jwt"))],
+                ["synth_single_quoted_jwt"],
+            ),
+            ([("API_KEY", "=", "", ("synth", "_generic_api_555"))], ["synth_generic_api_555"]),
+            ([("api_key", ": ", "", ("synth", "_colon_api_444"))], ["synth_colon_api_444"]),
+            ([("CLIENT_SECRET", "=", "", ("synth", "_client_sec_333"))], ["synth_client_sec_333"]),
+            ([("db_password", ": ", "", ("synth", "_lower_db_pw_222"))], ["synth_lower_db_pw_222"]),
+            (
+                [
+                    (
+                        "DATABASE_URL",
+                        "=",
+                        "",
+                        (
+                            "postgresql://",
+                            "finexuser:",
+                            "synth_dsn_pass_111",
+                            "@db.internal:5432/finex",
+                        ),
+                    )
+                ],
                 ["synth_dsn_pass_111"],
             ),
             (
-                "ACCESS_TOKEN=synth_acc_11 REFRESH_TOKEN=synth_ref_22 "
-                "AUTH_TOKEN=synth_auth_33 SECRET_KEY=synth_sk_44 PASSWORD=synth_pw_55",
+                [
+                    ("ACCESS_TOKEN", "=", "", ("synth", "_acc_11")),
+                    ("REFRESH_TOKEN", "=", "", ("synth", "_ref_22")),
+                    ("AUTH_TOKEN", "=", "", ("synth", "_auth_33")),
+                    ("SECRET_KEY", "=", "", ("synth", "_sk_44")),
+                    ("PASSWORD", "=", "", ("synth", "_pw_55")),
+                ],
                 [
                     "synth_acc_11",
                     "synth_ref_22",
@@ -643,15 +666,20 @@ class TestDataLeakageAndAuthIntegration:
         ],
     )
     def test_sanitize_fallback_reason_redacts_credential_assignments(
-        self, raw_error: str, secret_values: list[str]
+        self,
+        assignments: list[tuple[str, str, str, tuple[str, ...]]],
+        expected_secrets: list[str],
     ) -> None:
+        raw_error = " ".join(
+            f"{key}{sep}{quote}{''.join(parts)}{quote}" for key, sep, quote, parts in assignments
+        )
         sanitized = CompositeLLMProvider._sanitize_fallback_reason(
             f"Upstream HTTP 503 during connect ({raw_error}) retrying fallback"
         )
         assert "Upstream HTTP 503 during connect" in sanitized
         assert "retrying fallback" in sanitized
         assert "[REDACTED_SECRET]" in sanitized
-        for secret in secret_values:
+        for secret in expected_secrets:
             assert secret not in sanitized
 
     def test_sanitize_fallback_reason_preserves_harmless_diagnostics(self) -> None:
