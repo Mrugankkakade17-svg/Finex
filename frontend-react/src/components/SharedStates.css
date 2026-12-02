@@ -139,6 +139,33 @@
   background: #fff5f4;
 }
 
+[data-theme='dark'] .fx-capability-banner {
+  border-color: #35423A;
+  background: #1B2521;
+  color: var(--color-text, #F2EAD9);
+}
+
+[data-theme='dark'] .fx-capability-banner--educational {
+  border-color: rgba(157, 141, 241, 0.42);
+  background: #1E1C2D;
+}
+
+[data-theme='dark'] .fx-capability-banner--analytical,
+[data-theme='dark'] .fx-capability-banner--operations {
+  border-color: rgba(126, 224, 181, 0.35);
+  background: #162620;
+}
+
+[data-theme='dark'] .fx-capability-banner--simulated {
+  border-color: rgba(246, 197, 107, 0.42);
+  background: #272115;
+}
+
+[data-theme='dark'] .fx-capability-banner--unavailable {
+  border-color: #9B4A43;
+  background: #2A1716;
+}
+
 .fx-capability-banner__meta {
   display: flex;
   align-items: center;

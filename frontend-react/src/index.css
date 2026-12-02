@@ -64,9 +64,9 @@
   --text-muted: var(--color-text-muted);
 
   /* Status Colors */
-  --status-success: #1D7A5F;
-  --status-warning: #C97A10;
-  --status-error: #D9483B;
+  --status-success: #186A52;
+  --status-warning: #8C5100;
+  --status-error: #B42318;
   --status-info: var(--color-accent-violet);
 
   /* Borders & Shadows */
@@ -140,6 +140,10 @@
 
   --border-glass: var(--color-border);
   --border-glass-hover: #4F6156;
+  --status-success: #7EE0B5;
+  --status-warning: #F6C56B;
+  --status-error: #FDA29B;
+  --status-info: var(--color-accent-violet);
   --shadow-glass: 0 16px 36px -8px rgba(0, 0, 0, 0.45), 0 4px 14px -2px rgba(0, 0, 0, 0.3);
   --shadow-hover: 0 22px 48px -10px rgba(0, 0, 0, 0.6), 0 8px 22px -4px rgba(237, 121, 93, 0.14);
 }

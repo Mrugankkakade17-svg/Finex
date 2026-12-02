@@ -8,11 +8,11 @@
 - Required independent reviewer: Payal
 - Base branch and SHA: `dev` at `786d8faf4c4624fb829314c63fe4bc79a24b8856`
 - Work branch: `feature/s8-ni01`
-- Current implementation commit: **not committed**
-- Pull request: **not created**
-- Acceptance: **incomplete** — local frontend checks and viewport screenshots are complete; backend Python checks and human signoff remain pending.
+- Pull request: [PR #217 — feat(s8-ni01): accessibility and responsive UI sweep](https://github.com/Mrugankkakade17-svg/Finex/pull/217)
+- Initial implementation commit: `1d6c56b64b606294b1645c7069ce0568b78e499f`
+- Acceptance: **pending independent review & human signoff** — local frontend, Playwright, backend Ruff, and non-Postgres backend pytest checks pass; local `@pytest.mark.postgres` (`31` tests) remained deselected without Docker/PostgreSQL on this host; Payal (`@payalmude14-star`) review and Nilisha/Payal human checklist signoff remain pending.
 
-The live issue still assigns Nilisha and names Payal as secondary reviewer. No ownership or reviewer fields were changed. The Updated Assignments PDF contains no replacement assignment for S8-NI01. This evidence was prepared by Codex; it is not a human signature from Nilisha or Payal.
+The live issue still assigns Nilisha and names Payal as secondary reviewer. No ownership or reviewer fields were changed. The Updated Assignments PDF contains no replacement assignment for S8-NI01. This evidence was prepared by Codex and updated after follow-up verification; it is not a human signature from Nilisha or Payal.
 
 ## Source documents and scope
 
@@ -65,7 +65,8 @@ All active routes below are declared in `App.tsx`. The shared local shell provid
 - Added narrow-width shell/card/shared-state spacing and retained 44px minimum control height for local-app links and buttons.
 - Changed route-change focus from a possibly non-focusable page heading to the main landmark. Converted the hero CTA from a clickable `span` to a real link; the illustrative visual is decorative and no longer pointer-clickable.
 - Gave `EmptyState` a named group with its message associated as its description. Removed the redundant explicit live-region attribute from the native `role="status"` loading state.
-- Added a dark-theme error-card palette with readable text and code colors.
+- Added a dark-theme error-card palette (`SharedStates.css`), dark-theme `.fx-capability-banner` surface/border tokens, and AA `--status-success` / `--status-warning` / `--status-error` contrast tokens across light and dark themes (`index.css`).
+- Stabilized the Playwright E2E accessibility and screenshot spec (`e2e/s8-ni01-responsive.spec.ts`) after GitHub Actions run `46948901390` detected a race where `axe-core` ran before `.gme-hero__content`'s `fadeInUp` opacity animation settled; now polls until `.gme-hero__content`, `.local-card`, and `#local-navigation` reach `opacity === '1'` and resets `window.scrollTo(0, 0)` before full-page captures.
 
 No focus trap or dialog behavior was added because the active route inventory has no modal dialog flow requiring one. Native links, buttons and form controls remain the interaction primitives.
 
@@ -93,33 +94,34 @@ The React test dependencies were initially exposed through a junction into the o
 
 | Gate | Command / environment | Result | Output |
 |---|---|---|---|
-| React unit tests | `npm test -- --watchAll=false --runInBand --roots=src --testMatch=**/*.test.tsx --testPathIgnorePatterns=(?!)`; Node `24.22.3`, npm `10.9.3`, `CI=true` | PASS | 34 suites passed; 268 tests passed; 0 snapshots; 117.174s; exit 0. Existing React Router future-flag and `act(...)` warnings appeared in legacy tests. |
-| Default React test command | `npm test -- --watchAll=false` | FAIL (environment discovery) | Jest exited 1: 117 files checked, 0 matched; the ignore pattern reported all 117 as ignored. |
-| TypeScript | `node ./node_modules/typescript/bin/tsc --noEmit`; Node `24.22.3` | PASS | No diagnostics; exit 0. |
+| React unit tests | `npm test -- --watchAll=false --runInBand --roots=src --testMatch=**/*.test.tsx --testPathIgnorePatterns=(?!)`; Node `v22.19.0`, npm `11.6.0`, `CI=true` | PASS | 34 suites passed; 268 tests passed; 0 snapshots; 134.746s; exit 0. |
+| Default React test command | `npm test -- --watchAll=false` | FAIL (worktree path discovery) | Jest exited 1 on this Windows `.codex` worktree path (`C:/Users/ASUS\.codex/...`, 117 files ignored, 0 matched); Ubuntu GitHub Actions `React Quality Gates` runs `npm test -- --watchAll=false` cleanly (`PASS`). |
+| TypeScript | `node ./node_modules/typescript/bin/tsc --noEmit` | PASS | No diagnostics; exit 0. |
 | Lockfile repair | `npm install --package-lock-only --ignore-scripts --no-audit --no-fund`; Node `24.22.3`, npm `10.9.3` | PASS | npm added only the missing nested optional peer `tailwindcss/node_modules/yaml@2.9.1` (17 lockfile lines); `package.json` and unrelated dependency versions were unchanged. |
 | Locked React dependency install | `npm ci --package-lock=true --cache ./.npm-cache --no-audit --no-fund`; Node `24.22.3`, npm `10.9.3`, `CI=true` | PASS | Added 1,383 locked packages. The cache was worktree-local and removed after verification. |
-| React production build | `npm run build`; Node `24.22.3`, npm `10.9.3`, `CI=true` | PASS | Compiled successfully; JS 275.22 kB gzip and CSS 7.57 kB gzip; exit 0. |
-| Playwright E2E | `npm run test:e2e`; Node `24.22.3`, npm `10.9.3`, `CI=true`; Playwright Chromium `159.0.8154.6` | PASS | 5 tests passed in 42.4s, including two fixture journey regressions, keyboard/route focus, seven viewport widths, reduced motion, shared contrast tokens and axe WCAG 2.2 A/AA audits in both themes. |
-| Backend Ruff | `py -3.13 -m ruff check backend` and repository bootstrap `scripts/bootstrap.ps1 -Component Backend` | BLOCKED | Repository bootstrap requires Python 3.13. `py -3.13` reports `No installed Python found!`; no backend venv exists. No Python package was installed globally or under an incompatible runtime. No backend files changed. |
-| Backend pytest | `py -3.13 -m pytest -q backend/tests` | BLOCKED | Same interpreter blocker: `No installed Python found!`; backend tests and user-isolation checks remain unverified. |
+| React production build | `npm run build`; Node `v22.19.0`, `CI=true` | PASS | Compiled successfully; JS `275.22 kB` gzip and CSS `7.69 kB` gzip; exit 0. |
+| Playwright E2E | `npx playwright test`; Node `v22.19.0`, `CI=true`; Chromium | PASS | `5 passed (1.1m)`, including two fixture journey regressions, keyboard/route focus, seven viewport widths (`scrollTo(0, 0)`), reduced motion, shared contrast tokens, and `axe-core` WCAG 2.2 A/AA audits in both themes; exit 0. |
+| Backend Ruff | `backend\.venv\Scripts\python.exe -m ruff check . ../scripts/serve-s1-web-probe.py` & `ruff format --check . ../scripts/serve-s1-web-probe.py`; Python `3.13.17` | PASS | `All checks passed!` (exit `0`); `486 files already formatted` (exit `0`). |
+| Backend pytest (non-Postgres) | `backend\.venv\Scripts\python.exe -m pytest -m "not postgres" -q`; Python `3.13.17` | PASS (non-Postgres suite) | `4165 passed, 4 skipped, 31 deselected, 2 xfailed, 2 xpassed`, total coverage `83.69%` in `907.31s`; exit `0`. |
+| Backend pytest (`postgres`) | `pytest -m postgres` | NOT RUN / BLOCKED locally | `31` `@pytest.mark.postgres` tests deselected because Docker Desktop daemon and PostgreSQL (`127.0.0.1:5432`) were unavailable on this host. |
 | Migrations | No schema/backend files changed | N/A | No database migration is applicable. |
 | Secret scan | Repository workflow/config inspection and changed-file review | PARTIAL | No dedicated local secret-scan command was identified. No environment or secret file is in the change set; no automated secret scan is claimed. |
-| GitHub Actions | No PR created | PENDING | No PR-head checks exist yet. |
+| GitHub Actions (prior HEAD `1d6c56b6`) | `React Quality Gates`, `R0-S2 Release Evidence`, `S1 UAT Evidence`, `React E2E Tests` | PARTIAL (pre-fix) | `17/18` check-runs passed; `pull_request` `React E2E Tests` (`46948901390`) failed due to the `fadeInUp` race now fixed in `e2e/s8-ni01-responsive.spec.ts`. `Backend Quality Gates` / `Backend Postgres Tests` do not trigger on frontend/docs-only paths. CI re-runs on the follow-up commit. |
 
 ## Persistence, API, isolation and release checks
 
 - Routes, API client methods, request/response shapes and storage behavior were not modified.
-- No backend authorization or repository code was modified. Existing client tests passed, but the required backend user-isolation suite could not run because the available Python runtime lacked both required packages and was not Python 3.13.
+- No backend authorization or repository code was modified. Existing client tests and the full non-Postgres backend pytest suite (`4165 passed, 4 skipped, 31 deselected, 2 xfailed, 2 xpassed`, coverage `83.69%`, Python `3.13.17`) passed, while `@pytest.mark.postgres` (`31` tests) remained deselected locally because Docker/PostgreSQL was unavailable on this host.
 - Migration applicability: N/A; no schema or migration file changed.
 - Environment variables: none added or changed.
 - Screenshots: genuine Chromium captures from the final passing run are saved under `docs/evidence/images/`: `login-320px.png`, `login-360px.png`, `login-390px.png`, `login-768px.png`, `login-1024px.png`, `login-1280px.png`, `login-1440px.png`, and `navigation-open-320px.png`.
-- Known validation gap: axe audit was run on the login shell in both themes, not every active route; backend user-isolation tests remain unverified because the required Python 3.13 runtime is unavailable. The default Jest invocation also has a Windows path-discovery failure; the explicit source-root invocation passed all 34 suites and 268 tests.
+- Known validation gap: axe audit was run on the login shell in both themes, not every active route; local `@pytest.mark.postgres` tests (`31` deselected) require Docker/pgvector (`pg16`) and are path-filtered out of CI when no backend files change.
 
 ## Review and signature
 
 - Implementation checklist: **prepared, not signed by the assigned human owner**.
 - Nilisha ownership: retained on issue #109; no reassignment.
-- Payal independent review: **pending**; no reviewer request was sent because no PR was created.
-- Commit SHA / PR URL / CI run: **N/A — uncommitted local changes; no PR exists**.
+- Payal independent review: **requested and pending** on PR `#217` (`@payalmude14-star`).
+- PR URL: https://github.com/Mrugankkakade17-svg/Finex/pull/217 (`feature/s8-ni01` -> `dev`).
 
-This record does not assert S8-NI01 acceptance. It records the completed local implementation work and the verification blockers that remain.
+This record does not assert S8-NI01 final signoff. It records the verified implementation and test results; independent peer review and human checklist signoff remain pending.

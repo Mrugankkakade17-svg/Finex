@@ -13,6 +13,7 @@ test('login shell remains keyboard accessible and fits the required viewport wid
   await expect(skipLink).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('main')).toBeFocused();
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
@@ -38,6 +39,7 @@ test('login shell remains keyboard accessible and fits the required viewport wid
     }
 
     if (widths.includes(width)) {
+      await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({
         path: `../docs/evidence/images/login-${width}px.png`,
         fullPage: true,
@@ -46,11 +48,17 @@ test('login shell remains keyboard accessible and fits the required viewport wid
   }
 
   await page.setViewportSize({ width: 320, height: 900 });
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.getByRole('button', { name: 'Open navigation' }).click();
   await expect(page.getByRole('button', { name: 'Close navigation' })).toHaveAttribute(
     'aria-expanded',
     'true',
   );
+  await expect
+    .poll(() =>
+      page.locator('#local-navigation').evaluate((el) => getComputedStyle(el).opacity),
+    )
+    .toBe('1');
   await page.screenshot({
     path: '../docs/evidence/images/navigation-open-320px.png',
     fullPage: true,
@@ -121,6 +129,16 @@ test('honors reduced motion and keeps shared link and action colors above AA con
 test('login shell has no axe WCAG 2.2 A/AA violations', async ({ page }) => {
   await page.goto('/login');
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        ['.gme-hero__content', '.local-card'].every((selector) => {
+          const el = document.querySelector(selector);
+          return !el || getComputedStyle(el).opacity === '1';
+        }),
+      ),
+    )
+    .toBe(true);
 
   const audit = () =>
     page.evaluate(async () => {
