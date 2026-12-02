@@ -649,6 +649,37 @@ class TestAIServiceGroundedPipeline:
         assert len(resp.citations) == 1
         assert resp.citations[0].chunk_id == "chunk-asset-alloc-01"
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("greeting", ["hi", "hii", "Hello!", "good morning", "thanks", "help"])
+    async def test_conversational_greetings_and_help_return_general_query(self, greeting: str):
+        retriever = MockRetriever(chunks=[])
+        llm_provider = MockLLMProvider(answer_text="Unused")
+        service = AIService(retriever=retriever, llm_provider=llm_provider)
+
+        resp = await service.generate_chat_response_async(
+            query=greeting,
+            user_id="user_alice",
+        )
+
+        assert resp.intent == "GENERAL_QUERY"
+        assert resp.safe_fallback_used is False
+        assert resp.citations == []
+        assert "FinEx" in resp.answer_text
+
+    @pytest.mark.asyncio
+    async def test_greeting_plus_advice_still_refused(self):
+        retriever = MockRetriever(chunks=[])
+        llm_provider = MockLLMProvider(answer_text="Unused")
+        service = AIService(retriever=retriever, llm_provider=llm_provider)
+
+        resp = await service.generate_chat_response_async(
+            query="hi, should I buy AAPL?",
+            user_id="user_alice",
+        )
+
+        assert resp.intent == "REFUSAL_FINANCIAL_ADVICE"
+        assert resp.safe_fallback_used is True
+
 
 # ==============================================================================
 # PART 5: SECURITY & MULTI-TENANT ISOLATION TESTS
