@@ -181,6 +181,40 @@ EXPECTED_S3_OBJECTS = _expected_objects(
     S1_SCHEMA_STATEMENTS + RISK_SCHEMA_STATEMENTS + PORTFOLIO_SCHEMA_STATEMENTS
 )
 EXPECTED_S4_OBJECTS = _expected_objects(SCHEMA_STATEMENTS)
+# Sibling FinEx repositories share settings.local_db_path; allow their known
+# tables and indexes while still rejecting any unknown or foreign objects.
+SIBLING_APP_OBJECTS: dict[str, str] = {
+    "ai_conversation_messages": "table",
+    "ai_conversations": "table",
+    "ai_feedback": "table",
+    "alert_events": "table",
+    "alert_rules": "table",
+    "alerts": "table",
+    "goal_contributions": "table",
+    "goal_projections": "table",
+    "goals": "table",
+    "ix_ai_conversation_messages_order": "index",
+    "ix_ai_conversations_user_updated": "index",
+    "ix_ai_feedback_user_created": "index",
+    "ix_alerts_user_created_at": "index",
+    "ix_alerts_user_is_read": "index",
+    "ix_goal_contributions_user_goal_date": "index",
+    "ix_goals_user_id": "index",
+    "ix_llp_user": "index",
+    "ix_lqa_user": "index",
+    "ix_retirement_plans_user_created": "index",
+    "ix_simulation_runs_user_created": "index",
+    "ix_spending_transactions_user_date": "index",
+    "ix_watchlists_user": "index",
+    "learning_lesson_progress": "table",
+    "learning_quiz_attempts": "table",
+    "operational_feature_flags": "table",
+    "retirement_plans": "table",
+    "simulation_runs": "table",
+    "spending_transactions": "table",
+    "watchlist_items": "table",
+    "watchlists": "table",
+}
 
 
 def inspect_schema(connection: sqlite3.Connection) -> int:
@@ -217,7 +251,14 @@ def inspect_schema(connection: sqlite3.Connection) -> int:
         3: EXPECTED_S3_OBJECTS,
         4: EXPECTED_S4_OBJECTS,
     }[version]
-    if objects != expected:
+    # Other FinEx repositories share settings.local_db_path, so verify all owned
+    # local objects match and allow only known sibling application objects.
+    if any(objects.get(name) != definition for name, definition in expected.items()):
+        raise LocalStoreUnavailable()
+    if any(
+        name not in expected and SIBLING_APP_OBJECTS.get(name) != kind
+        for name, (kind, _tokens_val) in objects.items()
+    ):
         raise LocalStoreUnavailable()
     return version
 
