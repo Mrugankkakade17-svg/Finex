@@ -21,7 +21,7 @@ From `backend`:
 
 ```text
 python -m pytest tests/unit/test_s7_pa02_alerts.py --no-cov -vv
-5 S7-PA02 tests passed
+6 S7-PA02 tests passed
 
 python -m pytest tests/unit/test_s7_pa01_alert_service.py --no-cov -vv -x
 26 S7-PA01 evaluator regression tests passed
@@ -33,13 +33,21 @@ python -m ruff check --no-cache .
 All checks passed!
 
 python -m ruff format --check --no-cache .
-477 files already formatted
+488 files already formatted
 
 python -m alembic heads
-s7pa02_fx014 (head)
+s7pa02_mi01_merge (head)
 
 python -m alembic upgrade head --sql
-Offline PostgreSQL migration SQL rendered through s7pa02_fx014
+Offline PostgreSQL migration SQL rendered through s7pa02_mi01_merge
+```
+
+After merging current `dev`, the focused alert, evaluator, persistence, Alembic-head,
+and S8 rehearsal regression tests were rerun together:
+
+```text
+python -m pytest -q --no-cov tests/unit/test_s7_pa02_alerts.py tests/unit/test_s7_pa01_alert_service.py tests/test_s1_pa01_persistence.py tests/test_alembic_heads.py tests/unit/test_s8_mr02_rehearsal.py tests/integration/test_s8_mr02_rehearsal.py
+50 passed
 ```
 
 The PostgreSQL upgrade/downgrade round trip is also exercised by the repository's backend CI
