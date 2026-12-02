@@ -14,6 +14,7 @@ import {
   LogOut,
   LogIn,
   ShieldCheck,
+  ShieldAlert,
   Menu,
   X,
   Sparkles,
@@ -42,6 +43,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     { path: '/alerts', label: 'Smart Alerts', icon: Bell },
     { path: '/goals', label: 'Goals', icon: Target },
     { path: '/spending', label: 'Spending', icon: CreditCard },
+    { path: '/scam-check', label: 'Scam Check', icon: ShieldAlert },
     { path: '/onboarding', label: 'Onboarding', icon: UserCheck },
     { path: '/risk', label: 'Educational Risk', icon: ShieldCheck },
   ];

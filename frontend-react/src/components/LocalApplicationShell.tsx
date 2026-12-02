@@ -17,6 +17,7 @@ const links = [
   { path: '/digital-twin', label: 'Digital Twin' },
   { path: '/goals', label: 'Goal Planning' },
   { path: '/spending', label: 'Spending Trends' },
+  { path: '/scam-check', label: 'Scam Check' },
   { path: '/learning', label: 'Learning Hub' },
   { path: '/chat', label: 'AI Assistant' },
   { path: '/alerts', label: 'Smart Alerts' },

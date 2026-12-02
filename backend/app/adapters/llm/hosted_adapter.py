@@ -243,6 +243,13 @@ class HostedLLMAdapter(LLMProvider):
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
         """Call Gemini REST endpoint with header auth, privacy scrubbing, and validation."""
+        from app.repositories.feature_flag_repository import is_flag_enabled
+
+        if not is_flag_enabled("FEATURE_PROVIDER_GEMINI"):
+            raise ProviderConnectionError(
+                "Gemini hosted provider is disabled by operational kill switch."
+            )
+
         if not self.api_key:
             raise ProviderAuthenticationError(
                 "No API key configured for Google Gemini hosted provider (GEMINI_API_KEY is empty)",
