@@ -440,9 +440,7 @@ class AlertRepository:
         if self.settings.app_persistence == "postgresql" and self.settings.app_database_url:
             from sqlalchemy import create_engine, text
 
-            engine = create_engine(
-                self.settings.app_database_url.replace("postgresql+asyncpg://", "postgresql://")
-            )
+            engine = create_engine(_sync_postgres_url(self.settings.app_database_url))
             assignments = ", ".join(f"{field}=:{field}" for field in changes)
             try:
                 with engine.begin() as connection:
@@ -517,9 +515,7 @@ class AlertRepository:
         if self.settings.app_persistence == "postgresql" and self.settings.app_database_url:
             from sqlalchemy import create_engine, text
 
-            engine = create_engine(
-                self.settings.app_database_url.replace("postgresql+asyncpg://", "postgresql://")
-            )
+            engine = create_engine(_sync_postgres_url(self.settings.app_database_url))
             try:
                 with engine.begin() as connection:
                     connection.execute(
@@ -564,9 +560,7 @@ class AlertRepository:
         if self.settings.app_persistence == "postgresql" and self.settings.app_database_url:
             from sqlalchemy import create_engine, text
 
-            engine = create_engine(
-                self.settings.app_database_url.replace("postgresql+asyncpg://", "postgresql://")
-            )
+            engine = create_engine(_sync_postgres_url(self.settings.app_database_url))
             assignments = ", ".join(f"{field}=:{field}" for field in changes)
             try:
                 with engine.begin() as connection:
@@ -607,9 +601,7 @@ class AlertRepository:
         if self.settings.app_persistence == "postgresql" and self.settings.app_database_url:
             from sqlalchemy import create_engine, text
 
-            engine = create_engine(
-                self.settings.app_database_url.replace("postgresql+asyncpg://", "postgresql://")
-            )
+            engine = create_engine(_sync_postgres_url(self.settings.app_database_url))
             try:
                 with engine.connect() as connection:
                     rows = (
@@ -682,9 +674,7 @@ class AlertRepository:
         if self.settings.app_persistence == "postgresql" and self.settings.app_database_url:
             from sqlalchemy import create_engine, text
 
-            engine = create_engine(
-                self.settings.app_database_url.replace("postgresql+asyncpg://", "postgresql://")
-            )
+            engine = create_engine(_sync_postgres_url(self.settings.app_database_url))
             try:
                 with engine.begin() as connection:
                     connection.execute(
