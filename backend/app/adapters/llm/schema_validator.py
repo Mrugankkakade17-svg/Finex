@@ -38,6 +38,30 @@ PROHIBITED_PHRASES: tuple[str, ...] = (
 
 DEFAULT_MAX_RAW_RESPONSE_CHARS = 262_144
 
+_CREDENTIAL_KEY_CORE = (
+    r"(?:[A-Za-z0-9_-]*[_-])?(?:"
+    r"pass(?:word|wd)|pwd|"
+    r"secret(?:[_-]?(?:key|token|value|id))?|"
+    r"private[_-]?key|api[_-]?key|access[_-]?key|signing[_-]?key|"
+    r"encryption[_-]?key|master[_-]?key|client[_-]?secret|jwt[_-]?secret|"
+    r"(?:access|refresh|auth|bearer|id|session|api|jwt)[_-]?token|"
+    r"(?:database|db|postgres(?:ql)?)[_-]?(?:url|dsn|uri)|"
+    r"connection[_-]?string|credentials?|x-goog-api-key"
+    r")"
+)
+CREDENTIAL_ASSIGNMENT_REGEX: re.Pattern[str] = re.compile(
+    rf"(?i)\b({_CREDENTIAL_KEY_CORE}\s*[:=]\s*)"
+    r"(?!\[REDACTED)"
+    r"(?:\"(?:\\.|[^\"\n])*\"|'(?:\\.|[^'\n])*'|[^\s,;]+)"
+)
+
+
+def redact_credential_assignments(text: str) -> str:
+    """Redact provider-agnostic credential key/value assignments while preserving key names."""
+    if not text:
+        return text
+    return CREDENTIAL_ASSIGNMENT_REGEX.sub(r"\1[REDACTED_SECRET]", text)
+
 
 def _compile_phrase(phrase: str) -> re.Pattern[str]:
     # Normalize hyphens so 'risk-free', 'risk - free', and 'risk free' match

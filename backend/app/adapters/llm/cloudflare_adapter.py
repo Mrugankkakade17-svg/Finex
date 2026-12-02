@@ -31,7 +31,10 @@ from app.adapters.llm.hosted_adapter import (
     DEFAULT_TIMEOUT_SECONDS,
     HostedLLMAdapter,
 )
-from app.adapters.llm.schema_validator import SchemaValidator
+from app.adapters.llm.schema_validator import (
+    SchemaValidator,
+    redact_credential_assignments,
+)
 from app.ports.llm_provider import LLMProvider, LLMRequest, LLMResponse
 
 logger = logging.getLogger(__name__)
@@ -76,12 +79,12 @@ class CloudflareLLMAdapter(LLMProvider):
         return httpx.AsyncClient(timeout=timeout)
 
     def _sanitize_error_message(self, message: str) -> str:
-        """Ensure API token and account ID are never exposed in error messages or logs."""
+        """Ensure credentials and tokens are never exposed in error messages or logs."""
         if self.api_token and self.api_token in message:
             message = message.replace(self.api_token, "[REDACTED_CLOUDFLARE_TOKEN]")
         if self.account_id and self.account_id in message:
             message = message.replace(self.account_id, "[REDACTED_CLOUDFLARE_ACCOUNT]")
-        return message
+        return redact_credential_assignments(message)
 
     def _build_prompts(self, request: LLMRequest) -> tuple[str, str]:
         system_prompt = (

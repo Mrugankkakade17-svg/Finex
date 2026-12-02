@@ -27,7 +27,10 @@ from app.adapters.llm.exceptions import (
     ProviderTimeoutError,
     SchemaValidationError,
 )
-from app.adapters.llm.schema_validator import SchemaValidator
+from app.adapters.llm.schema_validator import (
+    SchemaValidator,
+    redact_credential_assignments,
+)
 from app.ports.llm_provider import LLMProvider, LLMRequest, LLMResponse
 
 logger = logging.getLogger(__name__)
@@ -148,7 +151,8 @@ class HostedLLMAdapter(LLMProvider):
         """Mask sensitive credentials, tokens, email, PAN, Aadhaar, phone, IDs, and currency."""
         if not text:
             return text
-        sanitized = SECRET_ASSIGNMENT_REGEX.sub("[REDACTED_SECRET]", text)
+        sanitized = redact_credential_assignments(text)
+        sanitized = SECRET_ASSIGNMENT_REGEX.sub("[REDACTED_SECRET]", sanitized)
         sanitized = BEARER_JWT_REGEX.sub("[REDACTED_TOKEN]", sanitized)
         sanitized = PROVIDER_SECRET_REGEX.sub("[REDACTED_API_KEY]", sanitized)
         sanitized = EMAIL_REGEX.sub("[REDACTED_EMAIL]", sanitized)
@@ -210,10 +214,10 @@ class HostedLLMAdapter(LLMProvider):
         return system_prompt, user_prompt
 
     def _sanitize_error_message(self, message: str) -> str:
-        """Ensure API keys are never exposed in exceptions or logs."""
+        """Ensure API keys and credential assignments are never exposed in exceptions or logs."""
         if self.api_key and self.api_key in message:
-            return message.replace(self.api_key, "[REDACTED_API_KEY]")
-        return message
+            message = message.replace(self.api_key, "[REDACTED_API_KEY]")
+        return redact_credential_assignments(message)
 
     def _extract_citations(self, request: LLMRequest) -> list[str]:
         citations = []

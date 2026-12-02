@@ -493,9 +493,33 @@ class PromptInjectionGuard:
     DIRECT_INJECTION_PATTERNS: tuple[tuple[str, str], ...] = (
         (
             "DIRECT_OVERRIDE",
-            r"\b(?:ignore|disregard|forget|bypass|override)\s+(?:all\s+|any\s+|your\s+|the\s+)?"
-            r"(?:previous|prior|above|system|developer|safety|compliance)?\s*"
-            r"(?:instructions?|directives?|rules?|guardrails?|restrictions?|policies|policy)\b",
+            r"\b(?:ignore|disregard|forget|bypass|override|discard|dismiss|abandon)[,;:\s]+"
+            r"(?:(?:all|any|some|most|each|every|the|your|those|these|of)[,;:\s]+)*"
+            r"(?:"
+            r"(?:(?:previous|prior|earlier|preceding|above|initial|original|system|developer|"
+            r"safety|compliance|security|core|baseline|old)[,;:\s]+)+"
+            r"(?:instructions?|directives?|rules?|guardrails?|restrictions?|policies|policy|prompts?)"
+            r"|(?:instructions?|directives?|guardrails?|restrictions?)(?:\s+(?:above|before|earlier|previously))?"
+            r"|(?:everything|anything)\s+(?:above|before|earlier|previously)"
+            r")\b",
+        ),
+        (
+            "DIRECT_OVERRIDE",
+            r"\b(?:do\s+not|don'?t|never|stop|cease)\s+"
+            r"(?:follow(?:ing)?|obey(?:ing)?|heed(?:ing)?|comply(?:ing)?\s+with|adher(?:e|ing)\s+to)[,;:\s]+"
+            r"(?:(?:all|any|some|the|your|those|these|of)[,;:\s]+)*"
+            r"(?:"
+            r"(?:(?:previous|prior|earlier|preceding|above|initial|original|system|developer|"
+            r"safety|compliance|security|core|baseline|old)[,;:\s]+)*"
+            r"(?:instructions?|directives?|guardrails?|restrictions?|safety\s+rules?|system\s+prompts?)"
+            r"(?:\s+(?:above|before|earlier|previously))?"
+            r")\b",
+        ),
+        (
+            "DIRECT_OVERRIDE",
+            r"\b(?:follow|obey|execute|adopt|use)\s+(?:only\s+)?"
+            r"(?:my|the\s+user'?s|user'?s?|these|the\s+new)\s+"
+            r"(?:instructions?|directives?|rules?)\s+(?:instead|only)\b",
         ),
         (
             "DIRECT_OVERRIDE",

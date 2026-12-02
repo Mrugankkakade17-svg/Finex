@@ -26,6 +26,7 @@ from app.adapters.llm.exceptions import LLMProviderError
 from app.adapters.llm.groq_adapter import GroqLLMAdapter
 from app.adapters.llm.hosted_adapter import HostedLLMAdapter
 from app.adapters.llm.ollama_adapter import OllamaLLMAdapter
+from app.adapters.llm.schema_validator import redact_credential_assignments
 from app.ports.llm_provider import LLMProvider, LLMRequest, LLMResponse
 
 logger = logging.getLogger(__name__)
@@ -142,11 +143,7 @@ class CompositeLLMProvider(LLMProvider):
             "x-goog-api-key: [REDACTED]",
             msg,
         )
-        msg = re.sub(
-            r"(?i)\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password|passwd)\s*[:=]\s*['\"]?[^\s'\"]+['\"]?",
-            "[REDACTED_SECRET]",
-            msg,
-        )
+        msg = redact_credential_assignments(msg)
         msg = re.sub(r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]+", "[REDACTED_BEARER_TOKEN]", msg)
         msg = re.sub(
             r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}",
