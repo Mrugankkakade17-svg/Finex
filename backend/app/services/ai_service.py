@@ -1181,6 +1181,43 @@ class AIService:
     # CHAT GENERATION PIPELINE
     # --------------------------------------------------------------------------
 
+    _CONVERSATIONAL_GREETING_RE = re.compile(
+        r"^(hi+|hello+|hey+|hlo+|howdy|greetings|namaste|good\s+(morning|afternoon|evening))"
+        r"(\s+(there|finex|ai))?$"
+    )
+    _CONVERSATIONAL_THANKS_RE = re.compile(
+        r"^(thanks|thank\s+you|thx|ty|bye|goodbye|see\s+you)(\s+(so\s+much|a\s+lot|finex|ai))?$"
+    )
+    _CONVERSATIONAL_HELP_RE = re.compile(
+        r"^(help|who\s+are\s+you|what\s+can\s+you\s+do|what\s+do\s+you\s+do|how\s+can\s+you\s+help)$"
+    )
+
+    @classmethod
+    def _match_conversational_query(cls, query: str) -> Optional[str]:
+        """Return a friendly educational response for pure greetings, thanks, or help prompts."""
+        normalized = RefusalClassifier.normalize_text(query)
+        if not normalized:
+            return None
+        if cls._CONVERSATIONAL_GREETING_RE.match(normalized):
+            return (
+                "Hello! I am your FinEx Grounded AI Assistant. Ask me any educational question "
+                "about asset allocation, portfolio diversification, risk vs. volatility, "
+                "dollar-cost averaging (DCA), or financial goals."
+            )
+        if cls._CONVERSATIONAL_THANKS_RE.match(normalized):
+            return (
+                "You're welcome! Let me know if you have any educational questions about "
+                "asset allocation, risk, volatility, or retirement planning."
+            )
+        if cls._CONVERSATIONAL_HELP_RE.match(normalized):
+            return (
+                "I am the FinEx Grounded AI Assistant. I can answer educational questions "
+                "grounded in FinEx's curriculum—such as asset allocation, diversification, "
+                "risk vs. volatility, and dollar-cost averaging (DCA). Note that I cannot "
+                "provide personalized investment advice or predict market prices."
+            )
+        return None
+
     def generate_chat_response(
         self,
         query: str,
@@ -1245,6 +1282,20 @@ class AIService:
                 citations=[],
                 limitations_disclaimer=LIMITATIONS_DISCLAIMER_REFUSAL,
                 safe_fallback_used=True,
+            )
+
+        conversational_reply = self._match_conversational_query(query)
+        if conversational_reply is not None:
+            return AIChatResponse(
+                conversation_id=conv_id,
+                message_id=msg_id,
+                intent="GENERAL_QUERY",
+                answer_text=conversational_reply,
+                citations=[],
+                limitations_disclaimer=LIMITATIONS_DISCLAIMER_GROUNDED,
+                model_version="finex-grounded-rag-v1",
+                prompt_version="prompts/ai_assistant_v1.md",
+                safe_fallback_used=False,
             )
 
         # ----------------------------------------------------------------------
