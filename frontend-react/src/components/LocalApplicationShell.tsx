@@ -70,6 +70,7 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
   const theme = darkMode ? 'dark' : 'light';
   const customAuthActive = !isTestEnv && isAuthenticated && authUser?.displayName;
   const hasAuthenticatedSession = Boolean(session.user || customAuthActive);
+  const onboardingReady = Boolean(customAuthActive || session.onboarding?.onboarding_completed);
 
   useEffect(() => {
     setUnreadAlertsCount(getLatestUnreadNotificationCount());
@@ -81,15 +82,35 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
       setUnreadAlertsCount(null);
       return;
     }
-    if (isTestEnv || !getActivePlatformBearerToken()) {
+    if (
+      isTestEnv ||
+      session.busy ||
+      !onboardingReady ||
+      location.pathname === '/login' ||
+      location.pathname === '/onboarding' ||
+      location.pathname === '/alerts' ||
+      !getActivePlatformBearerToken()
+    ) {
       return;
     }
     const controller = new AbortController();
-    void platformApi.listNotifications(controller.signal).catch(() => {
-      // Keep shell navigation resilient if alerts capability is unmounted or unauthenticated.
-    });
-    return () => controller.abort();
-  }, [hasAuthenticatedSession, session.user?.id, session.sessionEpoch, location.pathname]);
+    const timer = setTimeout(() => {
+      void platformApi.listNotifications(controller.signal).catch(() => {
+        // Keep shell navigation resilient if alerts capability is unmounted or unauthenticated.
+      });
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    hasAuthenticatedSession,
+    onboardingReady,
+    session.busy,
+    session.user?.id,
+    session.sessionEpoch,
+    location.pathname,
+  ]);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -192,8 +213,8 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
               }`}
               aria-label={
                 unreadAlertsCount !== null && unreadAlertsCount > 0
-                  ? `Smart Alerts: ${unreadAlertsCount} unread notifications`
-                  : 'Smart Alerts notifications'
+                  ? `Notification indicator: ${unreadAlertsCount} unread`
+                  : 'Notification indicator'
               }
             >
               <Bell size={16} aria-hidden="true" />
