@@ -125,6 +125,7 @@ class ResilientSentimentAdapter(SentimentPort):
         item: SentimentInput,
         *,
         reason: str,
+        fallback_for_model_version: str | None = None,
     ) -> SentimentResult:
         if not self._allow_lexicon_fallback or self._lexicon is None:
             raise SentimentUnavailableError(f"Sentiment scoring unavailable ({reason}).")
@@ -132,6 +133,8 @@ class ResilientSentimentAdapter(SentimentPort):
         enriched_meta = dict(result.metadata)
         enriched_meta["fallback_from"] = "finbert"
         enriched_meta["fallback_reason"] = reason
+        if fallback_for_model_version:
+            enriched_meta["fallback_for_model_version"] = fallback_for_model_version
         return SentimentResult(
             article_id=result.article_id,
             ticker=result.ticker,
@@ -160,7 +163,11 @@ class ResilientSentimentAdapter(SentimentPort):
                         getattr(item, "article_id", "unknown"),
                         reason,
                     )
-                    return self._run_lexicon_fallback(item, reason=reason)
+                    return self._run_lexicon_fallback(
+                        item,
+                        reason=reason,
+                        fallback_for_model_version=primary.model_version,
+                    )
                 raise
             except (
                 SentimentModelLoadError,
@@ -176,7 +183,11 @@ class ResilientSentimentAdapter(SentimentPort):
                     reason,
                     self._allow_lexicon_fallback and self._lexicon is not None,
                 )
-                return self._run_lexicon_fallback(item, reason=reason)
+                return self._run_lexicon_fallback(
+                    item,
+                    reason=reason,
+                    fallback_for_model_version=primary.model_version,
+                )
 
         if self._allow_lexicon_fallback and self._lexicon is not None:
             if self._finbert_disabled_reason:

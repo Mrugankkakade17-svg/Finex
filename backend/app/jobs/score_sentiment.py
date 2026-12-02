@@ -13,6 +13,7 @@ Run from ``backend``:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import math
@@ -41,6 +42,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_BATCH_LIMIT = 200
 LEXICON_PERSISTED_CONFIDENCE = 0.0
+LEXICON_FALLBACK_PREFIX = "lexicon:fallback:"
 
 
 class SentimentJobError(RuntimeError):
@@ -114,6 +116,7 @@ FETCH_PENDING_SQL = """
         WHERE s.article_id = a.article_id
           AND (
               s.model_version = %s
+              OR (%s LIKE 'finbert:%%' AND s.model_version = %s)
               OR (%s LIKE 'lexicon:%%' AND s.model_version LIKE 'finbert:%%')
           )
     )
@@ -130,6 +133,41 @@ INSERT_SENTIMENT_SQL = """
 """
 
 
+def fallback_model_version(primary_model_version: str) -> str:
+    """Return a <=64-char lexicon version tag scoped to a failed FinBERT version.
+
+    Distinguishes per-article FinBERT inference fallback outcomes from intentional
+    standalone ``lexicon:*`` scores so subsequent FinBERT runs with the same active
+    version do not retry and starve older pending articles, while standalone lexicon
+    scores remain eligible for FinBERT upgrades.
+    """
+    cleaned = primary_model_version.strip()
+    if not cleaned:
+        raise ValueError("primary_model_version must be non-empty.")
+    suffix_source = cleaned.removeprefix("finbert:") or "unknown"
+    candidate = f"{LEXICON_FALLBACK_PREFIX}{suffix_source}"
+    if len(candidate) <= 64:
+        return candidate
+    digest = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()[:12]
+    max_body = 64 - len(LEXICON_FALLBACK_PREFIX) - 1 - len(digest)
+    return f"{LEXICON_FALLBACK_PREFIX}{suffix_source[:max_body]}~{digest}"
+
+
+def resolve_persisted_model_version(
+    result: SentimentResult,
+    *,
+    active_model_version: str | None = None,
+) -> str:
+    """Resolve persisted DB model_version, preserving standalone vs fallback distinction."""
+    if result.scoring_method == "lexicon":
+        raw_target = result.metadata.get("fallback_for_model_version")
+        if isinstance(raw_target, str) and raw_target.strip():
+            return fallback_model_version(raw_target.strip())
+        if active_model_version is not None and active_model_version.strip().startswith("finbert:"):
+            return fallback_model_version(active_model_version.strip())
+    return result.model_version.strip()
+
+
 def deterministic_score_id(article_id: str, model_version: str) -> str:
     """Derive a stable primary key for ``(article_id, model_version)``."""
     return str(uuid5(NAMESPACE_URL, f"sentiment:{article_id}:{model_version}"))
@@ -140,6 +178,7 @@ def build_score_record(
     result: SentimentResult,
     *,
     scored_at: datetime | None = None,
+    active_model_version: str | None = None,
 ) -> SentimentScoreRecord:
     """Validate and convert an adapter SentimentResult into a persisted DB record.
 
@@ -155,7 +194,10 @@ def build_score_record(
         raise ValueError(f"Unsupported sentiment label: {result.label!r}")
     if result.is_informational is not True:
         raise ValueError("SentimentScoreRecord must remain informational-only.")
-    model_version = result.model_version.strip()
+    model_version = resolve_persisted_model_version(
+        result,
+        active_model_version=active_model_version,
+    )
     if not model_version or len(model_version) > 64:
         raise ValueError("model_version must be non-empty and at most 64 characters.")
 
@@ -214,8 +256,14 @@ class PostgresSentimentStore:
             ) from exc
 
     def fetch_pending_articles(self, model_version: str, limit: int) -> list[PendingArticle]:
+        fallback_version = (
+            fallback_model_version(model_version) if model_version.startswith("finbert:") else ""
+        )
         with self._connection.cursor() as cursor:
-            cursor.execute(FETCH_PENDING_SQL, (model_version, model_version, limit))
+            cursor.execute(
+                FETCH_PENDING_SQL,
+                (model_version, model_version, fallback_version, model_version, limit),
+            )
             rows = cursor.fetchall()
         articles: list[PendingArticle] = []
         for row in rows:
@@ -360,7 +408,11 @@ def run_sentiment_scoring_job(
                     published_at=article.published_at,
                 )
                 result = active_adapter.score(sentiment_input)
-                record = build_score_record(article, result)
+                record = build_score_record(
+                    article,
+                    result,
+                    active_model_version=active_version,
+                )
             except EmptySentimentInputError as exc:
                 skipped_empty += 1
                 logger.info(

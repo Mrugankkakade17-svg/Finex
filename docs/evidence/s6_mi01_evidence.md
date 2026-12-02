@@ -33,7 +33,7 @@
 ### Architecture & Data Flow
 1. **Asynchronous Worker Boundary:** `score_sentiment.py` executes outside FastAPI request handlers. Downstream routes query pre-computed rows in `finex.sentiment_scores` rather than running ML inference inline.
 2. **Preflight & Version Resolution:** At job startup, `ResilientSentimentAdapter.prepare()` probes FinBERT once per worker (without reloading weights per article). If FinBERT cannot initialize and fallback is enabled, the adapter switches to `LexiconSentimentAdapter` before querying pending articles, recording `model_version="lexicon:loughran-mcdonald-v1"`.
-3. **Article Retrieval (`FETCH_PENDING_SQL`):** Selects public, user-independent rows from `finex.news_articles` that do not yet have a row in `finex.sentiment_scores` for the active `model_version` (and when running in `lexicon:*` fallback mode, skips articles already scored by `finbert:*` to avoid downgrading higher-tier scores).
+3. **Article Retrieval (`FETCH_PENDING_SQL`) & Per-Article Fallback Isolation:** Selects public, user-independent rows from `finex.news_articles` that do not yet have a row in `finex.sentiment_scores` for the active `model_version` (and when running in `lexicon:*` mode, skips articles already scored by `finbert:*` to avoid downgrading higher-tier scores). When `prepare()` succeeds under `finbert:*` but per-article inference/output validation fails, `ResilientSentimentAdapter` attaches `metadata["fallback_for_model_version"]` while preserving `SentimentResult.model_version="lexicon:loughran-mcdonald-v1"`, and `score_sentiment.py` persists the row under a deterministic `<=64`-char `lexicon:fallback:<target>` version (`fallback_model_version`). Subsequent FinBERT runs for that same FinBERT version exclude `s.model_version = <fallback_version>` so failing newest articles do not starve older pending articles under `--limit`, while intentional standalone `lexicon:*` rows remain eligible for `finbert:*` upgrades and newer FinBERT revisions can still re-evaluate prior fallbacks.
 4. **Informational-Only Scoring:** All results enforce `is_informational=True` and carry `INFORMATIONAL_SENTIMENT_DISCLAIMER`. Sentiment does not trigger trades, recommendations, balances, holdings, or risk profile changes.
 
 ### FinBERT vs. Lexicon Selection Rationale (`S0-MI02`)
@@ -87,15 +87,15 @@ Name                                        Stmts   Miss  Cover   Missing
 app\adapters\sentiment\__init__.py              4      0   100%
 app\adapters\sentiment\finbert_adapter.py     149     44    70%   49, 57, 73, 79-101, 105-116, 119-136, 182, 187, 189, 191, 193, 198, 250, 252, 259
 app\adapters\sentiment\lexicon_adapter.py      84      6    93%   320, 339, 343, 413-415
-app\adapters\sentiment\selector.py            119     23    81%   41-46, 77, 80, 96, 109, 112, 118, 121, 156-164, 186, 191-193, 208
-app\jobs\score_sentiment.py                   220     28    87%   153, 155, 157, 160, 164, 178, 184, 188, 217-232, 263, 265, 267, 269, 293, 302-303, 308-309, 321-322, 388, 483
+app\adapters\sentiment\selector.py            121     17    86%   41-46, 77, 80, 96, 112, 121, 171, 197, 202-204, 219
+app\jobs\score_sentiment.py                   242     23    90%   167, 192, 194, 196, 202, 206, 220, 226, 230, 270, 311, 313, 315, 317, 341, 350-351, 356-357, 369-370, 440, 535
 app\ports\sentiment_port.py                    58      3    95%   96, 98, 100
 -------------------------------------------------------------------------
-TOTAL                                         634    104    84%
-46 passed, 1 skipped in 1.32s
-S6_MI01_EXIT=0
+TOTAL                                         658     93    86%
+51 passed, 2 skipped in 1.53s
+EXIT_FOCUSED=0
 ```
-*(The 1 skipped test is `test_sentiment_job_postgres_persistence_idempotency_and_fk_integrity`, which skips locally when `APP_DATABASE_URL` / `DATABASE_URL` is unset and executes against PostgreSQL in CI.)*
+*(The 2 skipped tests are `@pytest.mark.postgres` integration tests in `tests/integration/test_s6_mi01_sentiment_postgres.py`, which skip locally when `APP_DATABASE_URL` / `DATABASE_URL` is unset and execute against PostgreSQL in CI.)*
 
 ### 5.2 S6 Regression Suite
 Command (from `backend/`):
@@ -104,8 +104,8 @@ Command (from `backend/`):
 ```
 Observed output:
 ```text
-69 passed, 1 skipped in 1.26s
-REG_EXIT=0
+74 passed, 2 skipped in 1.28s
+EXIT_S6_REG=0
 ```
 
 ### 5.3 Full Backend Suite
@@ -113,21 +113,21 @@ Command (from `backend/`):
 ```powershell
 .\.venv\Scripts\python.exe -u -m pytest -q
 ```
-Observed output (baseline prior to the final `PostgresSentimentStore` `autocommit=True` fix; re-verified afterward via post-fix focused/S6 suites, Ruff, Mypy, and GitHub Actions CI):
+Observed output:
 ```text
-TOTAL                                                  15629   2605    83%
-Required test coverage of 70% reached. Total coverage: 83.33%
-3845 passed, 34 skipped, 2 xfailed, 2 xpassed, 2895 warnings in 900.19s (0:15:00)
-PYTEST_FULL_EXIT=0
+TOTAL                                                  15653   2593    83%
+Required test coverage of 70% reached. Total coverage: 83.43%
+3850 passed, 35 skipped, 2 xfailed, 2 xpassed, 2895 warnings in 819.19s (0:13:39)
+EXIT_FULL_PYTEST=0
 ```
 
 ### 5.4 Static Analysis & CLI Checks
 | Check | Command (from `backend/` unless noted) | Observed Result |
 |---|---|---|
-| **Ruff Lint** | `.\.venv\Scripts\ruff.exe check .` | `All checks passed!` (`exit 0`) |
-| **Ruff Format** | `.\.venv\Scripts\ruff.exe format --check .` | `476 files already formatted` (`exit 0`) |
-| **Mypy (Linux target)** | `.\.venv\Scripts\mypy.exe app --platform linux --python-version 3.13` | `Success: no issues found in 225 source files` (`exit 0`) |
-| **Mypy (Win32 target)** | `.\.venv\Scripts\mypy.exe app --platform win32 --python-version 3.13` | `Success: no issues found in 225 source files` (`exit 0`) |
+| **Ruff Lint** | `.\.venv\Scripts\ruff.exe check . ../scripts/serve-s1-web-probe.py` | `All checks passed!` (`exit 0`) |
+| **Ruff Format** | `.\.venv\Scripts\ruff.exe format --check . ../scripts/serve-s1-web-probe.py` | `477 files already formatted` (`exit 0`) |
+| **Mypy (Linux target)** | `.\.venv\Scripts\mypy.exe app verify_s1_application.py ... --platform linux --python-version 3.13` | `Success: no issues found in 235 source files` (`exit 0`) |
+| **Mypy (Win32 target)** | `.\.venv\Scripts\mypy.exe app verify_s1_application.py ... --platform win32 --python-version 3.13` | `Success: no issues found in 235 source files` (`exit 0`) |
 | **Job CLI `--help`** | `.\.venv\Scripts\python.exe -m app.jobs.score_sentiment --help` | Printed CLI options (`exit 0`) |
 | **Diff Whitespace** | `git diff --check` (repo root) | Clean (`exit 0`) |
 

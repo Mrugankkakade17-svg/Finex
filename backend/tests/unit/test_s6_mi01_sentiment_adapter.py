@@ -358,6 +358,7 @@ class TestResilientSentimentFallback:
         assert res.model_version == DEFAULT_LEXICON_VERSION
         assert res.confidence is None
         assert res.metadata["fallback_from"] == "finbert"
+        assert "fallback_for_model_version" not in res.metadata
 
     def test_finbert_inference_failure_falls_back_to_labelled_lexicon(self) -> None:
         finbert = FinBERTSentimentAdapter(backend=FakeFinBERTBackend(RuntimeError("OOM")))
@@ -373,6 +374,28 @@ class TestResilientSentimentFallback:
         assert res.label == "negative"
         assert res.confidence is None
         assert res.metadata["fallback_from"] == "finbert"
+        assert res.metadata["fallback_reason"] == "SentimentInferenceError"
+        assert res.metadata["fallback_for_model_version"] == finbert.model_version
+
+    def test_finbert_invalid_output_falls_back_with_target_model_metadata(self) -> None:
+        finbert = FinBERTSentimentAdapter(
+            revision="v3",
+            backend=FakeFinBERTBackend(
+                [{"positive": float("nan"), "negative": 0.5, "neutral": 0.5}]
+            ),
+        )
+        adapter = ResilientSentimentAdapter(
+            finbert_adapter=finbert,
+            lexicon_adapter=LexiconSentimentAdapter(),
+            allow_lexicon_fallback=True,
+            execution_context="job",
+        )
+        res = adapter.score(_article(title="Company reports strong profit growth"))
+        assert res.scoring_method == "lexicon"
+        assert res.model_version == DEFAULT_LEXICON_VERSION
+        assert res.metadata["fallback_from"] == "finbert"
+        assert res.metadata["fallback_reason"] == "InvalidSentimentOutputError"
+        assert res.metadata["fallback_for_model_version"] == "finbert:ProsusAI/finbert@v3"
 
     def test_both_unavailable_raises_error_and_never_fabricates_neutral(
         self, monkeypatch: pytest.MonkeyPatch

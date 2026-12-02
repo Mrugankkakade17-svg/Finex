@@ -19,12 +19,14 @@ from app.config.settings import Settings
 from app.jobs.score_sentiment import (
     FETCH_PENDING_SQL,
     INSERT_SENTIMENT_SQL,
+    LEXICON_FALLBACK_PREFIX,
     PendingArticle,
     PostgresSentimentStore,
     SentimentJobError,
     SentimentScoreRecord,
     build_score_record,
     deterministic_score_id,
+    fallback_model_version,
     main,
     run_sentiment_scoring_job,
 )
@@ -72,10 +74,19 @@ class InMemorySentimentStore:
     def fetch_pending_articles(self, model_version: str, limit: int) -> list[Any]:
         if self.fail_fetch:
             raise RuntimeError("DB read timeout")
+        fallback_ver = (
+            fallback_model_version(model_version) if model_version.startswith("finbert:") else None
+        )
         pending: list[Any] = []
         for article in self.articles:
             aid = getattr(article, "article_id", None)
             if isinstance(aid, str) and (aid, model_version) in self.records:
+                continue
+            if (
+                fallback_ver is not None
+                and isinstance(aid, str)
+                and (aid, fallback_ver) in self.records
+            ):
                 continue
             if (
                 self.skip_finbert_for_lexicon
@@ -456,4 +467,243 @@ class TestScoreSentimentJob:
         )
         assert deterministic_score_id("art-1", DEFAULT_LEXICON_VERSION) == (
             store.records[("art-1", DEFAULT_LEXICON_VERSION)].score_id
+        )
+
+    def test_fallback_model_version_bounds_and_distinction(self) -> None:
+        short_ver = fallback_model_version("finbert:ProsusAI/finbert@main")
+        assert short_ver == "lexicon:fallback:ProsusAI/finbert@main"
+        assert short_ver.startswith(LEXICON_FALLBACK_PREFIX)
+        assert len(short_ver) <= 64
+
+        long_finbert_a = "finbert:" + ("org/" + "a" * 49) + "@v1"
+        long_finbert_b = "finbert:" + ("org/" + "a" * 49) + "@v2"
+        fb_a = fallback_model_version(long_finbert_a)
+        fb_b = fallback_model_version(long_finbert_b)
+        assert fb_a.startswith(LEXICON_FALLBACK_PREFIX)
+        assert fb_b.startswith(LEXICON_FALLBACK_PREFIX)
+        assert len(fb_a) <= 64
+        assert len(fb_b) <= 64
+        assert fb_a != fb_b
+
+        with pytest.raises(ValueError, match="non-empty"):
+            fallback_model_version("   ")
+
+    def test_per_article_finbert_fallback_prevents_retry_starvation_with_finite_limit(
+        self,
+    ) -> None:
+        class SelectiveInferenceBackend:
+            def __init__(self, failing_fragments: set[str]) -> None:
+                self._failing = failing_fragments
+                self.calls: list[str] = []
+
+            def predict_proba(self, texts: Any) -> list[dict[str, float]]:
+                text = texts[0]
+                self.calls.append(text)
+                if any(frag in text for frag in self._failing):
+                    raise RuntimeError("persistent per-article tensor failure")
+                return [{"positive": 0.94, "negative": 0.03, "neutral": 0.03}]
+
+        newest_fail_1 = _article("art-new-fail-1", "FAIL_ONE company warns of losses")
+        newest_fail_2 = _article("art-new-fail-2", "FAIL_TWO earnings growth beats forecast")
+        older_ok_1 = _article("art-old-ok-1", "OK_ONE bank reports strong profit surge")
+        older_ok_2 = _article("art-old-ok-2", "OK_TWO insurer expands earnings momentum")
+
+        store = InMemorySentimentStore(
+            articles=[newest_fail_1, newest_fail_2, older_ok_1, older_ok_2]
+        )
+        backend = SelectiveInferenceBackend({"FAIL_ONE", "FAIL_TWO"})
+        finbert = FinBERTSentimentAdapter(revision="v1", backend=backend)
+        resilient = ResilientSentimentAdapter(
+            finbert_adapter=finbert,
+            lexicon_adapter=LexiconSentimentAdapter(),
+            allow_lexicon_fallback=True,
+            execution_context="job",
+        )
+
+        # Dry run must not persist fallback records or suppress the subsequent real run
+        dry = run_sentiment_scoring_job(
+            settings=_pg_settings(),
+            adapter=resilient,
+            store=store,
+            limit=2,
+            dry_run=True,
+        )
+        assert dry.articles_fetched == 2
+        assert dry.articles_scored == 2
+        assert dry.articles_persisted == 0
+        assert store.records == {}
+
+        # Run 1 (limit=2): newest 2 articles fail FinBERT inference and persist as fallback rows
+        run1 = run_sentiment_scoring_job(
+            settings=_pg_settings(),
+            adapter=resilient,
+            store=store,
+            limit=2,
+        )
+        fb_ver = fallback_model_version(finbert.model_version)
+        assert run1.scoring_method == "finbert"
+        assert run1.model_version == finbert.model_version
+        assert run1.articles_fetched == 2
+        assert run1.articles_scored == 2
+        assert run1.articles_persisted == 2
+        assert run1.articles_failed == 0
+        assert ("art-new-fail-1", fb_ver) in store.records
+        assert ("art-new-fail-2", fb_ver) in store.records
+        assert store.records[("art-new-fail-1", fb_ver)].label == "negative"
+        assert store.records[("art-new-fail-1", fb_ver)].confidence == 0.0
+        assert store.records[("art-new-fail-2", fb_ver)].label == "positive"
+        assert store.records[("art-new-fail-2", fb_ver)].confidence == 0.0
+        assert ("art-new-fail-1", DEFAULT_LEXICON_VERSION) not in store.records
+
+        # Run 2 (limit=2): fallback-handled articles are skipped; older pending articles progress!
+        backend.calls.clear()
+        run2 = run_sentiment_scoring_job(
+            settings=_pg_settings(),
+            adapter=resilient,
+            store=store,
+            limit=2,
+        )
+        assert run2.articles_fetched == 2
+        assert run2.articles_scored == 2
+        assert run2.articles_persisted == 2
+        assert ("art-old-ok-1", finbert.model_version) in store.records
+        assert ("art-old-ok-2", finbert.model_version) in store.records
+        assert store.records[("art-old-ok-1", finbert.model_version)].confidence == 0.94
+        assert all("FAIL_ONE" not in text and "FAIL_TWO" not in text for text in backend.calls)
+
+        # Run 3: completely idempotent, 0 articles re-selected
+        backend.calls.clear()
+        run3 = run_sentiment_scoring_job(
+            settings=_pg_settings(),
+            adapter=resilient,
+            store=store,
+            limit=2,
+        )
+        assert run3.articles_fetched == 0
+        assert run3.articles_persisted == 0
+        assert backend.calls == []
+
+        # Standalone lexicon run cannot downgrade already-FinBERT-scored older articles
+        lex_only = run_sentiment_scoring_job(
+            settings=_pg_settings(),
+            adapter=LexiconSentimentAdapter(),
+            store=store,
+            limit=10,
+        )
+        assert ("art-old-ok-1", DEFAULT_LEXICON_VERSION) not in store.records
+        assert lex_only.articles_persisted == 2  # only the two non-FinBERT rows if standalone runs
+
+        # Upgrading to a newer FinBERT revision re-evaluates previously fallback-handled articles
+        class HealthyV2Backend:
+            def predict_proba(self, texts: Any) -> list[dict[str, float]]:
+                return [{"positive": 0.9, "negative": 0.05, "neutral": 0.05} for _ in texts]
+
+        finbert_v2 = FinBERTSentimentAdapter(revision="v2", backend=HealthyV2Backend())
+        resilient_v2 = ResilientSentimentAdapter(
+            finbert_adapter=finbert_v2,
+            lexicon_adapter=LexiconSentimentAdapter(),
+            allow_lexicon_fallback=True,
+            execution_context="job",
+        )
+        upgrade_v2 = run_sentiment_scoring_job(
+            settings=_pg_settings(),
+            adapter=resilient_v2,
+            store=store,
+            limit=10,
+        )
+        assert upgrade_v2.articles_fetched == 4
+        assert upgrade_v2.articles_persisted == 4
+        assert store.records[("art-new-fail-1", finbert_v2.model_version)].confidence == 0.9
+
+    def test_intentional_standalone_lexicon_remains_eligible_for_finbert_upgrade(self) -> None:
+        store = InMemorySentimentStore(
+            articles=[_article("art-standalone", "Strong profit momentum and growth")]
+        )
+
+        # 1. Explicit standalone lexicon scoring
+        lex_run = run_sentiment_scoring_job(
+            settings=_pg_settings(),
+            adapter=LexiconSentimentAdapter(),
+            store=store,
+            limit=10,
+        )
+        assert lex_run.articles_persisted == 1
+        assert ("art-standalone", DEFAULT_LEXICON_VERSION) in store.records
+
+        # 2. Intentional upgrade via ResilientSentimentAdapter(FinBERT) must STILL select it
+        class HealthyBackend:
+            def predict_proba(self, texts: Any) -> list[dict[str, float]]:
+                return [{"positive": 0.88, "negative": 0.06, "neutral": 0.06} for _ in texts]
+
+        finbert = FinBERTSentimentAdapter(revision="v1", backend=HealthyBackend())
+        resilient = ResilientSentimentAdapter(
+            finbert_adapter=finbert,
+            lexicon_adapter=LexiconSentimentAdapter(),
+            allow_lexicon_fallback=True,
+            execution_context="job",
+        )
+        upgrade_run = run_sentiment_scoring_job(
+            settings=_pg_settings(),
+            adapter=resilient,
+            store=store,
+            limit=10,
+        )
+        assert upgrade_run.articles_fetched == 1
+        assert upgrade_run.articles_persisted == 1
+        assert store.records[("art-standalone", finbert.model_version)].confidence == 0.88
+        assert store.records[("art-standalone", DEFAULT_LEXICON_VERSION)].confidence == 0.0
+
+    def test_postgres_fetch_pending_sql_passes_fallback_version_params(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        captured: list[tuple[str, tuple[Any, ...]]] = []
+
+        class FakeCursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def execute(self, sql: str, params: tuple[Any, ...]) -> None:
+                captured.append((sql, params))
+
+            def fetchall(self) -> list[Any]:
+                return []
+
+        class FakeConnection:
+            def cursor(self):
+                return FakeCursor()
+
+            def close(self):
+                return None
+
+        monkeypatch.setattr(
+            "app.jobs.score_sentiment.psycopg.connect",
+            lambda _dsn, **_kwargs: FakeConnection(),
+        )
+        store = PostgresSentimentStore("postgresql://example/db")
+        try:
+            store.fetch_pending_articles("finbert:ProsusAI/finbert@main", 25)
+            store.fetch_pending_articles(DEFAULT_LEXICON_VERSION, 15)
+        finally:
+            store.close()
+
+        assert len(captured) == 2
+        finbert_sql, finbert_params = captured[0]
+        assert "OR (%s LIKE 'finbert:%%' AND s.model_version = %s)" in finbert_sql
+        assert finbert_params == (
+            "finbert:ProsusAI/finbert@main",
+            "finbert:ProsusAI/finbert@main",
+            "lexicon:fallback:ProsusAI/finbert@main",
+            "finbert:ProsusAI/finbert@main",
+            25,
+        )
+        _lex_sql, lex_params = captured[1]
+        assert lex_params == (
+            DEFAULT_LEXICON_VERSION,
+            DEFAULT_LEXICON_VERSION,
+            "",
+            DEFAULT_LEXICON_VERSION,
+            15,
         )
