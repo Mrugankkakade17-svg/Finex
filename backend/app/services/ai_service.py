@@ -64,6 +64,11 @@ LIMITATIONS_DISCLAIMER_GROUNDED = (
     "No real-time market prediction."
 )
 
+LIMITATIONS_DISCLAIMER_CONVERSATIONAL = (
+    "Educational overview only. No official FinEx curriculum citations attached; "
+    "not personalized investment advice."
+)
+
 # Approved educational grounding corpus chunks (exported for backward compatibility)
 GROUNDED_CORPUS: List[Citation] = [
     Citation(
@@ -1186,7 +1191,10 @@ class AIService:
         r"(\s+(there|finex|ai))?$"
     )
     _CONVERSATIONAL_THANKS_RE = re.compile(
-        r"^(thanks|thank\s+you|thx|ty|bye|goodbye|see\s+you)(\s+(so\s+much|a\s+lot|finex|ai))?$"
+        r"^(thanks|thank\s+you|thx|ty)(\s+(so\s+much|a\s+lot|finex|ai))?$"
+    )
+    _CONVERSATIONAL_FAREWELL_RE = re.compile(
+        r"^(bye|goodbye|see\s+you)(\s+(soon|later|finex|ai))?$"
     )
     _CONVERSATIONAL_HELP_RE = re.compile(
         r"^(help|who\s+are\s+you|what\s+can\s+you\s+do|what\s+do\s+you\s+do|how\s+can\s+you\s+help)$"
@@ -1207,6 +1215,12 @@ class AIService:
         if cls._CONVERSATIONAL_THANKS_RE.match(normalized):
             return (
                 "You're welcome! Let me know if you have any educational questions about "
+                "FinEx's curriculum—such as asset allocation, risk, volatility, or retirement "
+                "planning."
+            )
+        if cls._CONVERSATIONAL_FAREWELL_RE.match(normalized):
+            return (
+                "Goodbye! Come back anytime if you have educational questions about "
                 "FinEx's curriculum—such as asset allocation, risk, volatility, or retirement "
                 "planning."
             )
@@ -1293,7 +1307,7 @@ class AIService:
                 intent="GENERAL_QUERY",
                 answer_text=conversational_reply,
                 citations=[],
-                limitations_disclaimer=LIMITATIONS_DISCLAIMER_GROUNDED,
+                limitations_disclaimer=LIMITATIONS_DISCLAIMER_CONVERSATIONAL,
                 model_version="finex-grounded-rag-v1",
                 prompt_version="prompts/ai_assistant_v1.md",
                 safe_fallback_used=False,
