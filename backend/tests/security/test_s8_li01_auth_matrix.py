@@ -1373,6 +1373,8 @@ def _request_arguments(
             "currency": "USD",
         },
         ("POST", "/api/v1/local-watchlists"): {"name": f"Matrix {actor}"},
+        ("PATCH", "/api/v1/alerts/preferences"): {"in_app_enabled": True},
+        ("PATCH", "/api/v1/alerts/rules/{rule_id}"): {"is_active": True},
         (
             "PUT",
             "/api/v1/local-watchlists/{watchlist_id}",
