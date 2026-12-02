@@ -486,10 +486,41 @@ describe('SpendingPage', () => {
     const spikeApi = makeMockApi({
       listTransactions: jest.fn(async () => spikeTransactions),
     });
-    render(<SpendingPage api={spikeApi} />);
+    const spikeView = render(<SpendingPage api={spikeApi} />);
     expect(await screen.findByTestId('spending-anomaly-alert-Dining')).toHaveTextContent(
       'Anomaly Flagged',
     );
     expect(screen.getByTestId('spending-anomaly-zscore-Dining')).toHaveTextContent('26.9800');
+    spikeView.unmount();
+
+    // Zero-MAD baseline renders Undefined (zero baseline variance) instead of fabricating a score
+    const zeroMadApi = makeMockApi({
+      listTransactions: jest.fn(async () => [
+        { transaction_id: 'z1', date: '2026-01-01', description_masked: 'M', amount: '0.00', category: 'Travel', is_user_corrected: false },
+        { transaction_id: 'z2', date: '2026-04-01', description_masked: 'M', amount: '25.00', category: 'Travel', is_user_corrected: false },
+      ]),
+    });
+    const zeroMadView = render(<SpendingPage api={zeroMadApi} />);
+    expect(await screen.findByTestId('spending-anomaly-alert-Travel')).toHaveTextContent(
+      'Anomaly Flagged',
+    );
+    expect(screen.getByTestId('spending-anomaly-zscore-Travel')).toHaveTextContent(
+      'Undefined (zero baseline variance)',
+    );
+    zeroMadView.unmount();
+
+    // Within-baseline normal spending + malformed date resilience renders normal state without crashing
+    const normalTransactions = [
+      ...spikeTransactions.slice(0, 6),
+      { transaction_id: 'm7-norm', date: '2026-07-10', description_masked: 'CAFE', amount: '105.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'bad-date', date: 'invalid-date', description_masked: 'IGNORE', amount: '9999.00', category: 'Dining', is_user_corrected: false },
+    ];
+    const normalApi = makeMockApi({
+      listTransactions: jest.fn(async () => normalTransactions),
+    });
+    render(<SpendingPage api={normalApi} />);
+    expect(await screen.findByTestId('spending-anomalies-normal')).toHaveTextContent(
+      'No unusual spending spikes or drops detected for 2026-07.',
+    );
   });
 });

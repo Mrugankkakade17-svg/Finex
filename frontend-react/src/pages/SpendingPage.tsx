@@ -1354,8 +1354,10 @@ export const SpendingPage: React.FC<SpendingPageProps> = ({ api = defaultSpendin
                     }}
                   >
                     <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <strong style={{ color: 'var(--color-text)' }}>{item.category}</strong>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <strong style={{ color: 'var(--color-text)', overflowWrap: 'anywhere' }}>
+                          {item.category}
+                        </strong>
                         <span className="badge badge-warning">Anomaly Flagged</span>
                       </div>
                       <div style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', marginTop: '4px' }}>

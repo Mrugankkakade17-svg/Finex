@@ -327,6 +327,98 @@ describe('ScamCheckPage', () => {
     await expect(api.listFeedback(50)).rejects.toThrow(/unexpected response format/i);
   });
 
+  test('createScamCheckApi validates incomplete analysis payloads, handles 404/401, and fetches single feedback', async () => {
+    window.sessionStorage.setItem('finex_access_token', 'fraud-token');
+    const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(
+      async (url: RequestInfo | URL) => {
+        const target = String(url);
+        if (target.endsWith('/api/v1/fraud/analyze')) {
+          return {
+            ok: true,
+            status: 201,
+            json: async () => ({
+              success: true,
+              data: { analysis_id: 'partial-only', is_scam: true },
+            }),
+          } as Response;
+        }
+        if (target.endsWith('/api/v1/fraud/feedback/fb_own')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: makeFeedback({ feedback_id: 'fb_own' }),
+            }),
+          } as Response;
+        }
+        if (target.endsWith('/api/v1/fraud/feedback/fb_other_user')) {
+          return {
+            ok: false,
+            status: 404,
+            json: async () => ({ detail: 'Feedback not found.' }),
+          } as Response;
+        }
+        if (target.endsWith('/api/v1/fraud/feedback')) {
+          return {
+            ok: false,
+            status: 404,
+            json: async () => ({ detail: 'Fraud check not found.' }),
+          } as Response;
+        }
+        throw new Error(`Unexpected URL ${target}`);
+      },
+    );
+
+    const api = createScamCheckApi({
+      apiClient: createApiClient({
+        baseUrl: 'http://127.0.0.1:8000',
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      }),
+    });
+
+    await expect(api.analyzeMessage({ message: 'Test' })).rejects.toMatchObject({
+      code: 'RESPONSE_INVALID',
+    });
+
+    await expect(
+      api.submitFeedback({ analysis_id: 'other-users-check', feedback_category: 'FALSE_ALARM' }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 });
+
+    const fb = await api.getFeedback?.('fb_own');
+    expect(fb?.feedback_id).toBe('fb_own');
+
+    await expect(api.getFeedback?.('fb_other_user')).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      status: 404,
+    });
+  });
+
+  test('clears previous analysis result if feedback refresh fails with 401 unauthorized', async () => {
+    const listMock = jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(
+        new ScamCheckApiError('Authentication required.', 'UNAUTHORIZED', { status: 401 }),
+      );
+    const api = makeMockApi({ listFeedback: listMock });
+
+    render(<ScamCheckPage api={api} />);
+    await screen.findByTestId('scam-feedback-empty');
+
+    fireEvent.change(screen.getByLabelText('Suspicious Message'), {
+      target: { value: 'Share OTP 999888 now' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Run Scam Check/i }));
+    expect(await screen.findByTestId('scam-analysis-result')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Refresh feedback/i }));
+    expect(await screen.findByTestId('scam-feedback-history-error')).toHaveTextContent(
+      'Authentication required.',
+    );
+    expect(screen.queryByTestId('scam-analysis-result')).not.toBeInTheDocument();
+  });
+
   test('default ScamCheckPage sends LocalSessionProvider Bearer token on feedback & analyze', async () => {
     const originalFetch = globalThis.fetch;
     const fetchMock = jest.fn<Promise<Response>, [RequestInfo | URL, RequestInit?]>(

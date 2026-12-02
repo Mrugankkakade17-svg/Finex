@@ -126,6 +126,7 @@ export interface ScamCheckApi {
     signal?: AbortSignal,
   ): Promise<FalsePositiveFeedbackRecord>;
   listFeedback(limit?: number, signal?: AbortSignal): Promise<FalsePositiveFeedbackRecord[]>;
+  getFeedback?(feedbackId: string, signal?: AbortSignal): Promise<FalsePositiveFeedbackRecord>;
 }
 
 export interface ScamCheckApiConfig {
@@ -532,6 +533,22 @@ export function createScamCheckApi(config: ScamCheckApiConfig = {}): ScamCheckAp
       }
       return data.map(decodeFeedback);
     },
+
+    async getFeedback(
+      feedbackId: string,
+      signal?: AbortSignal,
+    ): Promise<FalsePositiveFeedbackRecord> {
+      const cleanedId = feedbackId.trim();
+      if (!cleanedId) {
+        throw new ScamCheckApiError('A valid feedback_id is required.', 'VALIDATION_ERROR');
+      }
+      const data = await requestEnvelope(
+        `/api/v1/fraud/feedback/${encodeURIComponent(cleanedId)}`,
+        'GET',
+        { signal },
+      );
+      return decodeFeedback(data);
+    },
   };
 }
 
@@ -611,6 +628,10 @@ export const ScamCheckPage: React.FC<ScamCheckPageProps> = ({ api = defaultScamC
         if (signal?.aborted) return;
         if (err instanceof ScamCheckApiError && err.code === 'REQUEST_CANCELLED') return;
         setFeedbackHistory([]);
+        if (err instanceof ScamCheckApiError && err.code === 'UNAUTHORIZED') {
+          setAnalysisResult(null);
+          setFeedbackConfirmation(null);
+        }
         setHistoryError({
           message: err instanceof Error ? err.message : 'Unable to load scam-check feedback.',
           code: err instanceof ScamCheckApiError ? err.code : undefined,
@@ -1033,7 +1054,14 @@ export const ScamCheckPage: React.FC<ScamCheckPageProps> = ({ api = defaultScamC
                 <div style={{ fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
                   Reasons &amp; Triggered Rules ({analysisResult.rule_evaluation.rule_count})
                 </div>
-                <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.86rem' }}>
+                <ul
+                  style={{
+                    margin: 0,
+                    paddingLeft: '18px',
+                    fontSize: '0.86rem',
+                    overflowWrap: 'anywhere',
+                  }}
+                >
                   {analysisResult.reasons.map((reason, idx) => (
                     <li key={`reason-${idx}`}>{reason}</li>
                   ))}
@@ -1045,7 +1073,14 @@ export const ScamCheckPage: React.FC<ScamCheckPageProps> = ({ api = defaultScamC
                   <div style={{ fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px' }}>
                     Recommended Next Steps
                   </div>
-                  <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.86rem' }}>
+                  <ul
+                    style={{
+                      margin: 0,
+                      paddingLeft: '18px',
+                      fontSize: '0.86rem',
+                      overflowWrap: 'anywhere',
+                    }}
+                  >
                     {analysisResult.recommendations.map((rec, idx) => (
                       <li key={`rec-${idx}`}>{rec}</li>
                     ))}
@@ -1053,7 +1088,13 @@ export const ScamCheckPage: React.FC<ScamCheckPageProps> = ({ api = defaultScamC
                 </div>
               )}
 
-              <div style={{ fontSize: '0.76rem', color: 'var(--color-text-muted)' }}>
+              <div
+                style={{
+                  fontSize: '0.76rem',
+                  color: 'var(--color-text-muted)',
+                  overflowWrap: 'anywhere',
+                }}
+              >
                 Model: {analysisResult.classifier_result.model_name} (
                 {analysisResult.classifier_result.model_version}) · Analyzed:{' '}
                 {formatTimestamp(analysisResult.analyzed_at)} · ID: {analysisResult.analysis_id}
