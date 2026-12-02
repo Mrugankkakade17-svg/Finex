@@ -1,7 +1,8 @@
 # Provider limits, data freshness, and known limitations
 
-**Task:** S8-PA02  
-**Last reviewed:** 2026-12-02  
+**Task:** S8-PA02
+
+**Last reviewed:** 2026-12-02
 **Scope:** Repository implementations and deployed configuration contracts.
 External provider terms change; operators must revalidate plans and quotas before
 production use.
