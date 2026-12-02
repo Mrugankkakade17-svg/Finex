@@ -66,3 +66,15 @@ test('shows and clears Smart Alerts unread notification indicator', () => {
     setLatestUnreadNotificationCount(null);
   });
 });
+
+test('AppShell navigation exposes /scam-check route link', () => {
+  render(
+    <MemoryRouter initialEntries={['/dashboard']}>
+      <AppShell>
+        <p>Workspace</p>
+      </AppShell>
+    </MemoryRouter>,
+  );
+  const scamLink = screen.getByRole('link', { name: 'Scam Check' });
+  expect(scamLink).toHaveAttribute('href', '/scam-check');
+});

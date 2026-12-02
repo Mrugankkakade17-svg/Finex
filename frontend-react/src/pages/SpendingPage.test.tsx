@@ -12,6 +12,7 @@ import {
   SpendingTransactionRecord,
   SpendingTrendRecord,
   createSpendingApi,
+  detectSpendingAnomalies,
   validateCsvFileSelection,
 } from './SpendingPage';
 
@@ -422,5 +423,104 @@ describe('SpendingPage', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  test('detectSpendingAnomalies matches S6-PA03 modified z-score parity including refunds and zero-MAD', () => {
+    const spikeHistory: SpendingTransactionRecord[] = [
+      { transaction_id: 'b1', date: '2026-01-15', description_masked: 'M', amount: '100.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'b2', date: '2026-02-15', description_masked: 'M', amount: '110.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'b3', date: '2026-03-15', description_masked: 'M', amount: '100.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'b4', date: '2026-04-15', description_masked: 'M', amount: '105.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'b5', date: '2026-05-15', description_masked: 'M', amount: '95.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'b6', date: '2026-06-15', description_masked: 'M', amount: '100.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'cur', date: '2026-07-15', description_masked: 'M', amount: '200.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'ref', date: '2026-07-20', description_masked: 'REFUND', amount: '-500.00', category: 'Dining', is_user_corrected: false },
+    ];
+
+    const flagged = detectSpendingAnomalies(spikeHistory, { periodMonth: '2026-07' });
+    expect(flagged).toEqual([
+      {
+        category: 'Dining',
+        period: '2026-07',
+        observed_amount: '200.00',
+        baseline_median: '100.00',
+        median_absolute_deviation: '2.50',
+        robust_z_score: 26.98,
+        is_anomaly: true,
+        baseline_months: 6,
+      },
+    ]);
+
+    const zeroMad = detectSpendingAnomalies(
+      [
+        { transaction_id: 'z1', date: '2026-01-01', description_masked: 'M', amount: '0.00', category: 'Travel', is_user_corrected: false },
+        { transaction_id: 'z2', date: '2026-04-01', description_masked: 'M', amount: '25.00', category: 'Travel', is_user_corrected: false },
+      ],
+      { periodMonth: '2026-04', lookbackMonths: 3 },
+    );
+    expect(zeroMad[0].is_anomaly).toBe(true);
+    expect(zeroMad[0].robust_z_score).toBeNull();
+  });
+
+  test('SpendingPage displays insufficient baseline state cleanly and flags real anomaly spikes after load', async () => {
+    const spikeTransactions: SpendingTransactionRecord[] = [
+      { transaction_id: 'm1', date: '2026-01-10', description_masked: 'CAFE', amount: '100.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'm2', date: '2026-02-10', description_masked: 'CAFE', amount: '110.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'm3', date: '2026-03-10', description_masked: 'CAFE', amount: '100.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'm4', date: '2026-04-10', description_masked: 'CAFE', amount: '105.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'm5', date: '2026-05-10', description_masked: 'CAFE', amount: '95.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'm6', date: '2026-06-10', description_masked: 'CAFE', amount: '100.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'm7', date: '2026-07-10', description_masked: 'BANQUET', amount: '200.00', category: 'Dining', is_user_corrected: false },
+    ];
+
+    const insufficientApi = makeMockApi();
+    const { unmount } = render(<SpendingPage api={insufficientApi} />);
+    expect(await screen.findByTestId('spending-anomalies-insufficient-baseline')).toHaveTextContent(
+      'At least 3 prior months of transaction history are required',
+    );
+    expect(screen.getByTestId('spending-anomalies-disclaimer')).toHaveTextContent(
+      'informational only',
+    );
+    unmount();
+
+    const spikeApi = makeMockApi({
+      listTransactions: jest.fn(async () => spikeTransactions),
+    });
+    const spikeView = render(<SpendingPage api={spikeApi} />);
+    expect(await screen.findByTestId('spending-anomaly-alert-Dining')).toHaveTextContent(
+      'Anomaly Flagged',
+    );
+    expect(screen.getByTestId('spending-anomaly-zscore-Dining')).toHaveTextContent('26.9800');
+    spikeView.unmount();
+
+    // Zero-MAD baseline renders Undefined (zero baseline variance) instead of fabricating a score
+    const zeroMadApi = makeMockApi({
+      listTransactions: jest.fn(async () => [
+        { transaction_id: 'z1', date: '2026-01-01', description_masked: 'M', amount: '0.00', category: 'Travel', is_user_corrected: false },
+        { transaction_id: 'z2', date: '2026-04-01', description_masked: 'M', amount: '25.00', category: 'Travel', is_user_corrected: false },
+      ]),
+    });
+    const zeroMadView = render(<SpendingPage api={zeroMadApi} />);
+    expect(await screen.findByTestId('spending-anomaly-alert-Travel')).toHaveTextContent(
+      'Anomaly Flagged',
+    );
+    expect(screen.getByTestId('spending-anomaly-zscore-Travel')).toHaveTextContent(
+      'Undefined (zero baseline variance)',
+    );
+    zeroMadView.unmount();
+
+    // Within-baseline normal spending + malformed date resilience renders normal state without crashing
+    const normalTransactions = [
+      ...spikeTransactions.slice(0, 6),
+      { transaction_id: 'm7-norm', date: '2026-07-10', description_masked: 'CAFE', amount: '105.00', category: 'Dining', is_user_corrected: false },
+      { transaction_id: 'bad-date', date: 'invalid-date', description_masked: 'IGNORE', amount: '9999.00', category: 'Dining', is_user_corrected: false },
+    ];
+    const normalApi = makeMockApi({
+      listTransactions: jest.fn(async () => normalTransactions),
+    });
+    render(<SpendingPage api={normalApi} />);
+    expect(await screen.findByTestId('spending-anomalies-normal')).toHaveTextContent(
+      'No unusual spending spikes or drops detected for 2026-07.',
+    );
   });
 });
