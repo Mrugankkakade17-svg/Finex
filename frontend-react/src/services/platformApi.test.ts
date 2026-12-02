@@ -2,8 +2,11 @@ import { createApiClient } from './apiClient';
 import { clearActiveAuthSession, realAuthService } from './authService';
 import {
   createPlatformApiClient,
+  getLatestUnreadNotificationCount,
   platformApi,
   setActiveLocalSessionToken,
+  setLatestUnreadNotificationCount,
+  subscribeUnreadNotificationCount,
 } from './platformApi';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -183,6 +186,120 @@ describe('platformApi', () => {
           }),
         })
       );
+    });
+
+    test('supports S7-PA02 alert patch, preferences, events, and unread indicator lifecycle', async () => {
+      const fetchMock = jest
+        .fn()
+        .mockResolvedValueOnce(
+          jsonResponse({
+            success: true,
+            data: {
+              rule_id: 'rule-1',
+              rule_name: 'AAPL Paused',
+              condition_type: 'PRICE_THRESHOLD',
+              target_symbol_or_goal: 'AAPL',
+              comparison_operator: 'GT',
+              threshold_value: 210,
+              cooldown_minutes: 60,
+              is_active: false,
+              created_at: '2026-12-01T00:00:00Z',
+            },
+          })
+        )
+        .mockResolvedValueOnce(
+          jsonResponse({
+            success: true,
+            data: {
+              in_app_enabled: true,
+              push_enabled: false,
+              email_enabled: false,
+              updated_at: '2026-12-01T00:00:00Z',
+            },
+          })
+        )
+        .mockResolvedValueOnce(
+          jsonResponse({
+            success: true,
+            data: {
+              in_app_enabled: true,
+              push_enabled: true,
+              email_enabled: false,
+              updated_at: '2026-12-01T00:05:00Z',
+            },
+          })
+        )
+        .mockResolvedValueOnce(
+          jsonResponse({
+            success: true,
+            data: [
+              {
+                event_id: 'ev-1',
+                rule_id: 'rule-1',
+                dedupe_key: 'price:AAPL:1',
+                event_type: 'price',
+                payload: { symbol: 'AAPL', observed_value: 215.2 },
+                created_at: '2026-12-01T00:06:00Z',
+              },
+            ],
+          })
+        )
+        .mockResolvedValueOnce(
+          jsonResponse({
+            success: true,
+            data: { unread_count: 3, notifications: [] },
+          })
+        );
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+      setActiveLocalSessionToken('local_persona_token_alerts_test');
+      const updates: Array<number | null> = [];
+      const unsubscribe = subscribeUnreadNotificationCount((count) => updates.push(count));
+
+      const patchedRule = await platformApi.updateAlertRule!('rule-1', {
+        rule_name: 'AAPL Paused',
+        is_active: false,
+      });
+      expect(patchedRule.is_active).toBe(false);
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        1,
+        'http://127.0.0.1:8000/api/v1/alerts/rules/rule-1',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ rule_name: 'AAPL Paused', is_active: false }),
+        })
+      );
+
+      const prefs = await platformApi.getNotificationPreferences!();
+      expect(prefs.in_app_enabled).toBe(true);
+
+      const updatedPrefs = await platformApi.updateNotificationPreferences!({ push_enabled: true });
+      expect(updatedPrefs.push_enabled).toBe(true);
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        3,
+        'http://127.0.0.1:8000/api/v1/alerts/preferences',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ push_enabled: true }),
+        })
+      );
+
+      const events = await platformApi.listAlertEvents!({ limit: 25, ruleId: 'rule-1' });
+      expect(events).toHaveLength(1);
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        4,
+        'http://127.0.0.1:8000/api/v1/alerts/events?limit=25&rule_id=rule-1',
+        expect.objectContaining({ method: 'GET' })
+      );
+
+      await platformApi.listNotifications();
+      expect(getLatestUnreadNotificationCount()).toBe(3);
+
+      setActiveLocalSessionToken(null);
+      expect(getLatestUnreadNotificationCount()).toBeNull();
+      expect(updates).toEqual([3, null]);
+      setLatestUnreadNotificationCount(null);
+      unsubscribe();
     });
   });
 });
