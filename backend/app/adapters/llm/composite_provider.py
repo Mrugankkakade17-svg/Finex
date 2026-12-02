@@ -27,6 +27,7 @@ from app.adapters.llm.groq_adapter import GroqLLMAdapter
 from app.adapters.llm.hosted_adapter import HostedLLMAdapter
 from app.adapters.llm.ollama_adapter import OllamaLLMAdapter
 from app.ports.llm_provider import LLMProvider, LLMRequest, LLMResponse
+from app.repositories.feature_flag_repository import is_flag_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -201,15 +202,38 @@ class CompositeLLMProvider(LLMProvider):
         Execute generation through the 5-stage resilient cascade.
         Under no circumstances does a provider outage crash or raise an unhandled error;
         it is guaranteed to return a validated, safe response.
+        Enforces operational kill switches for global AI and individual providers.
         """
+        # Global AI kill switch
+        if not is_flag_enabled("FEATURE_AI_ASSISTANT"):
+            logger.warning("CompositeLLMProvider blocked: FEATURE_AI_ASSISTANT is disabled.")
+            self.last_provider_used = "none"
+            self.last_provider_name = "none"
+            self.last_fallback_reason = "Global AI assistant disabled by operational kill switch"
+            raise LLMProviderError("Global AI assistant is disabled by operational kill switch.")
+
         if self.force_fallback:
+            if not is_flag_enabled("FEATURE_PROVIDER_DETERMINISTIC"):
+                logger.error(
+                    "force_fallback active but FEATURE_PROVIDER_DETERMINISTIC is disabled."
+                )
+                self.last_provider_used = "none"
+                self.last_provider_name = "none"
+                self.last_fallback_reason = "Deterministic fallback provider disabled"
+                raise LLMProviderError(
+                    "Deterministic fallback provider is disabled by operational kill switch."
+                )
             logger.info("force_fallback active; dispatching directly to deterministic fallback")
             self.last_provider_used = "deterministic_fallback"
             self.last_provider_name = "deterministic"
             return await self.deterministic_fallback.generate(request)
 
         # Stage 1: Try Primary Provider (Ollama)
-        if self.enable_primary and self.primary_provider is not None:
+        if (
+            self.enable_primary
+            and is_flag_enabled("FEATURE_PROVIDER_OLLAMA")
+            and self.primary_provider is not None
+        ):
             try:
                 response = await self.primary_provider.generate(request)
                 self.last_provider_used = "primary_ollama"
@@ -235,9 +259,15 @@ class CompositeLLMProvider(LLMProvider):
                     clean_msg,
                     exc_info=sanitized_exc_info,
                 )
+        elif not is_flag_enabled("FEATURE_PROVIDER_OLLAMA"):
+            logger.info("Primary Ollama provider skipped: FEATURE_PROVIDER_OLLAMA is disabled.")
 
         # Stage 2: Try Hosted Tier 1 (Google Gemini: gemini-3.8-flash)
-        if self.enable_gemini and self.gemini_provider is not None:
+        if (
+            self.enable_gemini
+            and is_flag_enabled("FEATURE_PROVIDER_GEMINI")
+            and self.gemini_provider is not None
+        ):
             try:
                 response = await self.gemini_provider.generate(request)
                 self.last_provider_used = "hosted_fallback"
@@ -263,9 +293,15 @@ class CompositeLLMProvider(LLMProvider):
                     clean_msg,
                     exc_info=sanitized_exc_info,
                 )
+        elif not is_flag_enabled("FEATURE_PROVIDER_GEMINI"):
+            logger.info("Gemini hosted provider skipped: FEATURE_PROVIDER_GEMINI is disabled.")
 
         # Stage 3: Try Hosted Tier 2 (Groq: openai/gpt-oss-120b)
-        if self.enable_groq and self.groq_provider is not None:
+        if (
+            self.enable_groq
+            and is_flag_enabled("FEATURE_PROVIDER_GROQ")
+            and self.groq_provider is not None
+        ):
             try:
                 response = await self.groq_provider.generate(request)
                 self.last_provider_used = "groq_hosted"
@@ -292,9 +328,15 @@ class CompositeLLMProvider(LLMProvider):
                     clean_msg,
                     exc_info=sanitized_exc_info,
                 )
+        elif not is_flag_enabled("FEATURE_PROVIDER_GROQ"):
+            logger.info("Groq hosted provider skipped: FEATURE_PROVIDER_GROQ is disabled.")
 
         # Stage 4: Try Hosted Tier 3 (Cloudflare Workers AI: @cf/google/gemma-3-12b-it)
-        if self.enable_cloudflare and self.cloudflare_provider is not None:
+        if (
+            self.enable_cloudflare
+            and is_flag_enabled("FEATURE_PROVIDER_CLOUDFLARE")
+            and self.cloudflare_provider is not None
+        ):
             try:
                 response = await self.cloudflare_provider.generate(request)
                 self.last_provider_used = "cloudflare_hosted"
@@ -321,35 +363,77 @@ class CompositeLLMProvider(LLMProvider):
                     clean_msg,
                     exc_info=sanitized_exc_info,
                 )
+        elif not is_flag_enabled("FEATURE_PROVIDER_CLOUDFLARE"):
+            logger.info(
+                "Cloudflare hosted provider skipped: FEATURE_PROVIDER_CLOUDFLARE is disabled."
+            )
 
         # Stage 5: Final Safe Deterministic Fallback (Guaranteed Safe, Offline)
-        logger.info("Executing safe deterministic fallback for request '%s'", request.prompt_id)
-        self.last_provider_used = "deterministic_fallback"
-        self.last_provider_name = "deterministic"
-        return await self.deterministic_fallback.generate(request)
+        if is_flag_enabled("FEATURE_PROVIDER_DETERMINISTIC"):
+            logger.info("Executing safe deterministic fallback for request '%s'", request.prompt_id)
+            self.last_provider_used = "deterministic_fallback"
+            self.last_provider_name = "deterministic"
+            return await self.deterministic_fallback.generate(request)
+
+        # All eligible providers disabled!
+        logger.error("All LLM providers and fallbacks are disabled by operational kill switches.")
+        self.last_provider_used = "none"
+        self.last_provider_name = "none"
+        self.last_fallback_reason = "All providers disabled by operational kill switches"
+        raise LLMProviderError(
+            "All LLM providers and fallbacks are disabled by operational kill switches."
+        )
 
     async def is_quota_available(self) -> bool:
         """
         Check overall provider availability across all cascade stages.
         Returns True if primary or any hosted tier has quota, or offline fallback is ready.
+        Enforces operational kill switches.
         """
-        if self.enable_primary and self.primary_provider is not None:
+        if not is_flag_enabled("FEATURE_AI_ASSISTANT"):
+            return False
+
+        if self.force_fallback:
+            if is_flag_enabled("FEATURE_PROVIDER_DETERMINISTIC"):
+                return await self.deterministic_fallback.is_quota_available()
+            return False
+
+        if (
+            self.enable_primary
+            and is_flag_enabled("FEATURE_PROVIDER_OLLAMA")
+            and self.primary_provider is not None
+        ):
             if await self.primary_provider.is_quota_available():
                 return True
 
-        if self.enable_gemini and self.gemini_provider is not None:
+        if (
+            self.enable_gemini
+            and is_flag_enabled("FEATURE_PROVIDER_GEMINI")
+            and self.gemini_provider is not None
+        ):
             if await self.gemini_provider.is_quota_available():
                 return True
 
-        if self.enable_groq and self.groq_provider is not None:
+        if (
+            self.enable_groq
+            and is_flag_enabled("FEATURE_PROVIDER_GROQ")
+            and self.groq_provider is not None
+        ):
             if await self.groq_provider.is_quota_available():
                 return True
 
-        if self.enable_cloudflare and self.cloudflare_provider is not None:
+        if (
+            self.enable_cloudflare
+            and is_flag_enabled("FEATURE_PROVIDER_CLOUDFLARE")
+            and self.cloudflare_provider is not None
+        ):
             if await self.cloudflare_provider.is_quota_available():
                 return True
 
-        return await self.deterministic_fallback.is_quota_available()
+        if is_flag_enabled("FEATURE_PROVIDER_DETERMINISTIC"):
+            return await self.deterministic_fallback.is_quota_available()
+
+        return False
 
     async def health_status(self) -> dict[str, Any]:
         """Diagnostic health report for ops hardening and telemetry across all tiers."""

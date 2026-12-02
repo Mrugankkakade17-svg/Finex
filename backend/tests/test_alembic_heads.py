@@ -21,6 +21,9 @@ def test_alembic_has_exactly_one_head() -> None:
         "Create an Alembic merge migration to resolve parallel branch heads."
     )
     assert heads[0] == "s7mi01_fx014"
+    s7_mi01 = script_dir.get_revision("s7mi01_fx014")
+    assert s7_mi01 is not None
+    assert s7_mi01.down_revision == "s7mr01_fx013"
 
     s7_mr01 = script_dir.get_revision("s7mr01_fx013")
     assert s7_mr01 is not None

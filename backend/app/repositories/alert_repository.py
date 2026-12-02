@@ -13,9 +13,9 @@ from app.schemas.sprint6_ai_alerts import AlertRule, NotificationItem
 
 
 def _sync_postgres_url(database_url: str) -> str:
-    return database_url.replace(
-        "postgresql+asyncpg://", "postgresql+psycopg://"
-    ).replace("postgresql://", "postgresql+psycopg://")
+    return database_url.replace("postgresql+asyncpg://", "postgresql+psycopg://").replace(
+        "postgresql://", "postgresql+psycopg://"
+    )
 
 
 class AlertRepository:

@@ -130,6 +130,23 @@ class ConfigurationError(FinExException):
         )
 
 
+class FeatureDisabledException(FinExException):
+    """An operational feature flag or kill switch has disabled this functionality."""
+
+    def __init__(
+        self,
+        feature_name: str = "Feature",
+        message: str | None = None,
+        error_code: str = "FEATURE_DISABLED",
+    ):
+        msg = message or f"{feature_name} is temporarily disabled by an administrator."
+        super().__init__(
+            message=msg,
+            error_code=error_code,
+            status_code=503,
+        )
+
+
 class CORSConfigurationError(ConfigurationError):
     def __init__(
         self,
