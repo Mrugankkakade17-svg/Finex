@@ -12,6 +12,12 @@ from app.config.settings import get_settings
 from app.schemas.sprint6_ai_alerts import AlertRule, NotificationItem
 
 
+def _sync_postgres_url(database_url: str) -> str:
+    return database_url.replace("postgresql+asyncpg://", "postgresql+psycopg://").replace(
+        "postgresql://", "postgresql+psycopg://"
+    )
+
+
 class AlertRepository:
     def __init__(self, db_path: Path | str | None = None) -> None:
         self.settings = get_settings()
@@ -131,9 +137,7 @@ class AlertRepository:
     def _postgres_seed_if_empty(self, user_id: str) -> None:
         from sqlalchemy import create_engine, text
 
-        engine = create_engine(
-            self.settings.app_database_url.replace("postgresql+asyncpg://", "postgresql://")
-        )
+        engine = create_engine(_sync_postgres_url(self.settings.app_database_url))
         try:
             with engine.begin() as connection:
                 rule_exists = connection.execute(
@@ -219,13 +223,15 @@ class AlertRepository:
             created_at=row["created_at"],
         )
 
-    def list_rules(self, user_id: str) -> list[AlertRule]:
+    def list_rules(self, user_id: str, *, seed_if_empty: bool = True) -> list[AlertRule]:
         if not user_id:
             return []
         if self.settings.app_persistence == "postgresql" and self.settings.app_database_url:
-            self._postgres_seed_if_empty(user_id)
+            if seed_if_empty:
+                self._postgres_seed_if_empty(user_id)
             return self._postgres_list_rules(user_id)
-        self._seed_if_empty(user_id)
+        if seed_if_empty:
+            self._seed_if_empty(user_id)
         with self._sqlite_connection() as connection:
             rows = connection.execute(
                 "SELECT * FROM alert_rules WHERE user_id=? ORDER BY rule_id",
@@ -236,9 +242,7 @@ class AlertRepository:
     def _postgres_list_rules(self, user_id: str) -> list[AlertRule]:
         from sqlalchemy import create_engine, text
 
-        engine = create_engine(
-            self.settings.app_database_url.replace("postgresql+asyncpg://", "postgresql://")
-        )
+        engine = create_engine(_sync_postgres_url(self.settings.app_database_url))
         try:
             with engine.connect() as connection:
                 rows = (
@@ -277,9 +281,7 @@ class AlertRepository:
         if self.settings.app_persistence == "postgresql" and self.settings.app_database_url:
             from sqlalchemy import create_engine, text
 
-            engine = create_engine(
-                self.settings.app_database_url.replace("postgresql+asyncpg://", "postgresql://")
-            )
+            engine = create_engine(_sync_postgres_url(self.settings.app_database_url))
             try:
                 with engine.begin() as connection:
                     connection.execute(
@@ -344,9 +346,7 @@ class AlertRepository:
         if self.settings.app_persistence == "postgresql" and self.settings.app_database_url:
             from sqlalchemy import create_engine, text
 
-            engine = create_engine(
-                self.settings.app_database_url.replace("postgresql+asyncpg://", "postgresql://")
-            )
+            engine = create_engine(_sync_postgres_url(self.settings.app_database_url))
             try:
                 with engine.begin() as connection:
                     result = connection.execute(
@@ -404,9 +404,7 @@ class AlertRepository:
     def _postgres_list_notifications(self, user_id: str) -> list[NotificationItem]:
         from sqlalchemy import create_engine, text
 
-        engine = create_engine(
-            self.settings.app_database_url.replace("postgresql+asyncpg://", "postgresql://")
-        )
+        engine = create_engine(_sync_postgres_url(self.settings.app_database_url))
         try:
             with engine.connect() as connection:
                 rows = (
@@ -443,9 +441,7 @@ class AlertRepository:
         if self.settings.app_persistence == "postgresql" and self.settings.app_database_url:
             from sqlalchemy import create_engine, text
 
-            engine = create_engine(
-                self.settings.app_database_url.replace("postgresql+asyncpg://", "postgresql://")
-            )
+            engine = create_engine(_sync_postgres_url(self.settings.app_database_url))
             try:
                 with engine.begin() as connection:
                     row = (

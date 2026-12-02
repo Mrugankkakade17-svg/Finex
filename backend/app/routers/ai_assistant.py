@@ -4,6 +4,7 @@ Enforces non-negotiable safety guardrails: refuses real-world personalized stock
 All endpoints are strictly authenticated behind the current_principal dependency (S1-MI01).
 """
 
+import logging
 from typing import Any, Dict
 from uuid import uuid4
 
@@ -11,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.auth.principal import Principal, get_current_principal
 from app.core.responses import APIResponse
+from app.repositories.feature_flag_repository import is_flag_enabled
 from app.schemas.sprint6_ai_alerts import (
     AIChatRequest,
     AIFeedbackRequest,
@@ -21,6 +23,8 @@ from app.services.ai_service import (
     PROHIBITED_ADVICE_KEYWORDS,
     ai_service,
 )
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "router",
@@ -39,6 +43,20 @@ def chat_ai(
     principal: Principal = Depends(get_current_principal),
 ) -> Dict[str, Any]:
     correlation_id = getattr(request.state, "correlation_id", str(uuid4()))
+
+    if not is_flag_enabled("FEATURE_AI_ASSISTANT"):
+        logger.warning(
+            "AI chat request rejected: FEATURE_AI_ASSISTANT is disabled. "
+            "user_id=%s, correlation_id=%s",
+            principal.user_id,
+            correlation_id,
+        )
+        return APIResponse.error(
+            message="AI assistant is temporarily unavailable: disabled by administrator.",
+            error_code="FEATURE_DISABLED",
+            status_code=503,
+            correlation_id=correlation_id,
+        )
 
     response = ai_service.generate_chat_response(
         query=req.message,

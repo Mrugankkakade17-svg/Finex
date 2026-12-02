@@ -1,3 +1,4 @@
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -34,14 +35,13 @@ test_user_repository.create_user(
 )
 
 
-# Make the profile service use the same repository
-profile_service.user_repository = test_user_repository
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch.setattr(profile_service, "user_repository", test_user_repository)
+    return TestClient(app)
 
 
-client = TestClient(app)
-
-
-def test_get_profile_endpoint():
+def test_get_profile_endpoint(client: TestClient):
     response = client.get("/api/v1/users/me/profile")
 
     assert response.status_code == 200
@@ -54,7 +54,7 @@ def test_get_profile_endpoint():
     assert body["meta"]["correlationId"]
 
 
-def test_update_profile_endpoint():
+def test_update_profile_endpoint(client: TestClient):
     response = client.put(
         "/api/v1/users/me/profile",
         json={

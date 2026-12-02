@@ -452,6 +452,23 @@ class CorpusEmbeddingJob:
 
     def run(self) -> CorpusEmbeddingJobResult:
         """Execute the chunking and embedding pipeline across all registered documents."""
+        from app.repositories.feature_flag_repository import is_flag_enabled
+
+        if not is_flag_enabled("FEATURE_JOB_EMBED_CORPUS"):
+            logger.warning("Corpus embedding job skipped: FEATURE_JOB_EMBED_CORPUS is disabled.")
+            model_meta = self._embedding_port.get_metadata()
+            return CorpusEmbeddingJobResult(
+                total_documents_discovered=0,
+                total_documents_processed=0,
+                total_chunks_created=0,
+                total_chunks_upserted=0,
+                failed_documents=(),
+                model_name=model_meta.model_name,
+                model_version=model_meta.model_version or DEFAULT_MODEL_REVISION,
+                dimension=self._embedding_port.dimension,
+                duration_seconds=0.0,
+            )
+
         start_time = time.monotonic()
         logger.info("Starting Corpus Embedding Job (S5-MI01)...")
 
@@ -640,6 +657,8 @@ def run_embed_corpus_job(
 
 def main() -> None:
     """CLI runner for embed_corpus job."""
+    from app.repositories.feature_flag_repository import is_flag_enabled
+
     parser = argparse.ArgumentParser(description="FinEx S5-MI01 Corpus Chunking and Embedding Job")
     parser.add_argument(
         "--use-fake",
@@ -655,6 +674,11 @@ def main() -> None:
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+
+    if not is_flag_enabled("FEATURE_JOB_EMBED_CORPUS"):
+        logger.info("Corpus embedding job skipped: FEATURE_JOB_EMBED_CORPUS is disabled.")
+        sys.exit(0)
+
     result = run_embed_corpus_job(
         database_url=args.database_url,
         use_fake_embeddings=args.use_fake,
