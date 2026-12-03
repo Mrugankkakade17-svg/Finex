@@ -82,3 +82,4 @@ Resolved Payal's PR #219 follow-up review (`issuecomment-7376549582`) in `fronte
   - Production build: `npm.cmd run build` — compiled cleanly (`282.49 kB` JS `build/static/js/main.6d7be53f.js`, `7.18 kB` CSS `build/static/css/main.d02dd0bf.css`)
   - Playwright E2E: `.\node_modules\.bin\playwright.cmd test` — 2/2 passed (42.8s)
   - Whitespace/conflict marker check: `git diff --check` — passed (exit code 0)
+- **Merge-preview compatibility fix (`origin/dev` `react-router-dom@^7.18.7`):** Removed v6-only `future` prop from `<MemoryRouter>` in `LocalDashboardPage.test.tsx` so TypeScript compilation succeeds on both `feature/s7-ni02` and the `dev` merge preview; re-ran `tsc --noEmit`, `48/48` suites (`950/950` tests), `npm run build`, and Playwright (`2/2`) cleanly.

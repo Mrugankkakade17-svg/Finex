@@ -409,7 +409,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
       malformed.figures[0] = figure as unknown as DashboardTwinSnapshot['figures'][number];
       const api = makeDefaultDashboardHttpApi({ twin: { data: malformed } });
       const { unmount } = render(
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter>
           <LocalDashboardPage api={api} />
         </MemoryRouter>
       );
@@ -444,7 +444,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
       }),
     });
     const { unmount } = render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <LocalDashboardPage api={retryApi} />
       </MemoryRouter>
     );
@@ -481,7 +481,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
       if ('events' in testCase) overrides.events = { data: testCase.events };
       const api = makeDefaultDashboardHttpApi(overrides);
       const { unmount } = render(
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter>
           <LocalDashboardPage api={api} />
         </MemoryRouter>
       );
@@ -495,7 +495,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
       events: { data: [], status: 405 },
     });
     render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <LocalDashboardPage api={api} />
       </MemoryRouter>
     );
@@ -525,7 +525,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
       }),
     });
     const { unmount } = render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <LocalDashboardPage api={api} />
       </MemoryRouter>
     );
@@ -583,7 +583,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
     for (const [, payload] of malformedPayloads) {
       const api = makeDefaultDashboardHttpApi({ goals: { data: payload } });
       const { unmount } = render(
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter>
           <LocalDashboardPage api={api} />
         </MemoryRouter>
       );
@@ -599,7 +599,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
     // Valid empty goals list shows explicit empty state
     const emptyApi = makeDefaultDashboardHttpApi({ goals: { data: [] } });
     const emptyView = render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <LocalDashboardPage api={emptyApi} />
       </MemoryRouter>
     );
@@ -620,7 +620,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
     };
     const zeroApi = makeDefaultDashboardHttpApi({ goals: { data: [zeroGoal] } });
     const zeroView = render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <LocalDashboardPage api={zeroApi} />
       </MemoryRouter>
     );
@@ -635,7 +635,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
     for (const status of [401, 403, 500]) {
       const api = makeDefaultDashboardHttpApi({ goals: { data: null, status } });
       const { unmount } = render(
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter>
           <LocalDashboardPage api={api} />
         </MemoryRouter>
       );
@@ -664,7 +664,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
     });
 
     const { unmount } = render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <LocalDashboardPage api={retryApi} />
       </MemoryRouter>
     );
@@ -710,7 +710,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
     for (const payload of malformedPayloads) {
       const api = makeDefaultDashboardHttpApi({ learning: { data: payload } });
       const { unmount } = render(
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter>
           <LocalDashboardPage api={api} />
         </MemoryRouter>
       );
@@ -735,7 +735,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
       },
     });
     const zeroTotalView = render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <LocalDashboardPage api={zeroTotalApi} />
       </MemoryRouter>
     );
@@ -755,7 +755,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
       },
     });
     const zeroProgressView = render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <LocalDashboardPage api={zeroProgressApi} />
       </MemoryRouter>
     );
@@ -770,7 +770,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
     for (const status of [401, 403, 500]) {
       const api = makeDefaultDashboardHttpApi({ learning: { data: null, status } });
       const { unmount } = render(
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter>
           <LocalDashboardPage api={api} />
         </MemoryRouter>
       );
@@ -801,7 +801,7 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
     });
 
     const { unmount } = render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <LocalDashboardPage api={retryApi} />
       </MemoryRouter>
     );
@@ -825,7 +825,7 @@ describe('LocalDashboardPage component integration', () => {
     });
 
     render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <LocalDashboardPage api={api} />
       </MemoryRouter>
     );
@@ -900,7 +900,7 @@ describe('LocalDashboardPage component integration', () => {
     });
 
     render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <LocalDashboardPage api={api} />
       </MemoryRouter>
     );
@@ -919,7 +919,7 @@ describe('LocalDashboardPage component integration', () => {
     const api = makeMockApi({ getTwinSnapshot });
 
     render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <LocalDashboardPage api={api} />
       </MemoryRouter>
     );
@@ -963,7 +963,7 @@ describe('LocalDashboardPage component integration', () => {
     const api = makeMockApi({ listGoals });
 
     const { rerender } = render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <LocalDashboardPage api={api} />
       </MemoryRouter>
     );
@@ -984,7 +984,7 @@ describe('LocalDashboardPage component integration', () => {
     });
 
     rerender(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <LocalDashboardPage api={api} />
       </MemoryRouter>
     );
