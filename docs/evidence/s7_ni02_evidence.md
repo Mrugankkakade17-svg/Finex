@@ -65,3 +65,20 @@ git diff --check
 - **Backend contract sources inspected:** `backend/app/services/twin_service.py`, `backend/app/routers/twin.py`, `backend/app/routers/alerts.py`, and `backend/app/schemas/sprint6_ai_alerts.py`.
 - **Local runner note:** CRA generated a `testMatch` path containing the Windows `.codex` directory and discovered zero tests with its default pattern. The equivalent focused and full test runs used explicit Jest `--testMatch` patterns. The React Quality Gates GitHub workflow uses a normal Linux checkout path and runs the standard command. The first local Playwright attempt was blocked at Node's AppData lookup; the retry with required system-path access completed both tests.
 - **CI/review state:** These local results are not GitHub Actions results. Fresh PR checks, Mitali thread replies, independent review, and merge are pending the authorized commit and push.
+
+## Follow-up Review Fix Verification (Goals & Learning Validation)
+
+Resolved Payal's PR #219 follow-up review (`issuecomment-7376549582`) in `frontend-react/src/pages/LocalDashboardPage.tsx` and `frontend-react/src/pages/LocalDashboardPage.test.tsx`:
+
+- **`/api/v1/goals` (`listGoals`) strict validation (`normalizeGoalsPayload`):**
+  - Rejects non-array top-level envelopes (`null`, `undefined`, objects, primitives) with `DashboardApiError(..., 'RESPONSE_INVALID')` instead of silently coercing to `[]`.
+  - Validates every item in the list without dropping invalid rows or coercing malformed numbers to `0`: non-empty `goal_id`, `title`, and `assumptions_statement`, strict boolean `is_on_track`, array `projections` (with finite projection fields if present), finite `target_amount > 0`, finite non-negative `current_amount`, `monthly_contribution`, `projected_final_amount`, `expected_annual_return_pct` in `[0, 30]`, finite integer `horizon_years` in `[1, 50]`, and finite `shortfall_or_surplus` (allowing valid explicit `0` amounts and negative shortfall).
+- **`/api/v1/learning/progress` (`getLearningProgress`) strict validation (`normalizeLearningProgressPayload`):**
+  - Rejects non-object envelopes (`null`, `undefined`, arrays, primitives), missing/blank `user_id`, missing/null/boolean/non-numeric/negative/fractional/`NaN`/`Infinity` counts (`completed_lessons`, `total_lessons`, `passed_quizzes`, `attempt_count`), out-of-range or non-finite `progress_percent` outside `[0, 100]`, and inconsistent invariants (`completed_lessons > total_lessons`, `passed_quizzes > attempt_count`, or `total_lessons === 0` with non-zero `progress_percent`), while preserving valid explicit `0` progress and empty curriculum states.
+- **Component Regression Tests & Quality Gates (run locally in `frontend-react/`):**
+  - TypeScript typecheck: `.\node_modules\.bin\tsc.cmd --noEmit` — passed (0 errors)
+  - Focused dashboard suite: `npm.cmd test -- --watchAll=false --testMatch="**/src/pages/LocalDashboardPage.test.tsx" --verbose` — 17/17 tests passed
+  - Full React suite: `CI=true npm.cmd test -- --watchAll=false --runInBand --testMatch="**/src/**/*.test.{ts,tsx}"` — 48/48 suites passed, 950/950 tests passed
+  - Production build: `npm.cmd run build` — compiled cleanly (`282.49 kB` JS `build/static/js/main.6d7be53f.js`, `7.18 kB` CSS `build/static/css/main.d02dd0bf.css`)
+  - Playwright E2E: `.\node_modules\.bin\playwright.cmd test` — 2/2 passed (42.8s)
+  - Whitespace/conflict marker check: `git diff --check` — passed (exit code 0)

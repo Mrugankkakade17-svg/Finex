@@ -236,6 +236,152 @@ export function formatMoneyWithCurrency(amount: string | number, currency?: stri
   return symbol ? `${sign}${symbol}${formatted} ${code}` : `${sign}${formatted} ${code}`;
 }
 
+function parseStrictInt(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? value : null;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!/^[+-]?\d+$/.test(trimmed)) {
+      return null;
+    }
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function parseFiniteNumber(value: unknown): number | null {
+  const amount = asAmountString(value);
+  if (amount === null) {
+    return null;
+  }
+  const parsed = Number(amount);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function requiredIntInRange(
+  value: unknown,
+  section: string,
+  min = 0,
+  max = Number.MAX_SAFE_INTEGER
+): number {
+  const parsed = parseStrictInt(value);
+  if (parsed === null || parsed < min || parsed > max) {
+    invalidDashboardResponse(section);
+  }
+  return parsed;
+}
+
+function requiredAmountInRange(
+  value: unknown,
+  section: string,
+  options: { min?: number; minExclusive?: number; max?: number } = {}
+): string {
+  const amount = asAmountString(value);
+  if (amount === null) {
+    invalidDashboardResponse(section);
+  }
+  const numeric = Number(amount);
+  if (options.min !== undefined && numeric < options.min) {
+    invalidDashboardResponse(section);
+  }
+  if (options.minExclusive !== undefined && numeric <= options.minExclusive) {
+    invalidDashboardResponse(section);
+  }
+  if (options.max !== undefined && numeric > options.max) {
+    invalidDashboardResponse(section);
+  }
+  return amount;
+}
+
+function normalizeGoalsPayload(data: unknown): GoalRecord[] {
+  if (!Array.isArray(data)) {
+    invalidDashboardResponse('goals');
+  }
+  return data.map((rawItem) => {
+    const record = asRecord(rawItem);
+    if (!record) {
+      invalidDashboardResponse('goals');
+    }
+    const goalId = asNonEmptyString(record.goal_id);
+    const title = asNonEmptyString(record.title);
+    const assumptionsStatement = asNonEmptyString(record.assumptions_statement);
+    if (!goalId || !title || !assumptionsStatement || typeof record.is_on_track !== 'boolean') {
+      invalidDashboardResponse('goals');
+    }
+    if (!Array.isArray(record.projections)) {
+      invalidDashboardResponse('goals');
+    }
+    const projections = record.projections.map((rawProj) => {
+      const proj = asRecord(rawProj);
+      if (!proj) {
+        invalidDashboardResponse('goals');
+      }
+      return {
+        year: requiredIntInRange(proj.year, 'goals', 1, 50),
+        projected_balance: requiredAmountInRange(proj.projected_balance, 'goals', { min: 0 }),
+        contributions_total: requiredAmountInRange(proj.contributions_total, 'goals', { min: 0 }),
+        growth_total: requiredAmountInRange(proj.growth_total, 'goals'),
+      };
+    });
+
+    return {
+      goal_id: goalId,
+      title,
+      target_amount: requiredAmountInRange(record.target_amount, 'goals', { minExclusive: 0 }),
+      current_amount: requiredAmountInRange(record.current_amount, 'goals', { min: 0 }),
+      horizon_years: requiredIntInRange(record.horizon_years, 'goals', 1, 50),
+      monthly_contribution: requiredAmountInRange(record.monthly_contribution, 'goals', { min: 0 }),
+      expected_annual_return_pct: requiredAmountInRange(record.expected_annual_return_pct, 'goals', {
+        min: 0,
+        max: 30,
+      }),
+      projected_final_amount: requiredAmountInRange(record.projected_final_amount, 'goals', { min: 0 }),
+      shortfall_or_surplus: requiredAmountInRange(record.shortfall_or_surplus, 'goals'),
+      is_on_track: record.is_on_track,
+      assumptions_statement: assumptionsStatement,
+      projections,
+    };
+  });
+}
+
+function normalizeLearningProgressPayload(data: unknown): LearningProgress {
+  const record = asRecord(data);
+  if (!record) {
+    invalidDashboardResponse('learning progress');
+  }
+  const userId = asNonEmptyString(record.user_id);
+  if (!userId) {
+    invalidDashboardResponse('learning progress');
+  }
+  const completedLessons = requiredIntInRange(record.completed_lessons, 'learning progress', 0);
+  const totalLessons = requiredIntInRange(record.total_lessons, 'learning progress', 0);
+  const passedQuizzes = requiredIntInRange(record.passed_quizzes, 'learning progress', 0);
+  const attemptCount = requiredIntInRange(record.attempt_count, 'learning progress', 0);
+  const progressPercent = parseFiniteNumber(record.progress_percent);
+
+  if (
+    progressPercent === null ||
+    progressPercent < 0 ||
+    progressPercent > 100 ||
+    completedLessons > totalLessons ||
+    passedQuizzes > attemptCount ||
+    (totalLessons === 0 && progressPercent !== 0)
+  ) {
+    invalidDashboardResponse('learning progress');
+  }
+
+  return {
+    user_id: userId,
+    completed_lessons: completedLessons,
+    total_lessons: totalLessons,
+    progress_percent: progressPercent,
+    passed_quizzes: passedQuizzes,
+    attempt_count: attemptCount,
+  };
+}
+
 export function computeGoalProgressPct(currentAmount: string | number, targetAmount: string | number): number {
   const current = asFiniteNumber(currentAmount, 0);
   const target = asFiniteNumber(targetAmount, 0);
@@ -415,8 +561,8 @@ export function createDefaultDashboardApi(config?: {
     },
 
     async listGoals(signal?: AbortSignal): Promise<GoalRecord[]> {
-      const { data } = await requestEnvelope<GoalRecord[]>('/api/v1/goals', signal);
-      return Array.isArray(data) ? data : [];
+      const { data } = await requestEnvelope<unknown>('/api/v1/goals', signal);
+      return normalizeGoalsPayload(data);
     },
 
     async getAlertsSummary(signal?: AbortSignal): Promise<DashboardAlertsSummary> {
@@ -481,8 +627,8 @@ export function createDefaultDashboardApi(config?: {
     },
 
     async getLearningProgress(signal?: AbortSignal): Promise<LearningProgress> {
-      const { data } = await requestEnvelope<LearningProgress>('/api/v1/learning/progress', signal);
-      return data;
+      const { data } = await requestEnvelope<unknown>('/api/v1/learning/progress', signal);
+      return normalizeLearningProgressPayload(data);
     },
   };
 }

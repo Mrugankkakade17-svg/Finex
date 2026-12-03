@@ -209,7 +209,9 @@ function makeEnvelopeResponse(data: unknown, status = 200, meta: Record<string, 
 }
 
 function makeDefaultDashboardHttpApi(
-  overrides: Partial<Record<'twin' | 'notifications' | 'rules' | 'events', { data?: unknown; status?: number }>> = {}
+  overrides: Partial<
+    Record<'twin' | 'goals' | 'notifications' | 'rules' | 'events' | 'learning', { data?: unknown; status?: number }>
+  > = {}
 ) {
   const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -217,7 +219,10 @@ function makeDefaultDashboardHttpApi(
       const result = overrides.twin ?? { data: makeTwinSnapshot() };
       return makeEnvelopeResponse(result.data, result.status ?? 200);
     }
-    if (url.endsWith('/api/v1/goals')) return makeEnvelopeResponse(makeGoals());
+    if (url.endsWith('/api/v1/goals')) {
+      const result = overrides.goals ?? { data: makeGoals() };
+      return makeEnvelopeResponse(result.data, result.status ?? 200);
+    }
     if (url.endsWith('/api/v1/alerts/notifications')) {
       const defaultAlerts = makeAlertsSummary();
       const result = overrides.notifications ?? {
@@ -233,7 +238,10 @@ function makeDefaultDashboardHttpApi(
       const result = overrides.events ?? { data: makeAlertsSummary().events };
       return makeEnvelopeResponse(result.data, result.status ?? 200);
     }
-    if (url.endsWith('/api/v1/learning/progress')) return makeEnvelopeResponse(makeLearningProgress());
+    if (url.endsWith('/api/v1/learning/progress')) {
+      const result = overrides.learning ?? { data: makeLearningProgress() };
+      return makeEnvelopeResponse(result.data, result.status ?? 200);
+    }
     return makeEnvelopeResponse(null, 404);
   });
   return createDefaultDashboardApi({
@@ -530,6 +538,277 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
   test.each([401, 403, 500])('does not treat events HTTP %s as a compatibility fallback', async (status) => {
     const api = makeDefaultDashboardHttpApi({ events: { data: null, status } });
     await expect(api.getAlertsSummary()).rejects.toMatchObject({ status });
+  });
+
+  test('shows goals section error for malformed envelopes/items, while preserving valid zero amounts and empty arrays', async () => {
+    const mutateFirstGoal = (mutator: (goal: Record<string, unknown>) => void) => {
+      const base = makeGoals();
+      const first = { ...base[0] } as unknown as Record<string, unknown>;
+      mutator(first);
+      return [first, base[1]];
+    };
+
+    const malformedPayloads: Array<[string, unknown]> = [
+      ['null goals envelope', null],
+      ['undefined goals envelope', undefined],
+      ['object goals envelope', { goal_id: 'goal-1' }],
+      ['string goals envelope', 'goals'],
+      ['number goals envelope', 123],
+      ['null goal element', [null]],
+      ['empty goal object', [{}]],
+      ['missing goal_id', mutateFirstGoal((g) => delete g.goal_id)],
+      ['blank title', mutateFirstGoal((g) => { g.title = '   '; })],
+      ['missing target_amount', mutateFirstGoal((g) => delete g.target_amount)],
+      ['zero target_amount', mutateFirstGoal((g) => { g.target_amount = 0; })],
+      ['negative target_amount', mutateFirstGoal((g) => { g.target_amount = '-100'; })],
+      ['NaN target_amount', mutateFirstGoal((g) => { g.target_amount = 'NaN'; })],
+      ['Infinity current_amount', mutateFirstGoal((g) => { g.current_amount = 'Infinity'; })],
+      ['negative current_amount', mutateFirstGoal((g) => { g.current_amount = '-5.00'; })],
+      ['nonnumeric monthly_contribution', mutateFirstGoal((g) => { g.monthly_contribution = 'monthly'; })],
+      ['fractional horizon_years', mutateFirstGoal((g) => { g.horizon_years = 2.5; })],
+      ['zero horizon_years', mutateFirstGoal((g) => { g.horizon_years = 0; })],
+      ['out-of-range horizon_years', mutateFirstGoal((g) => { g.horizon_years = 51; })],
+      ['negative expected_annual_return_pct', mutateFirstGoal((g) => { g.expected_annual_return_pct = -1; })],
+      ['NaN projected_final_amount', mutateFirstGoal((g) => { g.projected_final_amount = 'NaN'; })],
+      ['nonnumeric shortfall_or_surplus', mutateFirstGoal((g) => { g.shortfall_or_surplus = 'unknown'; })],
+      ['string is_on_track', mutateFirstGoal((g) => { g.is_on_track = 'true'; })],
+      ['malformed second item in mixed list', [
+        makeGoals()[0],
+        { ...(makeGoals()[1] as unknown as Record<string, unknown>), current_amount: 'NaN' },
+      ]],
+      ['malformed projections array', mutateFirstGoal((g) => { g.projections = {}; })],
+      ['malformed projection row', mutateFirstGoal((g) => { g.projections = [{ year: 0, projected_balance: '10', contributions_total: '10', growth_total: '0' }]; })],
+    ];
+
+    for (const [, payload] of malformedPayloads) {
+      const api = makeDefaultDashboardHttpApi({ goals: { data: payload } });
+      const { unmount } = render(
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <LocalDashboardPage api={api} />
+        </MemoryRouter>
+      );
+      const goalsError = await screen.findByTestId('dashboard-goals-error');
+      expect(goalsError).toHaveTextContent(/malformed goals|unexpected response format/i);
+      expect(goalsError).toHaveTextContent('RESPONSE_INVALID');
+      expect(screen.queryByTestId('dashboard-goals-empty')).not.toBeInTheDocument();
+      expect(screen.queryByText('Emergency Cushion')).not.toBeInTheDocument();
+      expect(screen.queryByText('Home Down Payment')).not.toBeInTheDocument();
+      unmount();
+    }
+
+    // Valid empty goals list shows explicit empty state
+    const emptyApi = makeDefaultDashboardHttpApi({ goals: { data: [] } });
+    const emptyView = render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LocalDashboardPage api={emptyApi} />
+      </MemoryRouter>
+    );
+    expect(await screen.findByTestId('dashboard-goals-empty')).toBeInTheDocument();
+    emptyView.unmount();
+
+    // Valid zero amounts render cleanly without error
+    const zeroGoal = {
+      ...makeGoals()[0],
+      goal_id: 'goal-zero',
+      title: 'Zero Start Goal',
+      current_amount: 0,
+      monthly_contribution: 0,
+      expected_annual_return_pct: 0,
+      projected_final_amount: 0,
+      shortfall_or_surplus: '-10000.00',
+      is_on_track: false,
+    };
+    const zeroApi = makeDefaultDashboardHttpApi({ goals: { data: [zeroGoal] } });
+    const zeroView = render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LocalDashboardPage api={zeroApi} />
+      </MemoryRouter>
+    );
+    const goalItem = await screen.findByTestId('dashboard-goal-item-goal-zero');
+    expect(goalItem).toHaveTextContent('Zero Start Goal');
+    expect(goalItem).toHaveTextContent('Saved 0.00 of 10,000.00 (0%)');
+    expect(goalItem).toHaveTextContent('Monthly 0.00');
+    zeroView.unmount();
+  });
+
+  test('goals section isolates HTTP failures and recovers cleanly on Retry', async () => {
+    for (const status of [401, 403, 500]) {
+      const api = makeDefaultDashboardHttpApi({ goals: { data: null, status } });
+      const { unmount } = render(
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <LocalDashboardPage api={api} />
+        </MemoryRouter>
+      );
+      expect(await screen.findByTestId('dashboard-goals-error')).toBeInTheDocument();
+      expect(await screen.findByTestId('dashboard-twin-figure-manual_portfolios-USD')).toBeInTheDocument();
+      unmount();
+    }
+
+    let goalCalls = 0;
+    const retryApi = createDefaultDashboardApi({
+      apiClient: createApiClient({
+        baseUrl: 'http://127.0.0.1:8000',
+        fetchImpl: (async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.endsWith('/api/v1/twin')) return makeEnvelopeResponse(makeTwinSnapshot());
+          if (url.endsWith('/api/v1/goals')) {
+            goalCalls += 1;
+            return makeEnvelopeResponse(goalCalls === 1 ? { invalid: true } : makeGoals());
+          }
+          if (url.endsWith('/api/v1/alerts/notifications')) return makeEnvelopeResponse({ unread_count: 0, notifications: [] });
+          if (url.endsWith('/api/v1/alerts/rules')) return makeEnvelopeResponse([]);
+          if (url.includes('/api/v1/alerts/events')) return makeEnvelopeResponse([], 404);
+          return makeEnvelopeResponse(makeLearningProgress());
+        }) as typeof fetch,
+      }),
+    });
+
+    const { unmount } = render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LocalDashboardPage api={retryApi} />
+      </MemoryRouter>
+    );
+    const goalsError = await screen.findByTestId('dashboard-goals-error');
+    fireEvent.click(within(goalsError).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('dashboard-goal-item-goal-1')).toHaveTextContent('Emergency Cushion');
+    unmount();
+  });
+
+  test('shows learning section error for malformed/inconsistent payloads, while preserving valid zero progress', async () => {
+    const mutateLearning = (mutator: (lp: Record<string, unknown>) => void) => {
+      const copy = { ...makeLearningProgress() } as unknown as Record<string, unknown>;
+      mutator(copy);
+      return copy;
+    };
+
+    const malformedPayloads: unknown[] = [
+      null,
+      undefined,
+      [],
+      '50%',
+      42,
+      mutateLearning((lp) => delete lp.user_id),
+      mutateLearning((lp) => { lp.user_id = '   '; }),
+      mutateLearning((lp) => { lp.completed_lessons = -1; }),
+      mutateLearning((lp) => { lp.completed_lessons = 1.5; }),
+      mutateLearning((lp) => { lp.completed_lessons = 'NaN'; }),
+      mutateLearning((lp) => { lp.total_lessons = -1; }),
+      mutateLearning((lp) => { lp.total_lessons = 'Infinity'; }),
+      mutateLearning((lp) => { lp.passed_quizzes = -1; }),
+      mutateLearning((lp) => { lp.attempt_count = 0.5; }),
+      mutateLearning((lp) => { lp.progress_percent = -1; }),
+      mutateLearning((lp) => { lp.progress_percent = 101; }),
+      mutateLearning((lp) => { lp.progress_percent = 'NaN'; }),
+      mutateLearning((lp) => { lp.progress_percent = 'Infinity'; }),
+      mutateLearning((lp) => { lp.progress_percent = null; }),
+      mutateLearning((lp) => { lp.progress_percent = true; }),
+      mutateLearning((lp) => { lp.completed_lessons = 7; lp.total_lessons = 6; }),
+      mutateLearning((lp) => { lp.passed_quizzes = 4; lp.attempt_count = 3; }),
+      mutateLearning((lp) => { lp.completed_lessons = 0; lp.total_lessons = 0; lp.progress_percent = 50; }),
+    ];
+
+    for (const payload of malformedPayloads) {
+      const api = makeDefaultDashboardHttpApi({ learning: { data: payload } });
+      const { unmount } = render(
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <LocalDashboardPage api={api} />
+        </MemoryRouter>
+      );
+      const learningError = await screen.findByTestId('dashboard-learning-error');
+      expect(learningError).toHaveTextContent(/malformed learning progress|unexpected response format/i);
+      expect(learningError).toHaveTextContent('RESPONSE_INVALID');
+      expect(screen.queryByTestId('dashboard-learning-empty')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('dashboard-learning-progress-bar')).not.toBeInTheDocument();
+      unmount();
+    }
+
+    // Valid zero lessons with zero completed and zero progress renders explicit empty state
+    const zeroTotalApi = makeDefaultDashboardHttpApi({
+      learning: {
+        data: makeLearningProgress({
+          completed_lessons: 0,
+          total_lessons: 0,
+          progress_percent: 0,
+          passed_quizzes: 0,
+          attempt_count: 0,
+        }),
+      },
+    });
+    const zeroTotalView = render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LocalDashboardPage api={zeroTotalApi} />
+      </MemoryRouter>
+    );
+    expect(await screen.findByTestId('dashboard-learning-empty')).toBeInTheDocument();
+    zeroTotalView.unmount();
+
+    // Valid active curriculum with 0 completed renders 0% cleanly
+    const zeroProgressApi = makeDefaultDashboardHttpApi({
+      learning: {
+        data: makeLearningProgress({
+          completed_lessons: 0,
+          total_lessons: 6,
+          progress_percent: 0,
+          passed_quizzes: 0,
+          attempt_count: 0,
+        }),
+      },
+    });
+    const zeroProgressView = render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LocalDashboardPage api={zeroProgressApi} />
+      </MemoryRouter>
+    );
+    const learningCard = await screen.findByTestId('dashboard-learning-card');
+    expect(await within(learningCard).findByText('0%')).toBeInTheDocument();
+    expect(within(learningCard).getByText('0/6')).toBeInTheDocument();
+    expect(within(learningCard).getByTestId('dashboard-learning-progress-bar')).toHaveAttribute('aria-valuenow', '0');
+    zeroProgressView.unmount();
+  });
+
+  test('learning section isolates HTTP failures and recovers cleanly on Retry', async () => {
+    for (const status of [401, 403, 500]) {
+      const api = makeDefaultDashboardHttpApi({ learning: { data: null, status } });
+      const { unmount } = render(
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <LocalDashboardPage api={api} />
+        </MemoryRouter>
+      );
+      expect(await screen.findByTestId('dashboard-learning-error')).toBeInTheDocument();
+      expect(await screen.findByTestId('dashboard-twin-figure-manual_portfolios-USD')).toBeInTheDocument();
+      unmount();
+    }
+
+    let learningCalls = 0;
+    const retryApi = createDefaultDashboardApi({
+      apiClient: createApiClient({
+        baseUrl: 'http://127.0.0.1:8000',
+        fetchImpl: (async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.endsWith('/api/v1/twin')) return makeEnvelopeResponse(makeTwinSnapshot());
+          if (url.endsWith('/api/v1/goals')) return makeEnvelopeResponse(makeGoals());
+          if (url.endsWith('/api/v1/alerts/notifications')) return makeEnvelopeResponse({ unread_count: 0, notifications: [] });
+          if (url.endsWith('/api/v1/alerts/rules')) return makeEnvelopeResponse([]);
+          if (url.includes('/api/v1/alerts/events')) return makeEnvelopeResponse([], 404);
+          learningCalls += 1;
+          return makeEnvelopeResponse(
+            learningCalls === 1
+              ? { user_id: 'local-learner-a', completed_lessons: -1 }
+              : makeLearningProgress()
+          );
+        }) as typeof fetch,
+      }),
+    });
+
+    const { unmount } = render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LocalDashboardPage api={retryApi} />
+      </MemoryRouter>
+    );
+    const learningError = await screen.findByTestId('dashboard-learning-error');
+    fireEvent.click(within(learningError).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('dashboard-learning-progress-bar')).toHaveAttribute('aria-valuenow', '50');
+    unmount();
   });
 });
 
