@@ -281,7 +281,7 @@ test.describe('S8-ALL Fixture E2E: Auth, Consent, Two-User Isolation, Watchlist 
         exchange: 'NASDAQ',
         side: 'BUY',
         quantity: -5,
-        idempotency_key: 's8-bad-qty-key-001',
+        idempotency_key: `order-invalid-qty-${Date.now()}`,
       },
     });
     expect(badQtyApi.status()).toBe(422);
