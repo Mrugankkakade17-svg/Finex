@@ -24,7 +24,7 @@ from decimal import Decimal
 from typing import Any
 
 from app.config.settings import get_settings
-from app.repositories.alert_repository import alert_repository
+from app.repositories.alert_repository import AlertRepository, alert_repository
 from app.schemas.sprint6_ai_alerts import AlertRule
 from app.services.alert_service import AlertEvent, AlertService, AlertSignal
 
@@ -32,80 +32,23 @@ logger = logging.getLogger(__name__)
 
 
 class DatabaseAlertEventWriter:
-    """Persist one-table alert event inserts; uniqueness handles concurrent retries."""
+    """Persist owner-scoped events and their in-app notifications."""
 
     def __init__(self) -> None:
         self.settings = get_settings()
 
     def insert_once(self, event: AlertEvent) -> bool:
-        payload = json.dumps(dict(event.payload), sort_keys=True, separators=(",", ":"))
-        if self.settings.app_persistence == "postgresql":
-            if not self.settings.app_database_url:
-                raise RuntimeError("APP_DATABASE_URL is required for PostgreSQL alert events")
-            import psycopg
-
-            from app.ports.adapters.postgres_local_store import postgres_dsn
-
-            with psycopg.connect(postgres_dsn(self.settings.app_database_url)) as connection:
-                with connection.cursor() as cursor:
-                    cursor.execute(
-                        """
-                        INSERT INTO finex.alert_events
-                            (user_id, event_id, dedupe_key, rule_id,
-                             event_type, payload, created_at)
-                        VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s)
-                        ON CONFLICT (user_id, dedupe_key) DO NOTHING
-                        """,
-                        (
-                            event.user_id,
-                            event.event_id,
-                            event.dedupe_key,
-                            event.rule_id,
-                            event.event_type,
-                            payload,
-                            event.created_at,
-                        ),
-                    )
-                    return cursor.rowcount == 1
-
-        # Local SQLite mode mirrors only the event table contract for developer runs.
-        db_path = self.settings.local_db_path
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(str(db_path)) as connection:
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS alert_events (
-                    user_id TEXT NOT NULL,
-                    event_id TEXT NOT NULL,
-                    rule_id TEXT NOT NULL,
-                    dedupe_key TEXT NOT NULL,
-                    event_type TEXT NOT NULL CHECK (
-                        event_type IN ('price', 'drift', 'goal', 'streak')
-                    ),
-                    payload TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    PRIMARY KEY (user_id, event_id),
-                    UNIQUE (user_id, dedupe_key)
-                )
-                """
-            )
-            sqlite_cursor = connection.execute(
-                """
-                INSERT OR IGNORE INTO alert_events
-                    (user_id, event_id, rule_id, dedupe_key, event_type, payload, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    event.user_id,
-                    event.event_id,
-                    event.rule_id,
-                    event.dedupe_key,
-                    event.event_type,
-                    payload,
-                    event.created_at.isoformat(),
-                ),
-            )
-            return sqlite_cursor.rowcount == 1
+        repository = AlertRepository(self.settings.local_db_path)
+        repository.settings = self.settings
+        return repository.persist_event_once(
+            user_id=event.user_id,
+            event_id=event.event_id,
+            rule_id=event.rule_id,
+            dedupe_key=event.dedupe_key,
+            event_type=event.event_type,
+            payload=dict(event.payload),
+            created_at=event.created_at,
+        )
 
     def get_last_event_time(self, user_id: str, rule_id: str) -> datetime | None:
         """Query the latest event creation timestamp for a user and rule."""
