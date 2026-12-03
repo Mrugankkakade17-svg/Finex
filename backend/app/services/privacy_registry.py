@@ -88,6 +88,10 @@ USER_TABLES: tuple[PrivacyTable, ...] = (
     PrivacyTable("local_users", "finex"),
 )
 
+# Credential verifiers are not portable profile data and must never be included
+# in a user-facing export bundle.
+_EXCLUDED_EXPORT_COLUMNS = frozenset({"password_hash", "hashed_password"})
+
 
 def _json_safe(value: Any) -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
@@ -106,6 +110,14 @@ def _json_safe(value: Any) -> Any:
         return json.loads(json.dumps(value))
     except (TypeError, ValueError):
         return str(value)
+
+
+def _exportable_row(row: Any) -> dict[str, Any]:
+    return {
+        key: _json_safe(value)
+        for key, value in row.items()
+        if key.lower() not in _EXCLUDED_EXPORT_COLUMNS
+    }
 
 
 def discover_migration_user_tables(migrations_dir: str | Path) -> set[str]:
@@ -207,16 +219,13 @@ class PrivacyRegistry:
                         .all()
                     )
                     if rows:
-                        bundle[table.qualified_name] = [
-                            {key: _json_safe(value) for key, value in row.items()} for row in rows
-                        ]
+                        bundle[table.qualified_name] = [_exportable_row(row) for row in rows]
         finally:
             engine.dispose()
         return bundle
 
     def _export_sqlite(self, user_id: str) -> dict[str, Any]:
-        settings = get_settings()
-        db_path = Path(settings.local_db_path)
+        db_path = Path(self.settings.local_db_path)
         db_path.parent.mkdir(parents=True, exist_ok=True)
         bundle: dict[str, Any] = {}
         with sqlite3.connect(str(db_path), check_same_thread=False) as connection:
@@ -241,9 +250,7 @@ class PrivacyRegistry:
                     (user_id,),
                 ).fetchall()
                 if rows:
-                    bundle[table.name] = [
-                        {key: _json_safe(row[key]) for key in row.keys()} for row in rows
-                    ]
+                    bundle[table.name] = [_exportable_row(dict(row)) for row in rows]
         return bundle
 
     def _delete_postgres(self, user_id: str) -> int:
@@ -288,7 +295,7 @@ class PrivacyRegistry:
         return deleted
 
     def _delete_sqlite(self, user_id: str) -> int:
-        db_path = Path(get_settings().local_db_path)
+        db_path = Path(self.settings.local_db_path)
         db_path.parent.mkdir(parents=True, exist_ok=True)
         deleted = 0
         with sqlite3.connect(str(db_path), check_same_thread=False) as connection:
