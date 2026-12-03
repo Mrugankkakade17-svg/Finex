@@ -9,7 +9,7 @@ import time
 from typing import Any, Dict, Optional
 
 import httpx
-from jose import jwk, jwt
+import jwt
 
 from app.config.logging import logger
 from app.config.settings import AppEnv, get_settings
@@ -160,7 +160,7 @@ class GoogleOAuthVerifier(GoogleOAuthPort):
             )
 
         try:
-            public_key = jwk.construct(key_dict)
+            public_key = jwt.PyJWK.from_dict(key_dict, algorithm="RS256").key
             claims = jwt.decode(
                 token,
                 public_key,
@@ -177,7 +177,7 @@ class GoogleOAuthVerifier(GoogleOAuthPort):
                 message="Google token has expired",
                 error_code="EXPIRED_GOOGLE_TOKEN",
             )
-        except jwt.JWTClaimsError as exc:
+        except jwt.InvalidTokenError as exc:
             raise UnauthorizedException(
                 message=f"Invalid Google token claims: {str(exc)}",
                 error_code="INVALID_GOOGLE_TOKEN",

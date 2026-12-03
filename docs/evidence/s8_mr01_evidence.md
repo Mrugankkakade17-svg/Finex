@@ -1,5 +1,7 @@
 # S8-MR01 Evidence: Dependency Audit, Secret Scan & CORS Review
 
+> **Follow-up status:** The findings and acceptance statements in sections 5–6 below describe the original PR #199 audit and are historical. The current 2026-12-03 follow-up in section 7 supersedes those results. Issue #105 remains open; no maintainer risk acceptance has been recorded.
+
 ## 1. Issue Details
 - **Issue:** #105 — `[Sprint 8] [S8-MR01] Dependency audit (pip-audit, npm audit), secret scan, CORS review`
 - **Task ID:** `S8-MR01`
@@ -218,3 +220,82 @@ Run of the full `tests/security/` suite (including `test_google_oauth_security.p
 - [x] No secrets committed; `.env` files are gitignored; only `.env.example` is tracked
 - [x] Evidence document saved at `docs/evidence/s8_mr01_evidence.md`
 - [x] PR targets `dev` for squash merge
+
+---
+
+## 7. Current Security Remediation Follow-up (2026-12-03)
+
+This section records a fresh audit from the remediation branch based on `origin/dev` commit `b34f2e91b3a379e589e414e0417dcb2265853d58`. It supersedes the earlier audit totals and risk statements in sections 5–6. Issue #105 and PR #199 were checked live; #105 is still open and #199 is merged.
+
+### 7.1 Fresh Baseline and After-Audit Results
+
+| Project / command | Baseline | After remediation |
+| --- | --- | --- |
+| Frontend `npm audit --json` | 50 findings: 9 low, 8 moderate, 29 high, 4 critical (exit 1) | 29 findings: 9 low, 6 moderate, 14 high, 0 critical (exit 1) |
+| Frontend `npm audit --omit=dev --json` | Not captured before changes | 28 findings: 9 low, 5 moderate, 14 high, 0 critical (exit 1) |
+| Backend `pip-audit -r backend/requirements.txt --format json` | 37 finding records across 8 packages, representing 21 distinct advisories (exit 1) | 0 findings in the requirements resolution (exit 0) |
+| Backend whole-venv `pip-audit --format json` | Not captured before changes | 0 findings in the synchronized isolated venv (exit 0) |
+
+All four critical frontend package findings from the fresh baseline were remediated:
+
+| Package | Before → after | Dependency route |
+| --- | --- | --- |
+| `cross-spawn` | 7.0.6 → 7.1.2 | CRA/Jest tooling dependency tree |
+| `proxy-addr` | 2.0.7 → 2.0.8 | `react-scripts → webpack-dev-server → express → proxy-addr` |
+| `shell-quote` | 1.10.0 → 1.12.0 | `react-scripts → react-dev-utils/launch-editor → shell-quote` |
+| `websocket-driver` | 0.7.5 → 0.8.3 | `react-scripts → webpack-dev-server → sockjs → websocket-driver` |
+
+The lockfile-only safe update also refreshed compatible transitive packages including `body-parser`, `brace-expansion`, `compression`, `express`, `follow-redirects`, `http-proxy-middleware`, `node-forge`, `qs`, `terser`, `ws`, and `websocket-extensions`; it removed obsolete duplicate lock entries. There are 30 changed/removed package entries in the lockfile. Direct frontend dependency versions were not changed. Two narrow npm overrides pin `sockjs`'s `websocket-driver` to 0.8.3 and `jsonpath`'s `underscore` to 1.13.8.
+
+Python audit baseline records are preserved in `artifacts/s8_mr01/pip-audit-before.json`; 21 unique advisory records, including severity, CVE/GHSA aliases, fixes, and dependency paths, are catalogued in `artifacts/s8_mr01/python-findings-before.csv`. Direct findings were on `python-multipart`, `python-dotenv`, `pytest`, and `python-jose`. Transitive paths were `fastapi → starlette`, `databricks-sql-connector → oauthlib`, `databricks-sql-connector → thrift`, and `python-jose → ecdsa`.
+
+| Python package | Before → after | Findings addressed |
+| --- | --- | --- |
+| `python-multipart` | 0.0.20 → 0.0.34 | Six advisories, including CVE-2026-24486, CVE-2026-40347, CVE-2026-42561, CVE-2026-53538, CVE-2026-53539, and CVE-2026-53540 |
+| `python-dotenv` | 1.1.1 → 1.2.2 | CVE-2026-28684 |
+| `pytest` | 8.4.1 → 9.0.3 | CVE-2025-71176 |
+| `fastapi` / `starlette` | 0.116.1 / 0.47.3 → 0.135.1 / 1.3.1 | Six Starlette advisories; the one without a reported CVSS score is marked unscored in the findings CSV |
+| `python-jose` / `ecdsa` | 3.5.0 / 0.19.2 → removed | CVE-2026-85394 and CVE-2024-23342 addressed by replacing the JOSE library and removing its no-fix transitive package |
+| `PyJWT[crypto]` | added at 2.15.1 | Maintained JWT implementation with explicit cryptography extra for the existing RS256/JWK verification path |
+| `databricks-sql-connector` | 4.3.0 → 4.7.0 | Opens compatible dependency ranges for the patched transitive packages below |
+| `oauthlib` | 3.3.1 → 4.0.1 | CVE-2026-49265 and CVE-2026-49272 |
+| `thrift` | 0.22.0 → 0.25.0 | CVE-2026-43871, CVE-2026-66053, and CVE-2026-41608 |
+
+The project JWT helpers and Google OAuth verifier now use PyJWT APIs. The backend test fixture sets a local test-only `SECRET_KEY`; PyJWT rejects empty HMAC keys, while production settings are unchanged. The old accepted-risk register for `python-jose` and `ecdsa` was removed because those packages are no longer required and the venv no longer contains them.
+
+### 7.2 Remaining npm Findings and Maintainer Decision Requested
+
+The final npm report contains 29 non-critical findings. The full machine-readable report lists each affected package, advisory, severity, affected range, direct/transitive status, and installed node path in `artifacts/s8_mr01/npm-audit-after.json`; `npm-findings-after.csv` gives a compact package-by-package catalog. The production-only report still has 28 findings (`npm-audit-production-only.json` and `npm-findings-production-only.csv`). This is because `react-scripts` and its build/test tree are currently listed under `dependencies`, not `devDependencies`; the audit classification does not itself establish what the deployment packages. The React Router 6 findings are attached to the app's direct router dependency. The non-forced `npm audit fix --package-lock-only --no-fund` was run; it made no additional safe lockfile changes and exited 1 because these findings remain.
+
+The remaining package groups include `@tootallnate/once` and Jest 27 (low), `postcss` 7 and `serialize-javascript` (high/moderate/low), `svgo` 1 and `nth-check` (high/moderate), React Router 6 (high/moderate), plus `uuid`, `webpack-dev-server`, and `webpack-dev-middleware` (moderate/high). Most findings are reached through the CRA/CRACO/Jest build and test tree; the Router findings affect the direct application router package. The CRA tree is used to produce a static frontend build, but deployment packaging and runtime exposure were not independently inspected in this local audit, so the request does not assume those findings are unreachable. Changing constrained transitive majors or replacing `react-scripts`/CRACO or React Router 6 with major versions would require a larger compatibility migration. The report's `fixAvailable` hints either require such a major change or a non-compatible parent dependency range. No critical finding remains.
+
+**Formal maintainer request (not an approval):** Please review all 29 non-critical residual npm package findings (including 14 high-severity package records) in `npm-findings-after.csv`, the 28 records still present with `--omit=dev` in `npm-findings-production-only.csv`, and the corresponding advisory metadata in the JSON reports. The catalog gives each package, advisory, severity, affected range, and installed node path. The compatibility blocker is the legacy CRA 5/CRACO 7/Jest 27 and React Router 6 parent ranges; available npm suggestions that remove the findings require major-version changes, and the non-forced fix attempt did not change them. The potential exposure is in the frontend build/test toolchain and the Router 6 app dependency; deployment packaging was not verified, so impact must be reviewed rather than assumed away. Requested mitigations while pending a decision: build only from trusted source/lockfiles, keep development servers local and unexposed, and schedule a compatibility migration/re-audit. Proposed review date: **2027-01-02**. Please either approve this temporary residual-risk treatment with a follow-up owner/date, or require remediation before completion. This document does not record acceptance; no maintainer approval has been received. The issue remains open pending that decision, PR review, green CI, and merge.
+
+### 7.3 Verification Run on the Remediation Branch
+
+| Check | Result |
+| --- | --- |
+| `npm audit --json` | Exit 1; 29 findings (9 low, 6 moderate, 14 high, 0 critical); JSON saved at `artifacts/s8_mr01/npm-audit-after.json` |
+| `npm audit --omit=dev --json` | Exit 1; 28 findings (9 low, 5 moderate, 14 high, 0 critical); report saved at `artifacts/s8_mr01/npm-audit-production-only.json` |
+| `npm audit fix --package-lock-only --no-fund` | Exit 1; no further compatible lockfile updates; no `--force` used |
+| Frontend Jest default CI command | Exit 1 on this Windows worktree: Jest reported 0 matches among 119 files because the generated CRA test-match path does not discover tests beneath this `.codex` worktree path |
+| Frontend Jest with explicit `--testMatch "**/*.test.tsx" --runInBand --watchAll=false` | 35 suites and 283 tests passed in 152.994 s; this confirms the tracked tests themselves pass |
+| `npm run build` | Exit 0; production compilation succeeded (281.41 kB JS and 7.19 kB CSS, gzip) |
+| `npm run test:e2e` | Exit 0; 2 Playwright Chromium tests passed in 2.0 min |
+| `pip-audit -r backend/requirements.txt --format json` | Exit 0; no known vulnerabilities; report saved at `artifacts/s8_mr01/pip-audit-after.json` |
+| `pip-audit --format json` on synchronized venv | Exit 0; no known vulnerabilities; environment report retained in the local run output |
+| `pip check` | Exit 0; no broken requirements |
+| Backend targeted auth/security tests (`test_auth_contract.py`, Google OAuth security, token/Google service, S8 dependency audit, S8 CORS review) | 61 passed in 8.80 s, 54 warnings, exit 0 |
+| `python -m ruff check .` | Exit 0; all checks passed |
+| `git diff --check` | Exit 0 |
+
+The full backend `pytest -q` run was started but interrupted during diagnosis after identifying that the test process initially lacked a writable temp directory and an explicit test-only JWT secret. The targeted auth/security suite was rerun after both environment/test-fixture corrections and passed. The full backend suite has not been verified end-to-end in this local run. The standard frontend Jest invocation also still needs CI confirmation on the Linux runner; the local explicit-match run passed all tracked tests.
+
+### 7.4 Current Status
+
+- Fresh audits: **zero critical npm findings** and **zero pip-audit findings**.
+- Non-critical npm findings: **29 remain**; maintainers have not accepted them.
+- Secret scan: the existing checksum-pinned Gitleaks gate is configured in `.github/workflows/r0-s2-release-evidence.yml`; PR CI must still run against the committed candidate.
+- Evidence artifacts: four full before/after npm and pip-audit JSON reports plus the Python advisory catalog are stored under `docs/evidence/artifacts/s8_mr01/`.
+- PR, independent review, CI, merge, and maintainer risk decision: pending.
+- Issue #105: **open and not complete**.

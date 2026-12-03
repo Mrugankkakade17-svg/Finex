@@ -1,5 +1,9 @@
 import os
 
+# PyJWT correctly rejects empty HMAC keys. Keep the application test fixture
+# deterministic with a test-only secret, without weakening production settings.
+os.environ.setdefault("SECRET_KEY", "finex-local-tests-only-key-0123456789abcdef")
+
 import pytest
 import pytest_asyncio
 from dotenv import load_dotenv
