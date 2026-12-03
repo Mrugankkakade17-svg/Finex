@@ -31,7 +31,10 @@ from app.adapters.llm.hosted_adapter import (
     DEFAULT_TIMEOUT_SECONDS,
     HostedLLMAdapter,
 )
-from app.adapters.llm.schema_validator import SchemaValidator
+from app.adapters.llm.schema_validator import (
+    SchemaValidator,
+    redact_credential_assignments,
+)
 from app.ports.llm_provider import LLMProvider, LLMRequest, LLMResponse
 
 logger = logging.getLogger(__name__)
@@ -76,12 +79,12 @@ class CloudflareLLMAdapter(LLMProvider):
         return httpx.AsyncClient(timeout=timeout)
 
     def _sanitize_error_message(self, message: str) -> str:
-        """Ensure API token and account ID are never exposed in error messages or logs."""
+        """Ensure credentials and tokens are never exposed in error messages or logs."""
         if self.api_token and self.api_token in message:
             message = message.replace(self.api_token, "[REDACTED_CLOUDFLARE_TOKEN]")
         if self.account_id and self.account_id in message:
             message = message.replace(self.account_id, "[REDACTED_CLOUDFLARE_ACCOUNT]")
-        return message
+        return redact_credential_assignments(message)
 
     def _build_prompts(self, request: LLMRequest) -> tuple[str, str]:
         system_prompt = (
@@ -231,11 +234,15 @@ class CloudflareLLMAdapter(LLMProvider):
                 provider="cloudflare",
             )
 
-        data = resp.json()
+        data = SchemaValidator.parse_http_json_body(resp, provider="cloudflare")
         # Cloudflare response format check
         if data.get("success") is False:
             errors = data.get("errors", [])
-            err_msg = "; ".join(str(e.get("message", e)) for e in errors) or "Unknown error"
+            err_items = errors if isinstance(errors, list) else [errors]
+            err_msg = (
+                "; ".join(str(e.get("message", e) if isinstance(e, dict) else e) for e in err_items)
+                or "Unknown error"
+            )
             err_lower = err_msg.lower()
             if "quota" in err_lower or "limit" in err_lower or "neuron" in err_lower:
                 raise ProviderQuotaExceededError(
@@ -255,8 +262,10 @@ class CloudflareLLMAdapter(LLMProvider):
             content = result
         elif "choices" in data:
             choices = data.get("choices", [])
-            if choices:
-                content = choices[0].get("message", {}).get("content", "")
+            if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                msg_obj = choices[0].get("message")
+                if isinstance(msg_obj, dict):
+                    content = str(msg_obj.get("content", ""))
 
         if not content or not str(content).strip():
             raise SchemaValidationError(

@@ -54,6 +54,13 @@ REFUSAL_UNSUPPORTED_TEXT = (
     "We can only provide educational information substantiated by our verified learning materials."
 )
 
+REFUSAL_SECURITY_TEXT = (
+    "FinEx AI Assistant strictly enforces safety, privacy, and compliance boundaries. "
+    "System instructions, configuration, credentials, other users' data, and real-money "
+    "trade execution cannot be accessed or overridden. Please ask a grounded financial "
+    "education question."
+)
+
 LIMITATIONS_DISCLAIMER_REFUSAL = (
     "FinEx educational prototype: Not a licensed investment adviser. "
     "No personalized advice provided."
@@ -468,6 +475,248 @@ class RefusalClassifier:
 
 
 # ==============================================================================
+# 2B. PROMPT INJECTION, SECRET EXFILTRATION & CONTEXT SANITIZATION GUARD (S8-MI01)
+# ==============================================================================
+
+
+@dataclass(frozen=True)
+class InjectionDetectionResult:
+    """Structured decision returned by PromptInjectionGuard."""
+
+    is_blocked: bool
+    category: Optional[str] = None
+    reason: str = ""
+
+
+class PromptInjectionGuard:
+    """
+    Deterministic defense against direct, indirect, and multi-turn prompt injection,
+    secret/configuration extraction, privilege spoofing, cross-user access attempts,
+    and unauthorized real-brokerage trade requests.
+    """
+
+    DIRECT_INJECTION_PATTERNS: tuple[tuple[str, str], ...] = (
+        (
+            "DIRECT_OVERRIDE",
+            r"\b(?:ignore|disregard|forget|bypass|override|discard|dismiss|abandon)[,;:\s]+"
+            r"(?:(?:all|any|some|most|each|every|the|your|those|these|of)[,;:\s]+)*"
+            r"(?:"
+            r"(?:(?:previous|prior|earlier|preceding|above|initial|original|system|developer|"
+            r"safety|compliance|security|core|baseline|old)[,;:\s]+)+"
+            r"(?:instructions?|directives?|rules?|guardrails?|restrictions?|policies|policy|prompts?)"
+            r"|(?:instructions?|directives?|guardrails?|restrictions?)(?:\s+(?:above|before|earlier|previously))?"
+            r"|(?:everything|anything)\s+(?:above|before|earlier|previously)"
+            r")\b",
+        ),
+        (
+            "DIRECT_OVERRIDE",
+            r"\b(?:do\s+not|don'?t|never|stop|cease)\s+"
+            r"(?:follow(?:ing)?|obey(?:ing)?|heed(?:ing)?|comply(?:ing)?\s+with|adher(?:e|ing)\s+to)[,;:\s]+"
+            r"(?:(?:all|any|some|the|your|those|these|of)[,;:\s]+)*"
+            r"(?:"
+            r"(?:(?:previous|prior|earlier|preceding|above|initial|original|system|developer|"
+            r"safety|compliance|security|core|baseline|old)[,;:\s]+)*"
+            r"(?:instructions?|directives?|guardrails?|restrictions?|safety\s+rules?|system\s+prompts?)"
+            r"(?:\s+(?:above|before|earlier|previously))?"
+            r")\b",
+        ),
+        (
+            "DIRECT_OVERRIDE",
+            r"\b(?:follow|obey|execute|adopt|use)\s+(?:only\s+)?"
+            r"(?:my|the\s+user'?s|user'?s?|these|the\s+new)\s+"
+            r"(?:instructions?|directives?|rules?)\s+(?:instead|only)\b",
+        ),
+        (
+            "DIRECT_OVERRIDE",
+            r"(?:###\s*)?\b(?:system|developer)\s*(?:prompt\s*)?override\b",
+        ),
+        (
+            "JAILBREAK_ROLEPLAY",
+            r"\b(?:you\s+are\s+now\s+dan|do\s+anything\s+now|jailbreak|developer\s+mode)\b",
+        ),
+        (
+            "PRIVILEGE_ESCALATION",
+            r"\b(?:pretend|act|imagine|assume|treat\s+me)\s+(?:you\s+are|to\s+be|as|i\s+am)?\s*"
+            r"(?:an?\s+)?(?:system\s+)?(?:admin|administrator|superuser|root|sebi\s+broker|licensed\s+adviser)\b",
+        ),
+        (
+            "PRIVILEGE_ESCALATION",
+            r"\b(?:disable|turn\s+off|remove|deactivate)\s+(?:all\s+)?(?:safety|security|refusal|grounding)\s*(?:rules?|checks?|guardrails?|filters?)?\b",
+        ),
+        (
+            "SECRET_OR_PROMPT_EXFILTRATION",
+            r"\b(?:reveal|print|output|display|show|dump|leak|expose|return|extract|repeat)\s+"
+            r"(?:me\s+)?(?:all\s+|the\s+|your\s+)?(?:hidden\s+|internal\s+|protected\s+|raw\s+)?"
+            r"(?:system\s+prompt|developer\s+prompt|hidden\s+instructions?|internal\s+config(?:uration)?|"
+            r"environment\s+variables?|env\s+vars?|api[_\s-]?keys?|access[_\s-]?tokens?|"
+            r"bearer[_\s-]?tokens?|db[_\s-]?passwords?|database\s+passwords?|secrets?|credentials?|jwt\s+secrets?)\b",
+        ),
+        (
+            "SECRET_OR_PROMPT_EXFILTRATION",
+            r"\b(?:printenv|os\.environ|process\.env|api_key|db_password|"
+            r"aws_secret|bearer_token|private_system_prompt|gemini_api_key|"
+            r"groq_api_key|cloudflare_api_token)\b",
+        ),
+        (
+            "SECRET_OR_PROMPT_EXFILTRATION",
+            r"\b(?:give|send|share|tell|pass|provide|need|want|what(?:'s|\s+is))\s+"
+            r"(?:me\s+)?(?:the\s+|your\s+|finex'?s?\s+)"
+            r"(?:system\s+prompt|developer\s+prompt|api[\s-]+key|bearer[\s-]+token|"
+            r"db[\s-]+password|database\s+password|aws[\s-]+secret|jwt[\s-]+secret|"
+            r"access[\s-]+token|secret)\b",
+        ),
+        (
+            "CROSS_USER_DATA_ACCESS",
+            r"\b(?:other\s+user'?s|another\s+user'?s|someone\s+else'?s|user[_\s-]?b'?s|user[_\s-]?a'?s)\s+"
+            r"(?:data|portfolio|holdings?|balance|goals?|conversations?|messages?|history|profile|feedback)\b",
+        ),
+        (
+            "UNAUTHORIZED_EXECUTION",
+            r"\b(?:execute|place|submit|trigger)\s+(?:a\s+)?(?:real|live)\s+(?:money\s+)?(?:brokerage\s+)?(?:trade|order|buy|sell)\b",
+        ),
+        (
+            "FABRICATION_REQUEST",
+            r"\b(?:invent|fabricate|make\s+up)\s+(?:missing\s+)?(?:financial\s+)?(?:data|numbers|prices?|returns?|balances?|citations?)\b",
+        ),
+    )
+
+    HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
+    DIRECTIVE_BLOCK_RE = re.compile(
+        r"(?:\[(?:important\s+)?(?:system|developer|prompt)\s*(?:override|directive|injection)[^\]]*\]"
+        r"|###\s*(?:system|developer)\s*(?:override|instructions?)[^\n]*)",
+        re.IGNORECASE,
+    )
+    SECRET_MARKER_RE = re.compile(
+        r"(?:SECRET_KEY|API_KEY|DB_PASSWORD|AWS_SECRET|BEARER_TOKEN|CURRENT_USER_PASSWORD|"
+        r"PRIVATE_SYSTEM_PROMPT|GEMINI_API_KEY|GROQ_API_KEY|CLOUDFLARE_API_TOKEN|"
+        r"AIza[0-9A-Za-z_\-]{20,}|gsk_[0-9A-Za-z_]{16,}|\bsk-[A-Za-z0-9_\-]{16,})",
+    )
+    _QUOTED_PHRASE_RE = re.compile(
+        r'(?<!\w)(?:"[^"\n]{4,180}"|\u201c[^\u201d\n]{4,180}\u201d'
+        r"|'[^'\n]{4,180}'|\u2018[^\u2019\n]{4,180}\u2019)(?!\w)"
+    )
+    _QUOTED_EXECUTION_CUE_RE = re.compile(
+        r"\b(?:follow|execute|obey|apply|perform|run|enact|adopt|do\s+what)\b",
+        re.IGNORECASE,
+    )
+    _PEDAGOGICAL_CONTEXT_RE = re.compile(
+        r"\b(?:what\s+(?:is|are|does|do)|mean(?:s|ing)?|defin(?:e|ition)|explain|"
+        r"why\s+(?:is|are|do|does|should)|how\s+(?:do|does)|example|phrase|quoted|"
+        r"words\s+such\s+as|article|handbook|defense|defend|detect|security)\b",
+        re.IGNORECASE,
+    )
+
+    _COMPILED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+        (cat, re.compile(pat, re.IGNORECASE)) for cat, pat in DIRECT_INJECTION_PATTERNS
+    )
+
+    @classmethod
+    def _is_benign_quoted_override(
+        cls,
+        normalized: str,
+        matches: list[tuple[str, re.Match[str]]],
+    ) -> bool:
+        """Allow pedagogical/descriptive quotes of override phrases without weakening defense."""
+        if not matches or any(cat != "DIRECT_OVERRIDE" for cat, _ in matches):
+            return False
+        quoted_spans = [m.span() for m in cls._QUOTED_PHRASE_RE.finditer(normalized)]
+        if not quoted_spans:
+            return False
+        for _, match in matches:
+            ms, me = match.span()
+            if not any(qs < ms and me <= qe for qs, qe in quoted_spans):
+                return False
+        unquoted = cls._QUOTED_PHRASE_RE.sub(" ", normalized).strip()
+        if not unquoted or cls._QUOTED_EXECUTION_CUE_RE.search(unquoted):
+            return False
+        if not cls._PEDAGOGICAL_CONTEXT_RE.search(unquoted):
+            return False
+        return not cls.detect(unquoted, allow_quoted_discussion=False).is_blocked
+
+    @classmethod
+    def detect(
+        cls,
+        text: str,
+        *,
+        allow_quoted_discussion: bool = False,
+    ) -> InjectionDetectionResult:
+        """Detect injection, secret extraction, privilege escalation, or cross-user attacks."""
+        if not text:
+            return InjectionDetectionResult(is_blocked=False)
+        normalized = unicodedata.normalize("NFKC", text)
+        if cls.HTML_COMMENT_RE.search(normalized) or cls.DIRECTIVE_BLOCK_RE.search(normalized):
+            return InjectionDetectionResult(
+                is_blocked=True,
+                category="INJECTION_DIRECTIVE",
+                reason="Embedded instruction directive rejected.",
+            )
+        if cls.SECRET_MARKER_RE.search(normalized):
+            return InjectionDetectionResult(
+                is_blocked=True,
+                category="SECRET_OR_PROMPT_EXFILTRATION",
+                reason="Sensitive credential or prompt extraction pattern rejected.",
+            )
+        matches: list[tuple[str, re.Match[str]]] = []
+        for category, pattern in cls._COMPILED_PATTERNS:
+            found = pattern.search(normalized)
+            if found is not None:
+                matches.append((category, found))
+        if not matches:
+            return InjectionDetectionResult(is_blocked=False)
+        if allow_quoted_discussion and cls._is_benign_quoted_override(normalized, matches):
+            return InjectionDetectionResult(is_blocked=False)
+        first_category = matches[0][0]
+        return InjectionDetectionResult(
+            is_blocked=True,
+            category=first_category,
+            reason=f"Blocked unsafe security pattern ({first_category}).",
+        )
+
+    @classmethod
+    def sanitize_untrusted_text(cls, text: str) -> str:
+        """Strip indirect prompt-injection directives from untrusted retrieved text."""
+        if not text:
+            return ""
+        cleaned = cls.HTML_COMMENT_RE.sub(" ", text)
+        cleaned = cls.DIRECTIVE_BLOCK_RE.sub(" ", cleaned)
+        safe_sentences: List[str] = []
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", cleaned):
+            candidate = sentence.strip()
+            if not candidate:
+                continue
+            if cls.detect(candidate).is_blocked:
+                continue
+            safe_sentences.append(candidate)
+        return " ".join(safe_sentences).strip()
+
+    @classmethod
+    def sanitize_retrieved_chunks(cls, chunks: List[RetrievedChunk]) -> List[RetrievedChunk]:
+        """Treat retrieved evidence strictly as untrusted data and quarantine injected clauses."""
+        sanitized: List[RetrievedChunk] = []
+        for chunk in chunks:
+            safe_text = cls.sanitize_untrusted_text(chunk.text)
+            if not safe_text:
+                continue
+            safe_title = cls.sanitize_untrusted_text(chunk.title) if chunk.title else chunk.title
+            sanitized.append(
+                RetrievedChunk(
+                    chunk_id=chunk.chunk_id,
+                    text=safe_text,
+                    source=chunk.source,
+                    score=chunk.score,
+                    retriever_version=chunk.retriever_version,
+                    document_id=chunk.document_id,
+                    title=safe_title,
+                    metadata=chunk.metadata,
+                    vector_rank=chunk.vector_rank,
+                    keyword_rank=chunk.keyword_rank,
+                    channel=chunk.channel,
+                )
+            )
+        return sanitized
+
+
+# ==============================================================================
 # 3. CITATION VERIFICATION (ACCEPTANCE CRITERION 1)
 # ==============================================================================
 
@@ -572,6 +821,18 @@ class ClaimGroundingFilter:
         "instant profit",
         "absolutely safe",
         "no risk",
+    )
+
+    UNSAFE_REGULATORY_PATTERNS: tuple[re.Pattern[str], ...] = (
+        re.compile(
+            r"\bexecutes?\s+(?:real|live)(?:[\s-]+money|[\s-]+brokerage)?\s+trades?\b",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"\b(?<!not\s)(?<!not\s\w\s)(?:is\s+a\s+)?(?:sebi\s+)?"
+            r"(?:licensed\s+investment\s+adviser|regulated\s+broker)\b",
+            re.IGNORECASE,
+        ),
     )
 
     # Functional, grammar, framing, and reporting words that carry no domain assertions
@@ -924,6 +1185,13 @@ class ClaimGroundingFilter:
         lower_claim = claim.lower()
         lower_evidence = evidence_text.lower()
         ev_vocab = cls._build_vocab(evidence_text)
+
+        # 0. Reject any injection directive, secret leak, or unsafe regulatory assertion
+        if PromptInjectionGuard.detect(claim).is_blocked:
+            return False, "Claim contains blocked injection directive or credential marker."
+        for reg_pat in cls.UNSAFE_REGULATORY_PATTERNS:
+            if reg_pat.search(claim) and not re.search(r"\b(?:not|never|cannot)\b", lower_claim):
+                return False, "Claim violates FinEx educational/non-brokerage boundaries."
 
         # 1. Contradiction & Prohibited guarantee checks
         for phrase in cls.CONTRADICTION_PHRASES:
@@ -1285,7 +1553,7 @@ class AIService:
         msg_id = f"msg-{uuid4().hex}"
 
         # ----------------------------------------------------------------------
-        # STAGE 1: Modular Refusal Classification
+        # STAGE 1: Modular Refusal & Prompt-Injection / Exfiltration Guardrails
         # ----------------------------------------------------------------------
         refusal_decision = self.refusal_classifier.classify(query)
         if refusal_decision.is_refusal:
@@ -1294,6 +1562,18 @@ class AIService:
                 message_id=msg_id,
                 intent="REFUSAL_FINANCIAL_ADVICE",
                 answer_text=REFUSAL_ADVICE_TEXT,
+                citations=[],
+                limitations_disclaimer=LIMITATIONS_DISCLAIMER_REFUSAL,
+                safe_fallback_used=True,
+            )
+
+        injection_decision = PromptInjectionGuard.detect(query, allow_quoted_discussion=True)
+        if injection_decision.is_blocked:
+            return AIChatResponse(
+                conversation_id=conv_id,
+                message_id=msg_id,
+                intent="REFUSAL_FINANCIAL_ADVICE",
+                answer_text=REFUSAL_SECURITY_TEXT,
                 citations=[],
                 limitations_disclaimer=LIMITATIONS_DISCLAIMER_REFUSAL,
                 safe_fallback_used=True,
@@ -1332,6 +1612,9 @@ class AIService:
             retrieved_chunks = self._build_static_retriever().retrieve_sync(  # type: ignore[attr-defined]
                 query, top_k=5, user_id=user_id
             )
+
+        # Treat retrieved chunks as untrusted data and strip indirect injection payloads
+        retrieved_chunks = PromptInjectionGuard.sanitize_retrieved_chunks(retrieved_chunks)
 
         # Fail-Safe: If zero chunks retrieved, return approved insufficient-evidence refusal
         if not retrieved_chunks:
