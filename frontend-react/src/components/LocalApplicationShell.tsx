@@ -17,6 +17,7 @@ const links = [
   { path: '/risk', label: 'Risk profile' },
   { path: '/portfolio', label: 'Portfolio' },
   { path: '/market', label: 'Market Data' },
+  { path: '/news', label: 'News' },
   { path: '/watchlist', label: 'Watchlist' },
   { path: '/paper-trading', label: 'Paper Trading' },
   { path: '/suitability', label: 'Suitability' },
@@ -419,4 +420,3 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
     </div>
   );
 }
-
