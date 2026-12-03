@@ -36,6 +36,33 @@ PROHIBITED_PHRASES: tuple[str, ...] = (
 )
 
 
+DEFAULT_MAX_RAW_RESPONSE_CHARS = 262_144
+
+_CREDENTIAL_KEY_CORE = (
+    r"(?:[A-Za-z0-9_-]*[_-])?(?:"
+    r"pass(?:word|wd)|pwd|"
+    r"secret(?:[_-]?(?:key|token|value|id))?|"
+    r"private[_-]?key|api[_-]?key|access[_-]?key|signing[_-]?key|"
+    r"encryption[_-]?key|master[_-]?key|client[_-]?secret|jwt[_-]?secret|"
+    r"(?:access|refresh|auth|bearer|id|session|api|jwt)[_-]?token|"
+    r"(?:database|db|postgres(?:ql)?)[_-]?(?:url|dsn|uri)|"
+    r"connection[_-]?string|credentials?|x-goog-api-key"
+    r")"
+)
+CREDENTIAL_ASSIGNMENT_REGEX: re.Pattern[str] = re.compile(
+    rf"(?i)\b({_CREDENTIAL_KEY_CORE}\s*[:=]\s*)"
+    r"(?!\[REDACTED)"
+    r"(?:\"(?:\\.|[^\"\n])*\"|'(?:\\.|[^'\n])*'|[^\s,;]+)"
+)
+
+
+def redact_credential_assignments(text: str) -> str:
+    """Redact provider-agnostic credential key/value assignments while preserving key names."""
+    if not text:
+        return text
+    return CREDENTIAL_ASSIGNMENT_REGEX.sub(r"\1[REDACTED_SECRET]", text)
+
+
 def _compile_phrase(phrase: str) -> re.Pattern[str]:
     # Normalize hyphens so 'risk-free', 'risk - free', and 'risk free' match
     phrase = phrase.replace("-", " - ")
@@ -71,15 +98,50 @@ class SchemaValidator:
         return cleaned
 
     @classmethod
+    def parse_http_json_body(
+        cls,
+        response: Any,
+        *,
+        provider: str = "unknown",
+        max_chars: int = DEFAULT_MAX_RAW_RESPONSE_CHARS,
+    ) -> dict[str, Any]:
+        """Parse an HTTP response JSON object with size bounding and structured error mapping."""
+        raw_text = getattr(response, "text", None)
+        if isinstance(raw_text, str) and len(raw_text) > max_chars:
+            raise SchemaValidationError(
+                f"LLM HTTP response exceeded max allowed size ({max_chars} chars)",
+                provider=provider,
+            )
+        try:
+            data = response.json()
+        except Exception as exc:
+            raise SchemaValidationError(
+                f"Failed to parse HTTP response body as JSON: {exc}",
+                provider=provider,
+            ) from exc
+        if not isinstance(data, dict):
+            raise SchemaValidationError(
+                f"LLM HTTP response JSON must be an object, received {type(data).__name__}",
+                provider=provider,
+            )
+        return data
+
+    @classmethod
     def parse_and_validate(
         cls,
         raw_text_or_dict: str | dict[str, Any],
         schema_ref: str,
         *,
         provider: str = "unknown",
+        max_chars: int = DEFAULT_MAX_RAW_RESPONSE_CHARS,
     ) -> dict[str, Any]:
         """Parse raw text or dict, verify compliance guardrails, and validate against schema_ref."""
         if isinstance(raw_text_or_dict, str):
+            if len(raw_text_or_dict) > max_chars:
+                raise SchemaValidationError(
+                    f"LLM output exceeded max allowed size ({max_chars} chars)",
+                    provider=provider,
+                )
             cleaned = cls.clean_json_text(raw_text_or_dict)
             try:
                 data = json.loads(cleaned)
