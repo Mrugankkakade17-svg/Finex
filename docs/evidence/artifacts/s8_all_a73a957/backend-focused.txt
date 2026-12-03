@@ -1,0 +1,114 @@
+........................................................................ [ 27%]
+........................................................................ [ 55%]
+........................................................................ [ 83%]
+..........................................s                              [100%]
+============================== warnings summary ===============================
+.venv\Lib\site-packages\starlette\testclient.py:51
+  <worktree>\backend\.venv\Lib\site-packages\starlette\testclient.py:51: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
+
+app\routers\release_handover.py:35
+  <worktree>\backend\app\routers\release_handover.py:35: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    signed_at=datetime.utcnow(),
+
+app\routers\release_handover.py:47
+  <worktree>\backend\app\routers\release_handover.py:47: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    signed_at=datetime.utcnow(),
+
+app\main.py:182: 1 warning
+tests/integration/test_s1_s2_pilot_journey.py: 19 warnings
+tests/integration/test_cross_feature_contracts.py: 1 warning
+tests/security/test_s8_li01_auth_matrix.py: 2 warnings
+tests/integration/test_local_s3_foundation_atomicity.py: 7 warnings
+tests/contract/test_paper_api.py: 2 warnings
+tests/contract/test_watchlist_api.py: 4 warnings
+  <worktree>\backend\app\main.py:182: DeprecationWarning:
+          on_event is deprecated, use lifespan event handlers instead.
+
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+
+    @application.on_event("startup")
+
+.venv\Lib\site-packages\fastapi\applications.py:4495: 2 warnings
+tests/integration/test_s1_s2_pilot_journey.py: 38 warnings
+tests/integration/test_cross_feature_contracts.py: 2 warnings
+tests/security/test_s8_li01_auth_matrix.py: 4 warnings
+tests/integration/test_local_s3_foundation_atomicity.py: 14 warnings
+tests/contract/test_paper_api.py: 4 warnings
+tests/contract/test_watchlist_api.py: 8 warnings
+  <worktree>\backend\.venv\Lib\site-packages\fastapi\applications.py:4495: DeprecationWarning:
+          on_event is deprecated, use lifespan event handlers instead.
+
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+
+    return self.router.on_event(event_type)
+
+app\main.py:190: 1 warning
+tests/integration/test_s1_s2_pilot_journey.py: 19 warnings
+tests/integration/test_cross_feature_contracts.py: 1 warning
+tests/security/test_s8_li01_auth_matrix.py: 2 warnings
+tests/integration/test_local_s3_foundation_atomicity.py: 7 warnings
+tests/contract/test_paper_api.py: 2 warnings
+tests/contract/test_watchlist_api.py: 4 warnings
+  <worktree>\backend\app\main.py:190: DeprecationWarning:
+          on_event is deprecated, use lifespan event handlers instead.
+
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+
+    @application.on_event("shutdown")
+
+tests/integration/test_cross_feature_contracts.py: 2 warnings
+tests/security/test_s8_li01_auth_matrix.py: 10 warnings
+  <worktree>\backend\app\auth\jwt_handler.py:14: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    expire = datetime.utcnow() + (
+
+tests/security/test_s8_li01_auth_matrix.py::test_public_routes_allow_anonymous[GET /]
+  <worktree>\backend\.venv\Lib\site-packages\_pytest\unraisableexception.py:67: PytestUnraisableExceptionWarning: Exception ignored in: <function Connection.__del__ at 0x000001F3BC363880>
+
+  Traceback (most recent call last):
+    File "<worktree>\backend\.venv\Lib\site-packages\databricks\sql\client.py", line 463, in __del__
+      if self.open:
+         ^^^^^^^^^
+    File "<worktree>\backend\.venv\Lib\site-packages\databricks\sql\client.py", line 508, in open
+      return self.session.is_open
+             ^^^^^^^^^^^^
+  AttributeError: 'Connection' object has no attribute 'session'
+
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+    warnings.warn(pytest.PytestUnraisableExceptionWarning(msg))
+
+tests/security/test_s8_li01_auth_matrix.py: 502 warnings
+  <worktree>\backend\app\repositories\user_repository.py:41: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = datetime.utcnow()
+
+tests/security/test_s8_li01_auth_matrix.py::test_profile_mutations_are_user_scoped
+tests/security/test_s8_li01_auth_matrix.py::test_profile_mutations_are_user_scoped
+tests/security/test_s8_li01_auth_matrix.py::test_every_route_against_anonymous_user_a_user_b_and_admin[PUT /api/v1/users/me/profile]
+tests/security/test_s8_li01_auth_matrix.py::test_every_route_against_anonymous_user_a_user_b_and_admin[PUT /api/v1/users/me/profile]
+tests/security/test_s8_li01_auth_matrix.py::test_every_route_against_anonymous_user_a_user_b_and_admin[PUT /api/v1/users/me/profile]
+  <worktree>\backend\app\repositories\user_repository.py:155: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    user["updated_at"] = datetime.utcnow()
+
+tests/security/test_s8_li01_auth_matrix.py::test_admin_user_permitted_on_admin_routes[POST /api/v1/release/uat-signoffs]
+tests/security/test_s8_li01_auth_matrix.py::test_every_route_against_anonymous_user_a_user_b_and_admin[POST /api/v1/release/uat-signoffs]
+  <worktree>\backend\app\routers\release_handover.py:77: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    signed_at=datetime.utcnow(),
+
+tests/security/test_s8_li01_auth_matrix.py: 12 warnings
+  <worktree>\backend\.venv\Lib\site-packages\pydantic\main.py:253: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    validated_self = self.__pydantic_validator__.validate_python(data, self_instance=self)
+
+tests/security/test_s8_li01_auth_matrix.py::test_every_route_against_anonymous_user_a_user_b_and_admin[POST /api/v1/auth/register]
+tests/security/test_s8_li01_auth_matrix.py::test_every_route_against_anonymous_user_a_user_b_and_admin[POST /api/v1/auth/register]
+tests/security/test_s8_li01_auth_matrix.py::test_every_route_against_anonymous_user_a_user_b_and_admin[POST /api/v1/auth/register]
+tests/security/test_s8_li01_auth_matrix.py::test_every_route_against_anonymous_user_a_user_b_and_admin[POST /api/v1/auth/register]
+  <worktree>\backend\app\auth\jwt_handler.py:23: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    expire = datetime.utcnow() + timedelta(days=7)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+258 passed, 1 skipped, 685 warnings in 64.49s (0:01:04)
+FOCUSED_EXIT_CODE=0

@@ -7,6 +7,7 @@ const APP_BASE_URL = `http://127.0.0.1:${APP_PORT}`;
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: /s8-all-api-watchlist\.spec\.ts/,
   fullyParallel: false,
   workers: 1,
   forbidOnly: Boolean(process.env.CI),

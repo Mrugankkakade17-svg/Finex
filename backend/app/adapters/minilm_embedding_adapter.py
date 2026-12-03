@@ -169,6 +169,11 @@ class MiniLMEmbeddingAdapter(EmbeddingPort):
             return self._loaded_model
         except ImportError:
             pass
+        except TypeError as exc:
+            if "Pooling.__init__()" not in str(exc) or "word_embedding_dimension" not in str(exc):
+                raise EmbeddingModelLoadError(
+                    f"Failed to load SentenceTransformer model '{self._model_name}': {exc}"
+                ) from exc
         except Exception as exc:
             raise EmbeddingModelLoadError(
                 f"Failed to load SentenceTransformer model '{self._model_name}': {exc}"

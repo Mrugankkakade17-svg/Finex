@@ -1,0 +1,370 @@
+{
+  "startedAt": "2026-12-03T17:57:19.851Z",
+  "baseUrl": "http://127.0.0.1:3011",
+  "apiOrigin": "http://127.0.0.1:8010",
+  "cases": [
+    {
+      "id": "UAT-WEB-01",
+      "journey": "Local Auth Guard, Consent Decline/Accept, SQLite Draft Reload Resume & Dashboard (Live FastAPI)",
+      "status": "PASS",
+      "details": {
+        "unauthRedirectedTo": "/login",
+        "postReloadRedirectedTo": "/login",
+        "resumedDraftLabel": "Mitali UAT Learner A",
+        "dashboardHeading": "Welcome back, Mitali UAT Learner A",
+        "recentApiCalls": [
+          {
+            "method": "GET",
+            "path": "/api/v1/local-auth/me",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-onboarding/state",
+            "status": 200
+          },
+          {
+            "method": "POST",
+            "path": "/api/v1/local-onboarding/consent",
+            "status": 200
+          },
+          {
+            "method": "PUT",
+            "path": "/api/v1/local-onboarding/draft",
+            "status": 200
+          },
+          {
+            "method": "POST",
+            "path": "/api/v1/local-auth/mock-login",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-auth/me",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-onboarding/state",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-auth/me",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-onboarding/state",
+            "status": 200
+          },
+          {
+            "method": "POST",
+            "path": "/api/v1/local-onboarding/consent",
+            "status": 200
+          },
+          {
+            "method": "PUT",
+            "path": "/api/v1/local-onboarding/draft",
+            "status": 200
+          },
+          {
+            "method": "POST",
+            "path": "/api/v1/local-onboarding/complete",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-auth/me",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-onboarding/state",
+            "status": 200
+          }
+        ]
+      },
+      "screenshot": "web-01-dashboard.png"
+    },
+    {
+      "id": "UAT-WEB-02",
+      "journey": "Saved Risk Questionnaire, Draft & Immutable Assessment (Live FastAPI /api/v1/local-risk/*)",
+      "status": "PASS",
+      "details": {
+        "questionCount": 10,
+        "riskHeading": "Saved assessment · Conservative",
+        "historyVisible": true,
+        "apiCalls": [
+          {
+            "method": "GET",
+            "path": "/api/v1/local-auth/me",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-onboarding/state",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-risk/questionnaire",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-risk/draft",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-risk/assessments?limit=2",
+            "status": 200
+          },
+          {
+            "method": "PUT",
+            "path": "/api/v1/local-risk/draft",
+            "status": 200
+          },
+          {
+            "method": "POST",
+            "path": "/api/v1/local-risk/assessments",
+            "status": 200
+          }
+        ]
+      },
+      "screenshot": "web-02-risk.png"
+    },
+    {
+      "id": "UAT-WEB-03",
+      "journey": "Manual Portfolio CRUD & Holdings Valuation (Live FastAPI /api/v1/local-portfolios*)",
+      "status": "PASS",
+      "details": {
+        "portfolioCreated": "S8 UAT Core Portfolio",
+        "valuationRendered": true,
+        "apiCalls": [
+          {
+            "method": "GET",
+            "path": "/api/v1/local-auth/me",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-onboarding/state",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-portfolios",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-portfolios/instruments",
+            "status": 200
+          },
+          {
+            "method": "POST",
+            "path": "/api/v1/local-portfolios",
+            "status": 201
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-portfolios",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-portfolios/15b89da0-c031-405f-950b-bbda94b667e0",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-portfolios/15b89da0-c031-405f-950b-bbda94b667e0/holdings",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-portfolios/15b89da0-c031-405f-950b-bbda94b667e0/metrics",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-portfolios/15b89da0-c031-405f-950b-bbda94b667e0",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-portfolios/15b89da0-c031-405f-950b-bbda94b667e0/holdings",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-portfolios/15b89da0-c031-405f-950b-bbda94b667e0/metrics",
+            "status": 200
+          },
+          {
+            "method": "POST",
+            "path": "/api/v1/local-portfolios/15b89da0-c031-405f-950b-bbda94b667e0/holdings",
+            "status": 201
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-portfolios/15b89da0-c031-405f-950b-bbda94b667e0",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-portfolios/15b89da0-c031-405f-950b-bbda94b667e0/holdings",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-portfolios/15b89da0-c031-405f-950b-bbda94b667e0/metrics",
+            "status": 200
+          }
+        ]
+      },
+      "screenshot": "web-03-portfolio.png"
+    },
+    {
+      "id": "UAT-WEB-04",
+      "journey": "Market Search in API Mode against Live FastAPI (/api/v1/market/instruments)",
+      "status": "PASS",
+      "details": {
+        "appleVisible": true,
+        "textSnippet": "EXPLORE SECURITIESMarket SearchSearch supported securities across NSE, BSE, and US markets with honest data freshnessANALYTICAL · Live APISearchResultsAAPLApple Inc.NASDAQ · USDLatest Available QuoteSelect a security from the results to view its quote.finex* · Small steps. Big future energy. · Educational financial intelligence platform.",
+        "apiCalls": [
+          {
+            "method": "GET",
+            "path": "/api/v1/local-auth/me",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-onboarding/state",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/market/instruments?query=AAPL",
+            "status": 200
+          }
+        ]
+      },
+      "screenshot": "web-04-market.png"
+    },
+    {
+      "id": "UAT-WEB-05",
+      "journey": "Watchlist & Paper Trading in API Mode against Live FastAPI (Auth/Capability Integration Check)",
+      "status": "FAIL",
+      "details": {
+        "watchlistSnippet": "TRACK YOUR FAVORITESWatchlistANALYTICAL · Securities you're tracking, with the latest available freshness status Refresh Authorization header missingRetryfinex* · Small steps. Big future energy. · Educational financial intelligence platform.",
+        "watchlistCalls": [
+          {
+            "method": "GET",
+            "path": "/api/v1/local-auth/me",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-onboarding/state",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/watchlists",
+            "status": 401
+          }
+        ],
+        "paperSnippet": "GROW WITH CONFIDENCEPaper Trading SimulatorPractice market orders against eligible quotes with an append-only virtual USD ledgerSIMULATED · Virtual USDReload accountSIMULATEDPaper Trading — Simulated Environment OnlyAll cash balances, positions, fills, and ledger entries are simulated in virtual USD. No real money, brokerage routing, or licensed in",
+        "paperCalls": [
+          {
+            "method": "GET",
+            "path": "/api/v1/local-auth/me",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-onboarding/state",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/paper/account",
+            "status": 401
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/paper/orders?limit=20",
+            "status": 401
+          }
+        ]
+      },
+      "screenshot": "web-06-paper-trading.png"
+    },
+    {
+      "id": "UAT-WEB-06",
+      "journey": "Consent Withdrawal Re-lock & Two-User Isolation on Live FastAPI (learner-a vs learner-b)",
+      "status": "PASS",
+      "details": {
+        "withdrawnDashboardRedirect": "/onboarding",
+        "learnerBInitialLabel": "",
+        "learnerBPortfolioNoLearnerA": true,
+        "learnerBRiskHistoryEmpty": true
+      },
+      "screenshot": "web-07-isolation-learner-b.png"
+    },
+    {
+      "id": "UAT-WEB-07",
+      "journey": "Smart Alerts Integration & Post-Alerts Local SQLite Schema Impact (DEFECT-01 Verification)",
+      "status": "FAIL",
+      "details": {
+        "defectReproduced503": true,
+        "postAlertsTextSnippet": "Server check neededThe local application could not confirm the operation. Please retry.Retry server checkfinex* · Small steps. Big future energy. · Educational financial intelligence platform.",
+        "apiCalls": [
+          {
+            "method": "GET",
+            "path": "/api/v1/local-auth/me",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-onboarding/state",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/alerts/rules",
+            "status": 401
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/capabilities",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/alerts/notifications",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-auth/me",
+            "status": 503
+          }
+        ]
+      },
+      "screenshot": "web-08-post-alerts-503-defect.png"
+    }
+  ],
+  "consoleErrorsA": [
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+  ],
+  "pageErrorsA": [],
+  "finishedAt": "2026-12-03T17:58:03.193Z"
+}

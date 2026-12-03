@@ -125,7 +125,7 @@ test.describe('E2E 2: Alert rule to notification flow', () => {
     });
 
     await signInAndCompleteOnboarding(page, 'Alert E2E');
-    await page.getByRole('link', { name: 'Smart Alerts' }).click();
+    await page.getByRole('link', { name: 'Smart Alerts', exact: true }).click();
     await expect(page).toHaveURL(/\/alerts$/);
     await expect(page.getByTestId('alerts-notifications-empty')).toBeVisible();
 
@@ -159,10 +159,11 @@ test.describe('E2E 2: Alert rule to notification flow', () => {
 
     await page.reload();
     await signInAndCompleteOnboarding(page, 'Alert E2E');
-    await page.getByRole('link', { name: 'Smart Alerts' }).click();
+    await page.getByRole('link', { name: 'Smart Alerts', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'AAPL price threshold reached' })).toBeVisible();
     await expect(page.getByTestId('alerts-unread-count')).toHaveText('0 unread');
     await expect(page.getByRole('button', { name: 'Mark Read' })).toHaveCount(0);
   });
 });
+
 
