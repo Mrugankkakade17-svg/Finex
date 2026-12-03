@@ -17,12 +17,12 @@ const links = [
   { path: '/risk', label: 'Risk profile' },
   { path: '/portfolio', label: 'Portfolio' },
   { path: '/market', label: 'Market Data' },
-  { path: '/news', label: 'News' },
   { path: '/watchlist', label: 'Watchlist' },
   { path: '/paper-trading', label: 'Paper Trading' },
   { path: '/suitability', label: 'Suitability' },
   { path: '/digital-twin', label: 'Digital Twin' },
   { path: '/goals', label: 'Goal Planning' },
+  { path: '/retirement', label: 'Retirement Planning' },
   { path: '/spending', label: 'Spending Trends' },
   { path: '/scam-check', label: 'Scam Check' },
   { path: '/learning', label: 'Learning Hub' },
@@ -419,3 +419,4 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
     </div>
   );
 }
+
