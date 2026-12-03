@@ -197,6 +197,15 @@ async def test_portfolio_goal_and_watchlist_apis_isolate_jwt_users_in_postgres(
     headers_b = {
         "Authorization": f"Bearer {create_access_token({'sub': user_b, 'user_id': user_b})}"
     }
+    async with postgres_db.begin() as connection:
+        for user_id in (user_a, user_b):
+            await connection.execute(
+                text(
+                    "INSERT INTO finex.users(user_id,email,password_hash,name) "
+                    "VALUES(:user_id,:email,'test-hash','S8 domain isolation test')"
+                ),
+                {"user_id": user_id, "email": f"{user_id}@s8-domains.test"},
+            )
 
     with TestClient(application) as client:
         portfolio = client.post(
