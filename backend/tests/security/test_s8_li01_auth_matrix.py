@@ -761,6 +761,8 @@ PUBLIC_ROUTE_KEYS: set[RouteKey] = {
     ("GET", "/api/v1/market/instruments"),
     ("GET", "/api/v1/market/instruments/{symbol}/ohlcv"),
     ("GET", "/api/v1/market/calendar/{exchange}"),
+    ("GET", "/api/v1/news"),
+    ("GET", "/api/v1/news/tickers/{ticker}/sentiment"),
     ("POST", "/api/v1/suitability/allocation"),
     ("GET", "/api/v1/suitability/allocation/{risk_category}"),
     ("GET", "/openapi.json"),
@@ -1581,6 +1583,14 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
 
     expected_success = _success_status(operation)
     expected_public_errors = {
+        ("GET", "/api/v1/news"): {
+            status.HTTP_200_OK,
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+        },
+        ("GET", "/api/v1/news/tickers/{ticker}/sentiment"): {
+            status.HTTP_200_OK,
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+        },
         ("POST", "/api/v1/auth/login"): {status.HTTP_401_UNAUTHORIZED},
         ("POST", "/api/v1/auth/refresh"): {
             status.HTTP_401_UNAUTHORIZED,
