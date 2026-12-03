@@ -1,0 +1,10 @@
+package,severity,affected_range,is_direct,installed_nodes,advisory,url,title
+cross-spawn,critical,7.0.0 - 7.0.6,False,node_modules/cross-spawn,1250823,https://github.com/advisories/GHSA-ghv9-86vm-4v8m,cross-spawn: Command injection on Windows when spawning batch files
+proxy-addr,critical,1.1.0 - 2.0.7,False,node_modules/proxy-addr,1241210,https://github.com/advisories/GHSA-jqcg-44mw-7w3h,proxy-addr vulnerable to IP spoofing via IPv4-mapped IPv6 trust subnet
+shell-quote,critical,1.8.4 - 1.10.0,False,node_modules/shell-quote,1241332,https://github.com/advisories/GHSA-pqg4-j6r4-53mv,shell-quote: `quote()` command injection via a line terminator in a token after a `{ comment }` token
+websocket-driver,critical,<=0.8.1,False,node_modules/websocket-driver,1251024,https://github.com/advisories/GHSA-c4gv-fww2-jp3r,websocket-driver: Denial of service triggered by malformed Sec-WebSocket-Key1 header
+websocket-driver,critical,<=0.8.1,False,node_modules/websocket-driver,1251025,https://github.com/advisories/GHSA-v36f-rjg3-3v46,websocket-driver: Message corruption and denial of service triggered by crafted client message
+websocket-driver,critical,<=0.8.1,False,node_modules/websocket-driver,1251026,https://github.com/advisories/GHSA-9g4r-f5gq-qjrr,websocket-driver: Denial of service triggered by client sending a single pong frame
+websocket-driver,critical,<=0.8.1,False,node_modules/websocket-driver,1251046,https://github.com/advisories/GHSA-7487-9gcw-9w8w,websocket-driver: Memory exhaustion triggered by buffering of zero-length fragmented frames
+websocket-driver,critical,<=0.8.1,False,node_modules/websocket-driver,1251047,https://github.com/advisories/GHSA-v674-7268-hvqh,websocket-driver: Memory exhaustion triggered by buffering of data received after socket is closed
+websocket-driver,critical,<=0.8.1,False,node_modules/websocket-driver,1251349,https://github.com/advisories/GHSA-j7r2-xppq-m353,websocket-driver: Memory exhaustion triggered by small fragment frames holding long-lived references to TCP reads

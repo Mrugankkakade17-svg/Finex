@@ -323,6 +323,18 @@ def test_foreign_object_with_sqlite_like_prefix_is_not_hidden_by_system_filter(
     assert not path.with_name(path.name + "-wal").exists()
 
 
+def test_known_sibling_repository_tables_are_allowed(tmp_path: Path) -> None:
+    path = tmp_path / "shared-local.sqlite3"
+    with SQLiteLocalApplicationStore(path).transaction():
+        pass
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("CREATE TABLE goals(goal_id TEXT PRIMARY KEY)")
+        connection.execute("CREATE INDEX ix_goals_user_id ON goals(goal_id)")
+        connection.commit()
+    with SQLiteLocalApplicationStore(path).transaction() as transaction:
+        assert transaction.get_session("missing") is None
+
+
 @pytest.mark.parametrize("store_class", [SQLiteLocalApplicationStore, SQLiteLocalRiskStore])
 @pytest.mark.parametrize(
     "target,replacement",

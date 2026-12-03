@@ -18,6 +18,7 @@ import { WatchlistPage } from './pages/WatchlistPage';
 import { PaperTradingPage } from './pages/PaperTradingPage';
 import { GoalsPage } from './pages/GoalsPage';
 import { SpendingPage } from './pages/SpendingPage';
+import { ScamCheckPage } from './pages/ScamCheckPage';
 import { LearningPage } from './pages/LearningPage';
 import { QuizPage } from './pages/QuizPage';
 import { ChatPage } from './pages/ChatPage';
@@ -113,6 +114,14 @@ function AppContent() {
         }
       />
       <Route
+        path="/scam-check"
+        element={
+          <LocalApplicationGuard>
+            <ScamCheckPage />
+          </LocalApplicationGuard>
+        }
+      />
+      <Route
         path="/learning"
         element={
           <LocalApplicationGuard>
@@ -190,7 +199,7 @@ function AppContent() {
 function AppRoutes({ client }: { client?: LocalApplicationClient }) {
   return (
     <LocalSessionProvider client={client}>
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <BrowserRouter>
         <AppContent />
       </BrowserRouter>
     </LocalSessionProvider>
