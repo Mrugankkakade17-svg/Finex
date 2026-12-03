@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,11 @@ class Sample:
     elapsed_ms: float
     status_code: int | None
     error_type: str | None = None
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def percentile(values: list[float], fraction: float) -> float | None:
@@ -84,9 +89,10 @@ def summarize(samples: list[Sample], elapsed_seconds: float) -> dict[str, Any]:
 
 def _request_once(url: str, headers: dict[str, str], timeout_seconds: float) -> Sample:
     request = Request(url, headers=headers, method="GET")
+    opener = build_opener(_NoRedirectHandler)
     start = time.perf_counter()
     try:
-        with urlopen(request, timeout=timeout_seconds) as response:
+        with opener.open(request, timeout=timeout_seconds) as response:
             while response.read(64 * 1024):
                 pass
             status_code = response.status

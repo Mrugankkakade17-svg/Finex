@@ -31,7 +31,10 @@ from app.adapters.llm.hosted_adapter import (
     DEFAULT_TIMEOUT_SECONDS,
     HostedLLMAdapter,
 )
-from app.adapters.llm.schema_validator import SchemaValidator
+from app.adapters.llm.schema_validator import (
+    SchemaValidator,
+    redact_credential_assignments,
+)
 from app.ports.llm_provider import LLMProvider, LLMRequest, LLMResponse
 
 logger = logging.getLogger(__name__)
@@ -74,10 +77,10 @@ class GroqLLMAdapter(LLMProvider):
         return httpx.AsyncClient(timeout=timeout)
 
     def _sanitize_error_message(self, message: str) -> str:
-        """Ensure API key is never exposed in error messages or logs."""
+        """Ensure API key and credential assignments are never exposed in error messages or logs."""
         if self.api_key and self.api_key in message:
-            return message.replace(self.api_key, "[REDACTED_GROQ_KEY]")
-        return message
+            message = message.replace(self.api_key, "[REDACTED_GROQ_KEY]")
+        return redact_credential_assignments(message)
 
     def _build_prompts(self, request: LLMRequest) -> tuple[str, str]:
         system_prompt = (
@@ -229,18 +232,22 @@ class GroqLLMAdapter(LLMProvider):
                 provider="groq",
             )
 
-        data = resp.json()
+        data = SchemaValidator.parse_http_json_body(resp, provider="groq")
         try:
             choices = data.get("choices", [])
-            if not choices:
+            if not isinstance(choices, list) or not choices:
                 raise SchemaValidationError("Groq response contained no choices", provider="groq")
-            content = choices[0].get("message", {}).get("content", "")
+            first_choice = choices[0]
+            if not isinstance(first_choice, dict):
+                raise SchemaValidationError("Groq choice entry must be an object", provider="groq")
+            msg_obj = first_choice.get("message")
+            content = msg_obj.get("content", "") if isinstance(msg_obj, dict) else ""
             if not content or not str(content).strip():
                 raise SchemaValidationError(
                     "Groq response contained empty message content", provider="groq"
                 )
-            return content
-        except (KeyError, IndexError) as exc:
+            return str(content)
+        except (KeyError, IndexError, AttributeError, TypeError) as exc:
             raise SchemaValidationError(
                 f"Unexpected Groq response structure: {exc}",
                 provider="groq",

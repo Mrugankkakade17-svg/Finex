@@ -45,3 +45,15 @@ test('mobile navigation exposes its state and closes after selecting a route', (
   fireEvent.click(screen.getByRole('link', { name: 'Onboarding' }));
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
+
+test('AppShell navigation exposes /scam-check route link', () => {
+  render(
+    <MemoryRouter initialEntries={['/dashboard']}>
+      <AppShell>
+        <p>Workspace</p>
+      </AppShell>
+    </MemoryRouter>,
+  );
+  const scamLink = screen.getByRole('link', { name: 'Scam Check' });
+  expect(scamLink).toHaveAttribute('href', '/scam-check');
+});

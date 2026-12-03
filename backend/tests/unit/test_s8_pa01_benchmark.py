@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from s8_pa01_benchmark import Sample, _parse_args, _targets, percentile, summarize
+from s8_pa01_benchmark import Sample, _parse_args, _request_once, _targets, percentile, summarize
 
 
 def test_percentile_uses_nearest_rank_and_handles_empty_samples() -> None:
@@ -140,3 +142,49 @@ def test_unauthenticated_benchmark_allows_http_non_loopback(
     )
 
     assert _parse_args().base_url == "http://api.example.com"
+
+
+def test_authenticated_request_does_not_forward_authorization_on_redirect() -> None:
+    forwarded_authorization: list[str | None] = []
+
+    class CaptureHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            forwarded_authorization.append(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, _format: str, *args: object) -> None:
+            return
+
+    target_server = ThreadingHTTPServer(("127.0.0.1", 0), CaptureHandler)
+
+    class RedirectHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{target_server.server_port}/capture")
+            self.end_headers()
+
+        def log_message(self, _format: str, *args: object) -> None:
+            return
+
+    redirect_server = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+    target_thread = threading.Thread(target=target_server.serve_forever, daemon=True)
+    redirect_thread = threading.Thread(target=redirect_server.serve_forever, daemon=True)
+    target_thread.start()
+    redirect_thread.start()
+    try:
+        sample = _request_once(
+            f"http://127.0.0.1:{redirect_server.server_port}/redirect",
+            {"Authorization": "Bearer redirect-test-token"},
+            timeout_seconds=2,
+        )
+    finally:
+        redirect_server.shutdown()
+        target_server.shutdown()
+        redirect_server.server_close()
+        target_server.server_close()
+        redirect_thread.join(timeout=2)
+        target_thread.join(timeout=2)
+
+    assert sample.status_code == 302
+    assert forwarded_authorization == []
