@@ -1977,7 +1977,7 @@ export const RetirementPage: React.FC<RetirementPageProps> = ({
                 <input
                   id="ret-desired-income"
                   type="number"
-                  min={1}
+                  min={0}
                   step="100"
                   className="fx-input"
                   value={

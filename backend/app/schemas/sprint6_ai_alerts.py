@@ -1,8 +1,8 @@
 """Schemas for Sprint 6: Grounded AI Learning Assistant, Feedback, and Smart Alert Rules."""
 
-from typing import List, Literal, Optional
+from typing import Any, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 IntentType = Literal[
     "CONCEPT_EDUCATION",
@@ -62,6 +62,66 @@ class AlertRuleCreate(BaseModel):
         ),
     )
     cooldown_minutes: int = Field(default=60, ge=5, le=1440)
+
+
+class AlertRulePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rule_name: Optional[str] = Field(default=None, min_length=2, max_length=80)
+    condition_type: Optional[
+        Literal["PRICE_THRESHOLD", "PCT_CHANGE", "CONCENTRATION_LIMIT", "GOAL_OFF_TRACK"]
+    ] = None
+    target_symbol_or_goal: Optional[str] = Field(default=None, min_length=1, max_length=40)
+    comparison_operator: Optional[Literal["GT", "LT", "GTE", "LTE", "EQ"]] = None
+    threshold_value: Optional[float] = None
+    cooldown_minutes: Optional[int] = Field(default=None, ge=5, le=1440)
+    is_active: Optional[bool] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_patch(cls, values: object) -> object:
+        if not isinstance(values, dict):
+            return values
+        if not values:
+            raise ValueError("At least one alert rule field must be provided")
+        if any(value is None for value in values.values()):
+            raise ValueError("Alert rule fields cannot be null")
+        return values
+
+
+class NotificationPreferencesPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    in_app_enabled: Optional[bool] = None
+    push_enabled: Optional[bool] = None
+    email_enabled: Optional[bool] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_patch(cls, values: object) -> object:
+        if not isinstance(values, dict):
+            return values
+        if not values:
+            raise ValueError("At least one notification preference must be provided")
+        if any(value is None for value in values.values()):
+            raise ValueError("Notification preferences cannot be null")
+        return values
+
+
+class NotificationPreferences(BaseModel):
+    in_app_enabled: bool = True
+    push_enabled: bool = False
+    email_enabled: bool = False
+    updated_at: str
+
+
+class AlertEvent(BaseModel):
+    event_id: str
+    rule_id: str
+    dedupe_key: str
+    event_type: Literal["price", "drift", "goal", "streak"]
+    payload: dict[str, Any]
+    created_at: str
 
 
 class AlertRule(BaseModel):

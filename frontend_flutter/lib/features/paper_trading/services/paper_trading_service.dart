@@ -20,12 +20,19 @@ class PaperTradingException implements Exception {
 }
 
 class PaperTradingService {
+  static final Uri _defaultBaseUri = Uri.parse(
+    const String.fromEnvironment(
+      'FINEX_API_BASE_URL',
+      defaultValue: 'http://127.0.0.1:8000',
+    ),
+  );
+
   final Uri baseUri;
   final http.Client _client;
   final Future<String?> Function()? tokenProvider;
 
   PaperTradingService({Uri? baseUri, http.Client? client, this.tokenProvider})
-    : baseUri = baseUri ?? Uri.parse('http://127.0.0.1:8000'),
+    : baseUri = baseUri ?? _defaultBaseUri,
       _client = client ?? http.Client();
 
   Future<Map<String, String>> _headers() async {

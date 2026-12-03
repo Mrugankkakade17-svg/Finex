@@ -142,6 +142,15 @@ class DeterministicFallbackAdapter(LLMProvider):
                 )
             )
 
+        if primary_chunk_text:
+            return {
+                "intent": "CONCEPT_EDUCATION",
+                "answer_text": primary_chunk_text,
+                "citations": citations,
+                "limitations_disclaimer": OUTAGE_DISCLAIMER,
+                "safe_fallback_used": True,
+            }
+
         return {
             "intent": "CONCEPT_EDUCATION",
             "answer_text": f"Educational overview regarding {topic}: {explanation}",

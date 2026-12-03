@@ -155,8 +155,8 @@ def _resolve_local_session(request: Request, token: str) -> Principal:
     clock = getattr(state, "local_clock", None) if state else None
 
     if store is None:
-        from app.adapters.sqlite_local_application_store import SQLiteLocalApplicationStore
         from app.config.settings import get_settings
+        from app.ports.adapters.sqlite_local_application import SQLiteLocalApplicationStore
 
         settings = getattr(state, "settings", None) if state else None
         if settings is None:

@@ -1,8 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X, Moon, Sun } from 'lucide-react';
+import { Bell, Menu, X, Moon, Sun } from 'lucide-react';
 import { useLocalSession } from '../context/LocalSessionContext';
 import { useAuth } from '../context/AuthContext';
+import {
+  getActivePlatformBearerToken,
+  getLatestUnreadNotificationCount,
+  platformApi,
+  subscribeUnreadNotificationCount,
+} from '../services/platformApi';
 import './LocalApplication.css';
 
 const links = [
@@ -11,12 +17,15 @@ const links = [
   { path: '/risk', label: 'Risk profile' },
   { path: '/portfolio', label: 'Portfolio' },
   { path: '/market', label: 'Market Data' },
+  { path: '/news', label: 'News' },
   { path: '/watchlist', label: 'Watchlist' },
   { path: '/paper-trading', label: 'Paper Trading' },
   { path: '/suitability', label: 'Suitability' },
   { path: '/digital-twin', label: 'Digital Twin' },
   { path: '/goals', label: 'Goal Planning' },
+  { path: '/retirement', label: 'Retirement Planning' },
   { path: '/spending', label: 'Spending Trends' },
+  { path: '/scam-check', label: 'Scam Check' },
   { path: '/learning', label: 'Learning Hub' },
   { path: '/chat', label: 'AI Assistant' },
   { path: '/alerts', label: 'Smart Alerts' },
@@ -52,17 +61,68 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const lastLocationKeyRef = useRef(location.key);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     if (isTestEnv) return false;
     return localStorage.getItem('finex_dark_mode') === 'true';
   });
+  const [unreadAlertsCount, setUnreadAlertsCount] = useState<number | null>(() =>
+    getLatestUnreadNotificationCount()
+  );
 
   const pilot = location.pathname.startsWith('/pilot/');
   const theme = darkMode ? 'dark' : 'light';
+  const customAuthActive = !isTestEnv && isAuthenticated && authUser?.displayName;
+  const hasAuthenticatedSession = Boolean(session.user || customAuthActive);
+  const onboardingReady = Boolean(customAuthActive || session.onboarding?.onboarding_completed);
+
+  useEffect(() => {
+    setUnreadAlertsCount(getLatestUnreadNotificationCount());
+    return subscribeUnreadNotificationCount(setUnreadAlertsCount);
+  }, []);
+
+  useEffect(() => {
+    if (!hasAuthenticatedSession) {
+      setUnreadAlertsCount(null);
+      return;
+    }
+    if (
+      isTestEnv ||
+      session.busy ||
+      !onboardingReady ||
+      location.pathname === '/login' ||
+      location.pathname === '/onboarding' ||
+      location.pathname === '/alerts' ||
+      !getActivePlatformBearerToken()
+    ) {
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void platformApi.listNotifications(controller.signal).catch(() => {
+        // Keep shell navigation resilient if alerts capability is unmounted or unauthenticated.
+      });
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    hasAuthenticatedSession,
+    onboardingReady,
+    session.busy,
+    session.user?.id,
+    session.sessionEpoch,
+    location.pathname,
+  ]);
 
   useEffect(() => {
     setMenuOpen(false);
-    document.querySelector<HTMLElement>('#local-main h1, #local-main h2')?.focus();
+    if (lastLocationKeyRef.current !== location.key) {
+      mainRef.current?.focus();
+    }
+    lastLocationKeyRef.current = location.key;
   }, [location.key]);
 
   useEffect(() => {
@@ -72,7 +132,6 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
     }
   }, [darkMode, theme]);
 
-  const customAuthActive = !isTestEnv && isAuthenticated && authUser?.displayName;
   const activeUserName =
     session.onboarding?.draft?.display_name?.trim() ||
     (customAuthActive ? authUser?.displayName : null) ||
@@ -151,6 +210,33 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
             <span>Dark Mode</span>
           </button>
 
+          {hasAuthenticatedSession && (
+            <Link
+              to="/alerts"
+              data-testid="nav-notification-indicator"
+              className={`local-alert-indicator${
+                unreadAlertsCount !== null && unreadAlertsCount > 0
+                  ? ' local-alert-indicator--unread'
+                  : ''
+              }`}
+              aria-label={
+                unreadAlertsCount !== null && unreadAlertsCount > 0
+                  ? `Notification indicator: ${unreadAlertsCount} unread`
+                  : 'Notification indicator'
+              }
+            >
+              <Bell size={16} aria-hidden="true" />
+              {unreadAlertsCount !== null && unreadAlertsCount > 0 ? (
+                <>
+                  <span className="local-alert-indicator__dot" aria-hidden="true" />
+                  <span className="local-alert-indicator__count">{unreadAlertsCount}</span>
+                </>
+              ) : (
+                <span>Alerts</span>
+              )}
+            </Link>
+          )}
+
           {session.user && (
             <span data-testid="local-persona" className="local-user-pill">
               {activeUserName
@@ -222,7 +308,7 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
       </header>
 
       {(location.pathname === '/login' || location.pathname === '/dashboard') && (
-        <div className="gme-hero" aria-hidden="true">
+        <div className="gme-hero">
           <div className="gme-hero__inner">
             <div className="gme-hero__content">
               <p className="gme-hero__eyebrow">YOUR MONEY, IN YOUR ORBIT</p>
@@ -236,21 +322,17 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
                 {activeUserName ? ` Welcome back, ${activeUserName}!` : ''}
               </p>
               <div className="gme-hero__cta-row">
-                <span
-                  className="gme-hero__cta"
-                  onClick={() => navigate('/goals')}
-                  style={{ cursor: 'pointer' }}
-                >
+                <Link className="gme-hero__cta" to="/goals">
                   <span>Build your money rhythm</span>
                   <span className="gme-hero__cta-arrow">↗</span>
-                </span>
+                </Link>
               </div>
             </div>
 
-            <div className="gme-hero__visual">
+            <div className="gme-hero__visual" aria-hidden="true">
               <div className="gme-shape-lime" />
               <div className="gme-shape-violet" />
-              <div className="gme-savings-card" onClick={() => navigate('/goals')}>
+              <div className="gme-savings-card">
                 <div className="gme-savings-card__label">
                   <span>NEXT GOAL</span>
                   <span className="gme-savings-card__gain">+4.2%</span>
@@ -292,7 +374,19 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
                 }
               >
                 <span>{link.label}</span>
-                <span className="local-nav-dot" aria-hidden="true" />
+                {link.path === '/alerts' &&
+                unreadAlertsCount !== null &&
+                unreadAlertsCount > 0 ? (
+                  <span
+                    className="local-nav-badge"
+                    data-testid="sidebar-alerts-unread-badge"
+                    aria-label={`${unreadAlertsCount} unread`}
+                  >
+                    {unreadAlertsCount}
+                  </span>
+                ) : (
+                  <span className="local-nav-dot" aria-hidden="true" />
+                )}
               </NavLink>
             ))}
           </nav>
@@ -307,7 +401,7 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
           </nav>
         </aside>
 
-        <main id="local-main" tabIndex={-1} className="local-main">
+        <main ref={mainRef} id="local-main" tabIndex={-1} className="local-main">
           {session.errorOperation === 'logout' && (
             <div className="local-error" role="alert">
               <strong>Sign-out was not confirmed.</strong> Your session and unsaved input are

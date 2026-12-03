@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.jobs.evaluate_alerts import DatabaseAlertEventWriter, run_alert_evaluation
+from app.repositories.alert_repository import AlertRepository
 from app.schemas.sprint6_ai_alerts import AlertRule
 from app.services.alert_service import AlertEvent, AlertService, AlertSignal, condition_matches
 
@@ -211,6 +212,9 @@ def test_sqlite_event_writer_enforces_idempotency(tmp_path):
         payload={"symbol": "AAPL"},
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
     )
+    repository = AlertRepository(writer.settings.local_db_path)
+    repository.settings = writer.settings
+    repository.create_rule("user-a", _rule(rule_id="rule-1"))
 
     assert writer.insert_once(event) is True
     assert writer.insert_once(event) is False
@@ -431,6 +435,9 @@ def test_sqlite_event_writer_get_last_event_time(tmp_path):
         payload={"symbol": "AAPL"},
         created_at=t1,
     )
+    repository = AlertRepository(writer.settings.local_db_path)
+    repository.settings = writer.settings
+    repository.create_rule("user-a", _rule(rule_id="rule-1"))
     assert writer.insert_once(event1) is True
 
     last_time = writer.get_last_event_time("user-a", "rule-1")

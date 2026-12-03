@@ -188,6 +188,7 @@ SIBLING_APP_OBJECTS: dict[str, str] = {
     "ai_conversations": "table",
     "ai_feedback": "table",
     "alert_events": "table",
+    "alert_preferences": "table",
     "alert_rules": "table",
     "alerts": "table",
     "goal_contributions": "table",
@@ -196,6 +197,8 @@ SIBLING_APP_OBJECTS: dict[str, str] = {
     "ix_ai_conversation_messages_order": "index",
     "ix_ai_conversations_user_updated": "index",
     "ix_ai_feedback_user_created": "index",
+    "ix_alert_events_user_created_at": "index",
+    "ix_alert_events_user_rule_created_at": "index",
     "ix_alerts_user_created_at": "index",
     "ix_alerts_user_is_read": "index",
     "ix_goal_contributions_user_goal_date": "index",
@@ -236,6 +239,10 @@ def inspect_schema(connection: sqlite3.Connection) -> int:
             raise LocalStoreUnavailable()
         objects[name] = (kind, _tokens(statement))
     if not objects:
+        return 0
+    if "schema_metadata" not in objects and all(
+        SIBLING_APP_OBJECTS.get(name) == kind for name, (kind, _tokens_val) in objects.items()
+    ):
         return 0
     if objects.get("schema_metadata") != EXPECTED_S1_OBJECTS["schema_metadata"]:
         raise LocalStoreUnavailable()

@@ -123,9 +123,9 @@ class TestGoogleAuthService:
             service.verify_google_identity(req)
 
     def test_verify_google_identity_unverified_email_in_jwt_claims_rejected(self):
+        import jwt
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import rsa
-        from jose import jwk, jwt
 
         from app.ports.adapters.google_oauth_verifier import google_jwks_client
 
@@ -136,11 +136,8 @@ class TestGoogleAuthService:
             format=serialization.PrivateFormat.PKCS8,
             encryption_algorithm=serialization.NoEncryption(),
         ).decode("utf-8")
-        priv_jwk = jwk.RSAKey(algorithm="RS256", key=priv_key)
-        pub_dict = {
-            k: v for k, v in priv_jwk.to_dict().items() if k in ("kty", "alg", "use", "n", "e")
-        }
-        pub_dict["kid"] = "test-kid-unverified"
+        pub_dict = jwt.algorithms.RSAAlgorithm.to_jwk(priv_key.public_key(), as_dict=True)
+        pub_dict.update({"alg": "RS256", "use": "sig", "kid": "test-kid-unverified"})
         google_jwks_client.add_key_override("test-kid-unverified", pub_dict)
 
         unverified_token = jwt.encode(
@@ -163,9 +160,9 @@ class TestGoogleAuthService:
         assert exc_info.value.error_code == "UNVERIFIED_GOOGLE_EMAIL"
 
     def test_verify_google_identity_expired_jwt_rejected(self):
+        import jwt
         from cryptography.hazmat.primitives import serialization
         from cryptography.hazmat.primitives.asymmetric import rsa
-        from jose import jwk, jwt
 
         from app.ports.adapters.google_oauth_verifier import google_jwks_client
 
@@ -176,11 +173,8 @@ class TestGoogleAuthService:
             format=serialization.PrivateFormat.PKCS8,
             encryption_algorithm=serialization.NoEncryption(),
         ).decode("utf-8")
-        priv_jwk = jwk.RSAKey(algorithm="RS256", key=priv_key)
-        pub_dict = {
-            k: v for k, v in priv_jwk.to_dict().items() if k in ("kty", "alg", "use", "n", "e")
-        }
-        pub_dict["kid"] = "test-kid-expired"
+        pub_dict = jwt.algorithms.RSAAlgorithm.to_jwk(priv_key.public_key(), as_dict=True)
+        pub_dict.update({"alg": "RS256", "use": "sig", "kid": "test-kid-expired"})
         google_jwks_client.add_key_override("test-kid-expired", pub_dict)
 
         expired_token = jwt.encode(

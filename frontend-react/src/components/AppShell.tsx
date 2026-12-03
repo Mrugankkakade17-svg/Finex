@@ -1,6 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import {
+  getLatestUnreadNotificationCount,
+  subscribeUnreadNotificationCount,
+} from '../services/platformApi';
 import './AppShell.css';
 import {
   LayoutDashboard,
@@ -14,7 +18,9 @@ import {
   LogOut,
   LogIn,
   ShieldCheck,
+  ShieldAlert,
   Menu,
+  Newspaper,
   X,
   Sparkles,
   Search,
@@ -30,18 +36,28 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [unreadAlertsCount, setUnreadAlertsCount] = useState<number | null>(() =>
+    getLatestUnreadNotificationCount()
+  );
   const isPilot = ['/consent', '/onboarding', '/risk'].includes(location.pathname);
+
+  useEffect(() => {
+    setUnreadAlertsCount(getLatestUnreadNotificationCount());
+    return subscribeUnreadNotificationCount(setUnreadAlertsCount);
+  }, []);
 
   const navItems = [
     { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { path: '/portfolio', label: 'Portfolio', icon: PieChart },
     { path: '/market', label: 'Market', icon: Search },
+    { path: '/news', label: 'News', icon: Newspaper },
     { path: '/watchlist', label: 'Watchlist', icon: Star },
     { path: '/chat', label: 'AI Assistant', icon: Bot },
     { path: '/paper-trading', label: 'Paper Trading', icon: TrendingUp },
     { path: '/alerts', label: 'Smart Alerts', icon: Bell },
     { path: '/goals', label: 'Goals', icon: Target },
     { path: '/spending', label: 'Spending', icon: CreditCard },
+    { path: '/scam-check', label: 'Scam Check', icon: ShieldAlert },
     { path: '/onboarding', label: 'Onboarding', icon: UserCheck },
     { path: '/risk', label: 'Educational Risk', icon: ShieldCheck },
   ];
@@ -155,7 +171,18 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 }}
               >
                 <Icon size={18} color={isActive ? '#E6ED73' : '#496368'} />
-                <span>{item.label}</span>
+                <span style={{ flex: 1 }}>{item.label}</span>
+                {item.path === '/alerts' &&
+                  unreadAlertsCount !== null &&
+                  unreadAlertsCount > 0 && (
+                    <span
+                      className="badge badge-info"
+                      data-testid="appshell-alerts-unread-badge"
+                      style={{ fontSize: '0.7rem', padding: '2px 7px' }}
+                    >
+                      {unreadAlertsCount}
+                    </span>
+                  )}
               </NavLink>
             );
           })}

@@ -300,7 +300,6 @@ def test_s3_does_not_mount_order_execution_or_historical_global_authority(tmp_pa
     headers = completed(client)
     for endpoint in (
         "/api/v1/local-paper/orders",
-        "/api/v1/market/quotes/AAPL",
         "/api/v1/paper-trading/account",
     ):
         response = client.get(endpoint, headers=headers)

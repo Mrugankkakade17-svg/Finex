@@ -21,6 +21,8 @@ describe('Shared UI state components', () => {
         onAction={onAction}
       />
     );
+    const emptyRegion = screen.getByRole('group', { name: 'Nothing saved' });
+    expect(emptyRegion).toHaveAccessibleDescription('Create your first item.');
     expect(screen.getByText('Nothing saved')).toBeInTheDocument();
     expect(screen.getByText('Create your first item.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Create item' }));

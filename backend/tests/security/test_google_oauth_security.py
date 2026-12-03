@@ -13,11 +13,11 @@ import json
 import time
 from typing import Any
 
+import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
-from jose import jwk, jwt
 
 from app.auth.token_store import TokenRevocationStore
 from app.config.settings import AppEnv, ConfigurationError, Settings, get_settings
@@ -43,9 +43,8 @@ def _generate_rsa_key_pair(kid: str = "security-test-kid"):
         format=serialization.PrivateFormat.PKCS8,
         encryption_algorithm=serialization.NoEncryption(),
     ).decode("utf-8")
-    priv_jwk = jwk.RSAKey(algorithm="RS256", key=priv_key)
-    pub_dict = {k: v for k, v in priv_jwk.to_dict().items() if k in ("kty", "alg", "use", "n", "e")}
-    pub_dict["kid"] = kid
+    pub_dict = jwt.algorithms.RSAAlgorithm.to_jwk(priv_key.public_key(), as_dict=True)
+    pub_dict.update({"alg": "RS256", "use": "sig", "kid": kid})
     return priv_pem, pub_dict
 
 

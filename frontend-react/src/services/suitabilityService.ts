@@ -1,5 +1,6 @@
 import { ApiClient, finexApiClient } from './apiClient';
 import { getActiveAuthSession } from './authService';
+import { getActivePlatformBearerToken } from './platformApi';
 import {
   SuitabilityRebalanceRequest,
   SuitabilityRebalanceResponse,
@@ -50,7 +51,7 @@ function readSessionStorageToken(): string | null {
 }
 
 function resolveDefaultAuthToken(): string | null {
-  return getActiveAuthSession()?.access_token ?? readSessionStorageToken();
+  return getActivePlatformBearerToken() ?? getActiveAuthSession()?.access_token ?? readSessionStorageToken();
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

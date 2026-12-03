@@ -27,7 +27,11 @@ from app.adapters.llm.exceptions import (
     ProviderTimeoutError,
     SchemaValidationError,
 )
-from app.adapters.llm.schema_validator import SchemaValidator
+from app.adapters.llm.schema_validator import (
+    SchemaValidator,
+    build_compliance_system_prompt,
+    redact_credential_assignments,
+)
 from app.ports.llm_provider import LLMProvider, LLMRequest, LLMResponse
 
 logger = logging.getLogger(__name__)
@@ -96,6 +100,15 @@ AMOUNT_REGEX = re.compile(
     r"(?:Rs\.?|INR|₹|\$|USD|EUR|GBP)\s*[\d,]+(?:\.\d+)?|\b[\d,]+(?:\.\d+)?\s*(?:lakhs?|crores?|k|million|billion)\b",
     re.IGNORECASE,
 )
+BEARER_JWT_REGEX = re.compile(
+    r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]+|\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
+)
+PROVIDER_SECRET_REGEX = re.compile(
+    r"(?:AIza[0-9A-Za-z_\-]{20,}|gsk_[0-9A-Za-z_]{16,}|sk-[A-Za-z0-9_\-]{16,})"
+)
+SECRET_ASSIGNMENT_REGEX = re.compile(
+    r"(?i)\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|secret|password|passwd|x-goog-api-key)\s*[:=]\s*['\"]?[^\s'\"]+['\"]?"
+)
 
 
 class HostedLLMAdapter(LLMProvider):
@@ -136,10 +149,14 @@ class HostedLLMAdapter(LLMProvider):
 
     @classmethod
     def mask_pii_text(cls, text: str) -> str:
-        """Mask sensitive email, PAN, Aadhaar, phone, account numbers, and currency."""
+        """Mask sensitive credentials, tokens, email, PAN, Aadhaar, phone, IDs, and currency."""
         if not text:
             return text
-        sanitized = EMAIL_REGEX.sub("[REDACTED_EMAIL]", text)
+        sanitized = redact_credential_assignments(text)
+        sanitized = SECRET_ASSIGNMENT_REGEX.sub("[REDACTED_SECRET]", sanitized)
+        sanitized = BEARER_JWT_REGEX.sub("[REDACTED_TOKEN]", sanitized)
+        sanitized = PROVIDER_SECRET_REGEX.sub("[REDACTED_API_KEY]", sanitized)
+        sanitized = EMAIL_REGEX.sub("[REDACTED_EMAIL]", sanitized)
         sanitized = PAN_REGEX.sub("[REDACTED_PAN]", sanitized)
         sanitized = AADHAAR_REGEX.sub("[REDACTED_AADHAAR]", sanitized)
         sanitized = PHONE_REGEX.sub("[REDACTED_PHONE]", sanitized)
@@ -180,14 +197,7 @@ class HostedLLMAdapter(LLMProvider):
         return sanitized
 
     def _build_prompts(self, request: LLMRequest) -> tuple[str, str]:
-        system_prompt = (
-            "You are FinEx educational assistant. Provide clear financial explanations.\n"
-            "STRICT COMPLIANCE RULES:\n"
-            "1. NEVER give personalized investment advice or recommend stocks to buy/sell.\n"
-            "2. NEVER promise guaranteed returns or risk-free profits.\n"
-            f"3. Return ONLY valid JSON matching schema '{request.output_schema_ref}'.\n"
-            "4. Do not wrap output in extra commentary or text outside the JSON structure."
-        )
+        system_prompt = build_compliance_system_prompt(request.output_schema_ref)
         # Apply client-side privacy sanitization before serializing context
         sanitized_context = self.sanitize_context_for_external_provider(request.context)
         user_prompt = (
@@ -198,10 +208,10 @@ class HostedLLMAdapter(LLMProvider):
         return system_prompt, user_prompt
 
     def _sanitize_error_message(self, message: str) -> str:
-        """Ensure API keys are never exposed in exceptions or logs."""
+        """Ensure API keys and credential assignments are never exposed in exceptions or logs."""
         if self.api_key and self.api_key in message:
-            return message.replace(self.api_key, "[REDACTED_API_KEY]")
-        return message
+            message = message.replace(self.api_key, "[REDACTED_API_KEY]")
+        return redact_credential_assignments(message)
 
     def _extract_citations(self, request: LLMRequest) -> list[str]:
         citations = []
@@ -356,20 +366,32 @@ class HostedLLMAdapter(LLMProvider):
                 provider="gemini",
             )
 
-        data = resp.json()
+        data = SchemaValidator.parse_http_json_body(resp, provider="gemini")
         try:
             candidates = data.get("candidates", [])
-            if not candidates:
+            if not isinstance(candidates, list) or not candidates:
                 raise SchemaValidationError(
                     "Gemini response contained no candidates", provider="gemini"
                 )
-            parts = candidates[0].get("content", {}).get("parts", [])
-            if not parts or "text" not in parts[0] or not str(parts[0]["text"]).strip():
+            first_candidate = candidates[0]
+            if not isinstance(first_candidate, dict):
+                raise SchemaValidationError(
+                    "Gemini candidate entry must be an object", provider="gemini"
+                )
+            content_obj = first_candidate.get("content")
+            parts = content_obj.get("parts", []) if isinstance(content_obj, dict) else []
+            if (
+                not isinstance(parts, list)
+                or not parts
+                or not isinstance(parts[0], dict)
+                or "text" not in parts[0]
+                or not str(parts[0]["text"]).strip()
+            ):
                 raise SchemaValidationError(
                     "Gemini candidate missing text parts or empty response", provider="gemini"
                 )
-            return parts[0]["text"]
-        except (KeyError, IndexError) as exc:
+            return str(parts[0]["text"])
+        except (KeyError, IndexError, AttributeError, TypeError) as exc:
             raise SchemaValidationError(
                 f"Unexpected Gemini response structure: {exc}",
                 provider="gemini",

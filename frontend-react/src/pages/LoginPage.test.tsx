@@ -38,7 +38,7 @@ describe('LoginPage (PR #150 preserved UI and dynamic demo login)', () => {
 
     render(
       <AuthProvider>
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter>
           <LoginPage />
         </MemoryRouter>
       </AuthProvider>,
@@ -72,7 +72,7 @@ describe('LoginPage (PR #150 preserved UI and dynamic demo login)', () => {
 
     render(
       <AuthProvider>
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter>
           <LoginPage />
         </MemoryRouter>
       </AuthProvider>,

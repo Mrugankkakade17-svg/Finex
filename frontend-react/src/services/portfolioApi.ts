@@ -1,5 +1,6 @@
 import { ApiClient, ApiClientError, finexApiClient } from './apiClient';
 import { getActiveAuthSession } from './authService';
+import { getActivePlatformBearerToken } from './platformApi';
 import type { LocalS2Capabilities } from '../context/localS2Capabilities';
 import type { LocalS2Response, Portfolio, PortfolioMetrics } from './localS2Models';
 
@@ -163,7 +164,7 @@ function readSessionStorageToken(): string | null {
 }
 
 export function resolveDefaultAuthToken(): string | null {
-  return getActiveAuthSession()?.access_token ?? readSessionStorageToken();
+  return getActivePlatformBearerToken() ?? getActiveAuthSession()?.access_token ?? readSessionStorageToken();
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
