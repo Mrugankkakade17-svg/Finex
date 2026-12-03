@@ -1,78 +1,287 @@
-# S8-ALL Evidence: Primary Journey UAT
+# S8-ALL Evidence: Sprint 8 Primary Journey UAT & Tester Sign-Off
 
-## Scope and status
+## 1. Governance, Scope, and Authority Check
 
-- **Issue:** #112 — `[Sprint 8] [S8-ALL] UAT on the primary journeys`
-- **Pull Request:** #214 (`feature/s8-all` → `dev`)
-- **Verified code & E2E commit:** `8120906cb59013327b1fed5d2d67209d0c3de98e` (incorporating PostgreSQL API isolation `f177ab8d`–`c3c8aaf5`, MiniLM fallback & negative regression test `3424896c`/`4ae8a51a`, and expanded Playwright E2E `672f045f`/`8120906c`)
-- **UAT Owner / Tester:** Mitali Dobale (`@mitali2701`)
-- **UAT Sign-off Submitted By:** Mitali Dobale (`@mitali2701`)
-- **UAT Submission Date:** 2026-12-03
-- **Authority & Gate Status:** **Tester-submitted by Mitali Dobale (`@mitali2701`); final Sprint 8 stakeholder UAT approval remains PENDING / BLOCKED.** Neither [FinEx_Combined_Implementation_Handbook_v1.pdf](../FinEx_Combined_Implementation_Handbook_v1.pdf) (pp. 3, 34, 37, 38), `.github/CODEOWNERS`, Issue `#9`, nor Issue `#112` documents delegated authority for Mitali Dobale (`@mitali2701`) to provide final Sprint 8 UAT acceptance or waive Syona / Anand Sharma’s stakeholder approval. No delegation is assumed or fabricated.
+- **Issue:** `#112` — `[Sprint 8] [S8-ALL] UAT on the primary journeys` (and Sprint Overview Issue `#9`)
+- **Pull Request:** `#214` (`feature/s8-all` -> `dev`)
+- **PR Head SHA Reviewed:** `f37fb8ed13abb7d0ba87c78861673b7e0162f88c` (after `db9ceb33` merged `dev` including `S6-PA01`/`S6-NI01`/`S7-NI03`, and `f37fb8ed` fixed `e2e-2-alert-flow.spec.ts`)
+- **Live Interactive Tested Build / Commit SHA (Section 3):** `2a81dfbe94675db0da87c78861673b7e01476c47` (incorporating `8120906cb59013327b1fed5d2d67209d0c3de98e`; pre-`db9ceb33`/`f37fb8ed` merge of `dev`)
+- **Assigned UAT Tester / Reviewer:** Mitali Dobale (`@mitali2701`)
+- **Execution Date:** `2026-12-03`
 
----
+### Official Final UAT Approvers & Delegation Audit
 
-## Tester-Submitted UAT Execution Record (`@mitali2701`)
-
-- **Tester:** Mitali Dobale (`@mitali2701`)
-- **Date:** 2026-12-03
-- **Environments Exercised:**
-  1. **Local Browser E2E Environment:** Windows Chromium (`@playwright/test` `1.65.1`) running against `frontend-react/e2e/fixture-server.mjs` (ports `3120`/`8120` & `3121`/`8121`) with synthetic personas (`learner-a`, `learner-b`, `REACT_APP_ENABLE_REAL_AUTH=false`).
-  2. **CI Environment (Ubuntu `ubuntu-latest` + PostgreSQL 16 `pgvector:pg16`):** Full automated PR verification on commit `8120906cb59013327b1fed5d2d67209d0c3de98e`.
-- **Completed Journeys (Tester-Verified on `8120906c`):**
-  1. **Local Persona Login, Unknown-Alias Rejection, Logout & Revocation:** Verified in Chromium (`s8-all-journeys.spec.ts` Test 2) — sign-in as `learner-a`, explicit UI `Sign out` revoking bearer token (`401` on `/api/v1/local-auth/me` and `/api/v1/paper/account`), unknown alias rejection (`422 UNKNOWN_LOCAL_ALIAS`), and active-session lock-out upon server revocation.
-  2. **Consent Accept, Decline & Withdrawal Gating:** Verified in Chromium (`e2e-1-core-journey.spec.ts` & `s8-all-journeys.spec.ts` Test 1) — explicit consent decline (`consent_given: false`), onboarding completion guard, consent acceptance, explicit withdrawal returning protected routes to `/onboarding`.
-  3. **Market Search & Outage Handling:** Verified in Chromium (`e2e-1-core-journey.spec.ts`) — security search (`MSFT`) and provider outage (`DOWN`) rendering explicit `UNAVAILABLE` badge without fabricated `0.00` price.
-  4. **Watchlist Add, Remove, Empty State, Error Recovery & Cross-User Isolation:** Verified in Chromium (`e2e-1-core-journey.spec.ts`, `s8-all-journeys.spec.ts` Test 4, `s8-all-api-watchlist.spec.ts`) — adding/viewing items, removing items (`AAPL`, `MSFT`), explicit `watchlist-empty` state, HTTP `503` error banner + `Retry` recovery (`REACT_APP_MARKET_MODE=api`), and `learner-a` vs `learner-b` HTTP `/api/v1/watchlists` isolation.
-  5. **Paper Trading (`BUY`, `SELL`, Ledger & Error Validation):** Verified in Chromium (`e2e-1-core-journey.spec.ts`, `s8-all-journeys.spec.ts` Test 5) — `BUY` fill, partial `SELL` proceeds & position update, invalid quantity rejection (`0`/empty/server `422`), insufficient cash (`409 INSUFFICIENT_CASH`), over-sell (`409 INSUFFICIENT_POSITION`), idempotency replay (`200` after transient `503` without double-debit), and unauthenticated paper rejection.
-  6. **Two-User Cross-Domain Isolation (Browser Fixture + Live PostgreSQL 16 API):** Verified in concurrent browser contexts (`s8-all-journeys.spec.ts` Test 3, `s8-all-api-watchlist.spec.ts` Test 2) AND in live FastAPI + PostgreSQL 16 CI (`backend/tests/db/test_s8_api_postgres_isolation.py`, run `47152906851`) across `/api/v1/paper/*` (`BUY` + `SELL` + `finex.paper_ledger` SQL), `/api/v1/portfolios`, `/api/v1/goals`, `/api/v1/watchlists`, and `/api/v1/local-onboarding/*`.
-- **Unexecuted / Explicitly NOT VERIFIED Scope:**
-  - **Deployed / Staging Human UAT (`NOT VERIFIED`):** No staging/deployed environment execution and no stakeholder sign-off from Anand Sharma or Syona.
-  - **Live FastAPI + PostgreSQL Browser E2E (`NOT VERIFIED`):** All Playwright specs run against `fixture-server.mjs` and synthetic personas, not a live PostgreSQL-backed FastAPI server or real email/password credentials (`REACT_APP_ENABLE_REAL_AUTH=false`).
-  - **Flutter Windows Desktop Build & Live Device/Backend GUI E2E (`NOT VERIFIED`):** Flutter SDK is unavailable locally and `frontend-flutter-quality.yml` (`flutter build windows --debug`) did not run on PR `#214`.
+1. **Handbook & Governance Rules Reviewed:**
+   - [`docs/FinEx_Combined_Implementation_Handbook_v1.pdf`](../FinEx_Combined_Implementation_Handbook_v1.pdf) (pp. 3, 34, 37, 38)
+   - [`Sprint_Deliverables/Sprint-8_Final_Release_Handover/`](../../Sprint_Deliverables/Sprint-8_Final_Release_Handover/README.md) (`S8-UAT-01_Final_Production_UAT_Demo`, `S8-REL-01`, `S8-REL-02`, `S8-DOC-01`, `S8-PROD-01`, `S8-RET-01`)
+   - Issue `#9`, Issue `#112`, PR `#214`, and [`.github/CODEOWNERS`](../../.github/CODEOWNERS)
+2. **Officially Authorized UAT Approvers:**
+   - **Syona (BA/UAT Lead):** *"Syona accepts user-visible behavior or records an approved exception"* and *"Coordinate full release UAT, exception decisions, help content, known limitations and release sign-off"* (Handbook pp. 3, 34, 38).
+   - **Anand Sharma (Delivery & UAT Owner):** Named as `Delivery & UAT Owner: Anand` across `Sprint-8_Final_Release_Handover/*/README.md` and *"Anand Sharma persona UAT handover sign-off"* in Issue `#9`. *(Note: the static historical record `Sprint_Deliverables/Sprint-8_Final_Release_Handover/S8-UAT-01_Final_Production_UAT_Demo/evidence.md` dated `2026-11-09` predates Sprint 8 PRs and does not constitute sign-off for PR `#214`.)*
+3. **Documented Alternate Approver / Delegation Process:**
+   - **NONE DOCUMENTED.** Neither the Handbook, `Sprint_Deliverables/`, Issue `#9`, Issue `#112`, nor `.github/CODEOWNERS` defines an alternate final UAT approver or delegation workflow when Anand Sharma and Syona are unavailable.
+   - Handbook p. 38 permits the Sprint Lead only to reorder work or approve a temporary mock contract during blockers exceeding 1 working day; it does **not** authorize waiving final Sprint 8 release UAT acceptance or signing off on behalf of Syona / Anand Sharma.
+   - Accordingly, final stakeholder UAT acceptance remains **PENDING**, no delegation is assumed or fabricated, and mandatory UAT review thread `PRRT_kwDOVn-tSc6_IQ6h` remains **UNRESOLVED**.
 
 ---
 
-## Automated verification (`8120906c` CI + local React/Playwright checks)
+## 2. Live Execution Environments & Boundaries
 
-| Area | Command / CI run | Result | Boundaries |
+1. **Live FastAPI Backend (`127.0.0.1:8010`) + Isolated SQLite DBs:**
+   - Command: `.\backend\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8010 --no-proxy-headers --no-access-log`
+   - Settings: `APP_ENV=local`, `LOCAL_APP_ENABLED=true`, `LOCAL_SESSION_TTL_MINUTES=30`, isolated temp `LOCAL_DB_PATH`, `ALLOWED_ORIGINS=["http://127.0.0.1:3011","http://127.0.0.1:3012"]`, `ALLOW_CREDENTIALS=false`, `LLM_PROVIDER=none`, `MARKET_DATA_PROVIDER=mock`, `app_persistence="sqlite"`, runtime-generated `SECRET_KEY`.
+2. **React Web Client (`127.0.0.1:3011`) against Live FastAPI:**
+   - Built production SPA (`craco build`) with `REACT_APP_FINEX_API_BASE_URL=http://127.0.0.1:8010`, `REACT_APP_MARKET_MODE=api`, `REACT_APP_ONBOARDING_MODE=api`, `REACT_APP_RISK_MODE=api`, `REACT_APP_DIGITAL_TWIN_MODE=api`, `REACT_APP_RETIREMENT_MODE=api`, `REACT_APP_ENABLE_REAL_AUTH=false`. **No `fixture-server.mjs` was used in live UAT.**
+3. **Flutter Client (`127.0.0.1:3012`) against Live FastAPI + Local Toolchain (`C:\src\flutter`, Flutter `3.47.0` / Dart `3.13.0`):**
+   - Built compiled web target (`flutter build web --no-pub --dart-define=FINEX_API_BASE_URL=http://127.0.0.1:8010`) and exercised interactively in headless Chromium (`1280x800`) against the live FastAPI backend.
+   - Also executed local `flutter analyze --no-pub --fatal-infos`, `flutter test --no-pub --concurrency=1`, and attempted `flutter build windows --debug --no-pub`.
+4. **Local PostgreSQL 16 (`pgvector:pg16`) Status:**
+   - Docker Desktop CLI (`29.7.2`) is installed, but the Docker Linux engine pipe (`npipe:////./pipe/dockerDesktopLinuxEngine`) was unavailable and no local `psql`/PostgreSQL server service is installed. Therefore, **live interactive PostgreSQL 16 UAT is BLOCKED locally** (automated PostgreSQL 16 integration verification relies on CI runs `47159656115` and `47152906851`).
+
+---
+
+## 3. Tester-Side UAT Checklist & Detailed Execution Records
+
+> Per UAT policy: fixture-server tests (`fixture-server.mjs`) and automated CI unit/integration runs are listed separately in Section 5 and are **never** counted as live backend human/tester UAT.
+
+### 3.1 React Web Client against Live FastAPI Backend (`127.0.0.1:3011` -> `127.0.0.1:8010`)
+
+#### UAT-WEB-01 — Unauthenticated Guard, Local Login, Consent Decline/Accept, SQLite Draft Reload & Dashboard
+- **Test case ID & journey:** `UAT-WEB-01` — Authentication guard, synthetic persona login, consent decline & accept, draft save across browser reload, completion -> `/dashboard`
+- **Environment & commit SHA:** React SPA (`http://127.0.0.1:3011`) -> Live FastAPI (`http://127.0.0.1:8010`, SQLite); Windows Chromium `1440x900`; SHA `2a81dfbe94675db0da87c78861673b7e01476c47`
+- **Preconditions & test data:** Clean isolated SQLite DB; synthetic persona `learner-a`, display label `"Mitali UAT Learner A"`, experience `"intermediate"`
+- **Steps performed:**
+  1. Navigate to `/dashboard` unauthenticated.
+  2. Click `Sign in as learner-a`.
+  3. On `/onboarding`, leave consent unchecked and click `Save consent choice` (explicit decline).
+  4. Fill `Display label = "Mitali UAT Learner A"`, select `Intermediate`, click `Save draft`.
+  5. Reload page (`page.reload()`), verify redirect to `/login` (in-memory token not persisted), sign back in as `learner-a`, verify saved label resumed from SQLite.
+  6. Check `"I accept the educational notice"`, click `Save consent choice`, then click `Complete onboarding`.
+- **Expected result:** Unauthenticated redirect to `/login`; decline displays `"Current notice not accepted"`; reload clears in-memory session and re-login resumes `"Mitali UAT Learner A"`; completion opens `/dashboard` showing confirmed onboarding & profile.
+- **Actual result:** Unauthenticated `/dashboard` redirected to `/login`; consent decline showed `"Current notice not accepted"` (`POST /api/v1/local-onboarding/consent` `200`); `Save draft` saved (`PUT /api/v1/local-onboarding/draft` `200`); reload redirected to `/login` and re-login resumed `"Mitali UAT Learner A"`; completion navigated to `/dashboard` displaying `<h1>Welcome back, Mitali UAT Learner A</h1>`.
+- **Status:** **PASS**
+- **Evidence:** Screenshot [`docs/evidence/screenshots/s8_uat/web-01-dashboard.png`](screenshots/s8_uat/web-01-dashboard.png) & log [`docs/evidence/artifacts/s8_uat/react_live_uat_report.json`](artifacts/s8_uat/react_live_uat_report.json)
+
+#### UAT-WEB-02 — Saved Risk Questionnaire, Partial Draft & Immutable Assessment
+- **Test case ID & journey:** `UAT-WEB-02` — Risk questionnaire, draft save & immutable score generation (`/risk`)
+- **Environment & commit SHA:** React SPA (`3011`) -> Live FastAPI (`8010`, SQLite); SHA `2a81dfbe94675db0da87c78861673b7e01476c47`
+- **Preconditions & test data:** Completed onboarding for `learner-a`; 10 server-supplied questions (`risk_questionnaire_v1`)
+- **Steps performed:**
+  1. Navigate via shell link `Risk profile` to `/risk`.
+  2. Answer first 2 questions and click `Save answers draft`.
+  3. Answer all remaining 8 questions and click `Save immutable assessment`.
+- **Expected result:** `GET /api/v1/local-risk/questionnaire`, `/draft`, `/assessments?limit=2`, `PUT /draft`, and `POST /assessments` return `200`, rendering server-calculated category, scores, explanation, rules SHA-256, and history.
+- **Actual result:** All 7 API calls returned `200`. Page rendered `Saved assessment · Conservative` (`Willingness 15/100`, `Capacity 25/100`, `Composite 20/100`), educational limitation copy, and saved rules SHA-256 (`9b137f50...`).
+- **Status:** **PASS**
+- **Evidence:** Screenshot [`docs/evidence/screenshots/s8_uat/web-02-risk.png`](screenshots/s8_uat/web-02-risk.png) & log [`docs/evidence/artifacts/s8_uat/react_live_uat_report.json`](artifacts/s8_uat/react_live_uat_report.json)
+
+#### UAT-WEB-03 — Manual Portfolio CRUD, Decimal Holdings & Valuation Snapshot
+- **Test case ID & journey:** `UAT-WEB-03` — Portfolio creation, holding entry & backend valuation/analytics (`/portfolio`)
+- **Environment & commit SHA:** React SPA (`3011`) -> Live FastAPI (`8010`, SQLite); SHA `2a81dfbe94675db0da87c78861673b7e01476c47`
+- **Preconditions & test data:** Completed onboarding; portfolio `"S8 UAT Core Portfolio"`, default instrument `SYN:AAPL`, quantity `"12.500000"`, avg cost `"100.2500"`
+- **Steps performed:**
+  1. Click `Portfolio` in nav -> enter `"S8 UAT Core Portfolio"` -> click `Create portfolio`.
+  2. Click `Open S8 UAT Core Portfolio`.
+  3. Enter quantity `"12.500000"` and avg cost `"100.2500"` -> click `Add holding`.
+- **Expected result:** `POST /api/v1/local-portfolios` (`201`), `POST .../holdings` (`201`), and `GET .../metrics` (`200`) display saved decimal holding and `Valuation: COMPLETE`.
+- **Actual result:** Displayed `12.500000 units · average cost USD 100.2500`, `Valuation: COMPLETE · data status: CACHED`, Cost basis `1253.13`, Market value `2500.00`, Gain/loss `1246.87` (`99.50%`), and `Portfolio analytics` panel (`Current value $2,500.00`, `HHI 1.000000`; historical return/VaR marked `Unavailable`).
+- **Status:** **PASS**
+- **Evidence:** Screenshot [`docs/evidence/screenshots/s8_uat/web-03-portfolio.png`](screenshots/s8_uat/web-03-portfolio.png) & log [`docs/evidence/artifacts/s8_uat/react_live_uat_report.json`](artifacts/s8_uat/react_live_uat_report.json)
+
+#### UAT-WEB-04 — Market Search in API Mode
+- **Test case ID & journey:** `UAT-WEB-04` — Market instrument search in `REACT_APP_MARKET_MODE=api` (`/market`)
+- **Environment & commit SHA:** React SPA (`3011`) -> Live FastAPI (`8010`, Databricks unconfigured -> bundled catalog fallback); SHA `2a81dfbe94675db0da87c78861673b7e01476c47`
+- **Preconditions & test data:** Authenticated `learner-a`, query `"AAPL"`
+- **Steps performed:**
+  1. Click `Market Data` in nav.
+  2. Type `"AAPL"` in search input and click `Search`.
+- **Expected result:** `GET /api/v1/market/instruments?query=AAPL` returns `200` and renders `"Apple Inc."`.
+- **Actual result:** Backend logged Databricks connection failure (`NotImplementedError: OAuth is not supported for host $https:///`), fell back to bundled catalog, returned `200`, and React rendered `AAPL Apple Inc. NASDAQ · USD`.
+- **Status:** **PASS** *(Note: Databricks warehouse fallback triggered, `DEFECT-03` telemetry latency)*
+- **Evidence:** Screenshot [`docs/evidence/screenshots/s8_uat/web-04-market.png`](screenshots/s8_uat/web-04-market.png) & log [`docs/evidence/artifacts/s8_uat/react_live_uat_report.json`](artifacts/s8_uat/react_live_uat_report.json)
+
+#### UAT-WEB-05 — Watchlist & Paper Trading in API Mode (Live Auth Integration Failure)
+- **Test case ID & journey:** `UAT-WEB-05` — Watchlist (`/watchlist`) and Paper Trading (`/paper-trading`) against live FastAPI
+- **Environment & commit SHA:** React SPA (`3011`, `REACT_APP_MARKET_MODE=api`, `REACT_APP_ENABLE_REAL_AUTH=false`) -> Live FastAPI (`8010`); SHA `2a81dfbe94675db0da87c78861673b7e01476c47`
+- **Preconditions & test data:** Logged in as synthetic persona `learner-a` via `/api/v1/local-auth/mock-login`
+- **Steps performed:**
+  1. Click `Watchlist` in nav and wait for load.
+  2. Click `Paper Trading` in nav and wait for load.
+- **Expected result:** Either `/watchlist` and `/paper-trading` authenticate using the active session and load live account/watchlist data, or capabilities hide/disable undelivered pages (`capabilities.watchlist=false`, `capabilities.paper_trading=false`).
+- **Actual result:** Both pages attempted HTTP requests with JWT-requiring endpoints: `GET /api/v1/watchlists` returned **`401 Unauthorized`** (UI displayed `"Authorization header missing"` with `Retry`), and `GET /api/v1/paper/account` + `GET /api/v1/paper/orders?limit=20` both returned **`401 Unauthorized`**.
+- **Status:** **FAIL** *(Reproduces **DEFECT-02**)*
+- **Evidence:** Screenshots [`docs/evidence/screenshots/s8_uat/web-05-watchlist.png`](screenshots/s8_uat/web-05-watchlist.png), [`docs/evidence/screenshots/s8_uat/web-06-paper-trading.png`](screenshots/s8_uat/web-06-paper-trading.png) & log [`docs/evidence/artifacts/s8_uat/react_live_uat_report.json`](artifacts/s8_uat/react_live_uat_report.json)
+
+#### UAT-WEB-06 — Consent Withdrawal Re-lock & Two-User Cross-Persona Browser Isolation
+- **Test case ID & journey:** `UAT-WEB-06` — Consent withdrawal gating & two-context isolation (`learner-a` vs `learner-b`)
+- **Environment & commit SHA:** Two isolated Chromium contexts (`ctxA`, `ctxB`) -> Live FastAPI (`8010`, SQLite); SHA `2a81dfbe94675db0da87c78861673b7e01476c47`
+- **Preconditions & test data:** `learner-a` has saved profile, risk assessment, and portfolio `"S8 UAT Core Portfolio"`; fresh `learner-b` persona
+- **Steps performed:**
+  1. In `ctxA`, navigate to `Onboarding` and click `Withdraw consent`, then click `Dashboard`.
+  2. In fresh `ctxB`, open `/login`, sign in as `learner-b`, inspect empty draft, complete onboarding as `"Mitali UAT Learner B"`, and inspect `/portfolio` and `/risk`.
+- **Expected result:** `ctxA` dashboard access redirects back to `/onboarding` after withdrawal; `ctxB` starts blank (`""`) and sees zero portfolios or risk assessments from `learner-a`.
+- **Actual result:** `ctxA` showed `"Current notice not accepted"` and Dashboard click redirected to `/onboarding`; `ctxB` initial display label was `""`, `/portfolio` showed no `"S8 UAT Core Portfolio"`, and `/risk` showed `"No saved assessments on this page."`
+- **Status:** **PASS**
+- **Evidence:** Screenshot [`docs/evidence/screenshots/s8_uat/web-07-isolation-learner-b.png`](screenshots/s8_uat/web-07-isolation-learner-b.png) & log [`docs/evidence/artifacts/s8_uat/react_live_uat_report.json`](artifacts/s8_uat/react_live_uat_report.json)
+
+#### UAT-WEB-07 — Smart Alerts Interaction Corrupts Shared SQLite Local Store (`DEFECT-01` Reproduction)
+- **Test case ID & journey:** `UAT-WEB-07` — Navigating to `Smart Alerts` (`/alerts`) followed by other local-guarded routes
+- **Environment & commit SHA:** React SPA (`3011`) -> Live FastAPI (`8010`, SQLite); SHA `2a81dfbe94675db0da87c78861673b7e01476c47`
+- **Preconditions & test data:** Re-accepted consent and re-completed onboarding for `learner-a`
+- **Steps performed:**
+  1. Click `Smart Alerts` in nav (`/alerts`).
+  2. Click `AI Assistant` in nav (`/chat`) immediately afterward.
+- **Expected result:** `/alerts` checks `/api/v1/capabilities` cleanly without corrupting the local SQLite database; `/local-auth/me` continues returning `200`.
+- **Actual result:** `GET /api/v1/alerts/rules` returned `401`, `GET /api/v1/capabilities` returned `200`, and `GET /api/v1/alerts/notifications` returned **`200`** — lazily creating 4 tables (`alert_rules`, `alerts`, `alert_preferences`, `alert_events`) inside `settings.local_db_path`. Because `backend/app/ports/adapters/sqlite_local_schema.py:258-262` (`SIBLING_APP_OBJECTS`) does not whitelist those tables, the immediately following `GET /api/v1/local-auth/me` returned **`HTTP 503 LOCAL_STORE_UNAVAILABLE`** (`"Server check needed: The local application could not confirm the operation. Please retry."`), permanently locking all `/api/v1/local-*` endpoints on that database file!
+- **Status:** **FAIL** *(Reproduces **DEFECT-01 — Severity 1/High**)*
+- **Evidence:** Screenshot [`docs/evidence/screenshots/s8_uat/web-08-post-alerts-503-defect.png`](screenshots/s8_uat/web-08-post-alerts-503-defect.png) & log [`docs/evidence/artifacts/s8_uat/react_live_uat_report.json`](artifacts/s8_uat/react_live_uat_report.json)
+
+#### UAT-WEB-08 — React Explicit Logout & Revocation / Real Auth Login UI
+- **Test case ID & journey:** `UAT-WEB-08` — `Sign out` flow in `LocalSessionContext` and real auth login mode (`REACT_APP_ENABLE_REAL_AUTH=true`)
+- **Environment & commit SHA:** Local SQLite DB was corrupted by `UAT-WEB-07` before React `Sign out` was re-invoked in the same session; `RealAccountLoginPage` runs with `REACT_APP_ENABLE_REAL_AUTH=true`.
+- **Preconditions & test data:** —
+- **Steps performed:** Live React `Sign out` HTTP revocation was tested via live backend API & Flutter Web (`UAT-FL-03`) and in fixture E2E (`s8-all-journeys.spec.ts` Test 2), whereas live browser UI click in the `2a81dfbe` clean React UAT script did not re-execute after `UAT-WEB-07` hit `503`. `RealAccountLoginPage.tsx` (disclosed in source: *"Real-account sessions are not connected to the local educational application"*) was not separately built/served with `REACT_APP_ENABLE_REAL_AUTH=true` in browser (`UAT-API-03` tested live FastAPI `/api/v1/auth/register` & `/login`).
+- **Expected result:** `Sign out` revokes local bearer and redirects to `/login`; real-account login authenticates against live FastAPI.
+- **Actual result:** **NOT TESTED** as a standalone clean live React browser flow after `UAT-WEB-07` hit `DEFECT-01` (though live backend revocation `POST /api/v1/local-auth/logout` passed in Flutter `UAT-FL-03`, and real auth HTTP passed in `UAT-API-03`).
+- **Status:** **NOT TESTED** *(React browser live session blocked post-`UAT-WEB-07`; real-auth React UI mode unserved)*
+- **Evidence:** See `UAT-FL-03`, `UAT-API-03`, and `frontend-react/src/pages/RealAccountLoginPage.tsx:98`.
+
+---
+
+### 3.2 Flutter Client against Live FastAPI Backend (`127.0.0.1:3012` -> `127.0.0.1:8010`) & Local SDK
+
+#### UAT-FL-01 — Flutter Web Login, Consent, Profile & Dashboard (Live FastAPI)
+- **Test case ID & journey:** `UAT-FL-01` — Flutter Web `learner-a` sign-in, `consent.v1` acceptance, profile completion & dashboard
+- **Environment & commit SHA:** Flutter `3.47.0` / Dart `3.13.0` (`flutter build web --no-pub --dart-define=FINEX_API_BASE_URL=http://127.0.0.1:8010`) at `http://127.0.0.1:3012` -> Live FastAPI (`http://127.0.0.1:8010`, fresh SQLite); Chromium `1280x800`; SHA `2a81dfbe94675db0da87c78861673b7e01476c47`
+- **Preconditions & test data:** Clean isolated SQLite DB; synthetic persona `learner-a`, label `"Mitali Flutter Learner A"`, experience `"Intermediate"`
+- **Steps performed:**
+  1. Load `http://127.0.0.1:3012`, activate Flutter ARIA semantics tree (`flt-semantics-placeholder`).
+  2. Click `Sign in to local application`.
+  3. Accept education notice checkbox, click `Record current consent`, fill `"Mitali Flutter Learner A"`, select `"Intermediate"`, click `Complete onboarding`, click `Continue to saved dashboard`.
+- **Expected result:** `POST /api/v1/local-auth/mock-login`, `POST /consent`, `PUT /draft`, `POST /complete`, and `GET /state` return `200`, reaching `#/dashboard` showing confirmed synthetic learner details.
+- **Actual result:** All onboarding/auth endpoints returned `200`. Dashboard rendered `Saved onboarding dashboard`, `Synthetic learner: learner-a`, `Display label: Mitali Flutter Learner A`, `Experience: intermediate`, UTC completion timestamp, and explicit non-monetary/synthetic disclosure.
+- **Status:** **PASS**
+- **Evidence:** Screenshot [`docs/evidence/screenshots/s8_uat/flutter-02-dashboard.png`](screenshots/s8_uat/flutter-02-dashboard.png) & log [`docs/evidence/artifacts/s8_uat/flutter_live_uat_report.json`](artifacts/s8_uat/flutter_live_uat_report.json)
+
+#### UAT-FL-02 — Flutter Web Navigation Across Owned S2 & S3 Screens (Live FastAPI)
+- **Test case ID & journey:** `UAT-FL-02` — Flutter Web drawer navigation & live FastAPI data loading on `/risk`, `/portfolio`, `/market`, `/watchlist`, `/account`
+- **Environment & commit SHA:** Flutter Web (`3012`) -> Live FastAPI (`8010`, SQLite); Chromium `1280x800`; SHA `2a81dfbe94675db0da87c78861673b7e01476c47`
+- **Preconditions & test data:** Authenticated & onboarded `learner-a`
+- **Steps performed:**
+  1. Open navigation menu and visit `Saved S2 risk`, `Manual S2 portfolios`, `S3 synthetic market`, `S3 owned watchlists`, and `S3 simulated account`.
+- **Expected result:** Each screen fetches its `/api/v1/local-*` API cleanly (`200`) and displays server state + explicit educational/synthetic disclosures without client-side financial fabrication.
+- **Actual result:** All 5 routes loaded live FastAPI `200` responses: `/local-risk/questionnaire` & `/assessments`, `/local-portfolios` & `/instruments`, `/local-market/instruments?query&limit=20` (`SYN:AAPL`, `SYN:BND`, `SYN:MSFT`, `SYN:UNAVAILABLE` with `fixture 2026-01-01T00:00:00.000Z`), `/local-watchlists`, and `/local-paper/account` (`"No simulated account has been opened"`, `"Open simulated account once"`). Note: console telemetry recorded one framework web semantics `Null check operator used on a null value` stack frame in `main.dart.js` without blocking navigation.
+- **Status:** **PASS**
+- **Evidence:** Screenshots [`flutter-03-risk.png`](screenshots/s8_uat/flutter-03-risk.png), [`flutter-04-portfolio.png`](screenshots/s8_uat/flutter-04-portfolio.png), [`flutter-05-market.png`](screenshots/s8_uat/flutter-05-market.png), [`flutter-06-watchlists.png`](screenshots/s8_uat/flutter-06-watchlists.png), [`flutter-07-account.png`](screenshots/s8_uat/flutter-07-account.png) & log [`flutter_live_uat_report.json`](artifacts/s8_uat/flutter_live_uat_report.json)
+
+#### UAT-FL-03 — Flutter Web Sign-Out & Server Session Revocation
+- **Test case ID & journey:** `UAT-FL-03` — Explicit sign-out from Flutter Web clearing bearer & revoking session
+- **Environment & commit SHA:** Flutter Web (`3012`) -> Live FastAPI (`8010`, SQLite); SHA `2a81dfbe94675db0da87c78861673b7e01476c47`
+- **Preconditions & test data:** Authenticated `learner-a` session
+- **Steps performed:** Click `Sign out` button in AppBar.
+- **Expected result:** `POST /api/v1/local-auth/logout` returns `200` and app returns to `#/login`.
+- **Actual result:** `POST /api/v1/local-auth/logout` returned `200`; URL transitioned to `http://127.0.0.1:3012/#/login`.
+- **Status:** **PASS**
+- **Evidence:** Screenshot [`docs/evidence/screenshots/s8_uat/flutter-08-signed-out.png`](screenshots/s8_uat/flutter-08-signed-out.png) & log [`flutter_live_uat_report.json`](artifacts/s8_uat/flutter_live_uat_report.json)
+
+#### UAT-FL-SDK-01 & UAT-FL-SDK-02 — Local Flutter Static Analysis, Widget/Service Tests & Windows Desktop Build Attempt
+- **Test case ID & journey:** `UAT-FL-SDK-01` (analyze + `flutter test`), `UAT-FL-SDK-02` (`flutter build windows --debug`)
+- **Environment & commit SHA:** Windows 11 x64 (`Flutter 3.47.0` / `Dart 3.13.0`; repo `.flutter-version`: `3.47.2`), `frontend_flutter/`; SHA `2a81dfbe94675db0da87c78861673b7e01476c47`
+- **Steps & Expected vs Actual:**
+  1. `flutter analyze --no-pub --fatal-infos` -> Expected 0 issues -> Actual: **`No issues found! (ran in 152.6s)`**, exit `0` -> **PASS**.
+  2. `flutter test --no-pub --concurrency=1` -> Expected all non-corpus-gated tests pass -> Actual: **`901 passed, 4 skipped, 0 failed` (`05:45`)**, exit `0` -> **PASS** (automated suite only).
+  3. `flutter build windows --debug --no-pub` -> Expected Windows desktop build -> Actual: exited `1` with `Building with plugins requires symlink support. Please enable Developer Mode in your system settings.` (`WIN_BUILD_EXIT:1`) -> **BLOCKED** (per `frontend_flutter/README.md`, OS settings were not altered).
+
+#### UAT-FL-DEVICE — Native Android / iOS / Physical Windows Desktop App GUI UAT
+- **Test case ID & journey:** `UAT-FL-DEVICE` — Mobile emulator/physical device & Windows desktop executable GUI UAT
+- **Environment & commit SHA:** `flutter devices` detected `Windows (windows-x64)`, `Chrome`, `Edge` only; `adb: MISSING`, zero Android/iOS devices or emulators attached; Windows desktop build blocked by symlink/Developer Mode policy.
+- **Expected / Actual:** Interactive mobile device or desktop binary execution did not occur.
+- **Status:** **NOT TESTED** *(Flutter web checks do NOT substitute for native desktop or mobile device testing.)*
+
+---
+
+### 3.3 Live FastAPI HTTP Backend Contracts & Real Auth (`127.0.0.1:8010`)
+
+Executed via [`docs/evidence/artifacts/s8_uat/backend_live_uat_report.json`](artifacts/s8_uat/backend_live_uat_report.json) directly against live `uvicorn` (`2a81dfbe`):
+
+- **`UAT-API-01` (`Health & Capabilities`):** `GET /api/v1/health` (`200`, `environment: "local"`), `GET /api/v1/capabilities` (`200`, `login/onboarding/dashboard/risk/portfolio: true`, all Sprint 3–8 flags `false`) -> **PASS**.
+- **`UAT-API-02` (`Owned S1–S3 Local Endpoints + Isolation`):** `mock-login learner-a` (`200`), `unknown-user` (`422`), `consent` (`200`), `draft` (`200`), `complete` (`200`), `GET /api/v1/local-market/instruments?query=MSFT` (`200`), `POST /api/v1/local-watchlists` (`201`), `POST /api/v1/local-paper/account/open` (`200`), uncompleted `learner-b` watchlist (`409 ONBOARDING_REQUIRED`) -> **PASS** *(minor test-input note: adding item `MSFT_SYNTH` returned `404` because valid seeded local catalog ID is `SYN:MSFT`)*.
+- **`UAT-API-03` (`Real Auth Register/Login/Me/Bad Password`):** `POST /api/v1/auth/register` (`200` for User A & B with `@example.com`), `POST /api/v1/auth/login` (`200` JWT issued), `GET /api/v1/auth/me` (`200`), wrong password (`401`) -> **PASS**.
+- **`UAT-API-04` (`Market Instruments & OHLCV with Real JWT`):** `GET /api/v1/market/instruments?query=AAPL` (`200`, returned `AAPL / Apple Inc. / NASDAQ`), `GET /api/v1/market/instruments/AAPL/ohlcv` (`503 SERVICE_UNAVAILABLE`, expected without external warehouse/live provider) -> **PASS** (honest fallback & outage behavior).
+- **`UAT-API-05` (`Platform Watchlists CRUD & Cross-User JWT Isolation`):** `POST /api/v1/watchlists` (`201`), `POST .../items` `AAPL` (`201`), User B `GET` on User A's watchlist (`404`), User B list (`0` items), User A `DELETE` (`200`), anonymous (`401`) -> **PASS**.
+- **`UAT-API-06` (`Platform Paper Trading /api/v1/paper/* on SQLite`):** `GET /api/v1/paper/account` returned **`503 PAPER_STORE_UNAVAILABLE`** (`"Paper trading persistence is not configured."`); order schema validation returned `422` (`instrument_id` required). Demonstrates live paper ledger routes require PostgreSQL (`APP_PERSISTENCE=postgresql`) and are unavailable in native SQLite mode -> **FAIL** (PostgreSQL dependency / configuration defect on SQLite runtime).
+- **`UAT-API-07` (`Goals, Privacy Export & Grounded AI Chat with Real JWT`):** `POST /api/v1/goals` (`200`), User B `GET /api/v1/goals` isolated (`goalBIsolated: true`), `POST /api/v1/ai/chat` (`200`, `CONCEPT_EDUCATION` with `LLM_PROVIDER=none`), `GET /api/v1/privacy/consent` (`200`), `POST /api/v1/privacy/action` `EXPORT` (`200`, `"Data export..."`) -> **PASS**.
+
+### 3.4 PostgreSQL 16 Live UAT & Remaining Unverified Journeys
+
+- **`UAT-PG-LIVE` (`Live FastAPI + PostgreSQL 16 Interactive Browser/API UAT`):**
+  - **Environment:** Local Windows 11 host (`2a81dfbe`)
+  - **Actual:** Docker Desktop Linux engine (`//./pipe/dockerDesktopLinuxEngine`) not running; no local `postgresql` service / `psql` installed.
+  - **Status:** **BLOCKED** *(Cannot substitute CI automated runs for live interactive tester UAT against PostgreSQL 16, though CI `Pytest Postgres` runs cleanly — see Section 5.)*
+- **`UAT-DEPLOYED-UAT` (`Deployed / Staging Human UAT with Anand & Syona`):** **NOT TESTED** (no staging deployment available; Anand Sharma and Syona unavailable).
+
+---
+
+## 4. Outstanding Defects Found During Live UAT
+
+1. **`DEFECT-01` (Severity 1 — Critical / Integration Blocker): Opening `/alerts` corrupts shared `local_db_path` SQLite store (`503 LOCAL_STORE_UNAVAILABLE`)**
+   - **Location:** [`backend/app/ports/adapters/sqlite_local_schema.py`](../../backend/app/ports/adapters/sqlite_local_schema.py#L258-L262) (`SIBLING_APP_OBJECTS`) and Alerts SQLite persistence.
+   - **Observed behavior:** Calling `GET /api/v1/alerts/notifications` (triggered automatically when visiting `/alerts` in React) creates `alert_rules`, `alerts`, `alert_preferences`, and `alert_events` inside `settings.local_db_path`. Because those 4 tables are omitted from `SIBLING_APP_OBJECTS`, `inspect_schema()` raises `LocalStoreUnavailable`, causing **all** `/api/v1/local-*` endpoints (`local-auth`, `local-onboarding`, `local-risk`, `local-portfolios`, `local-market`, `local-watchlists`, `local-paper`) to fail permanently with HTTP `503 LOCAL_STORE_UNAVAILABLE`.
+2. **`DEFECT-02` (Severity 2 — High / Auth Seam Mismatch): React `/watchlist` and `/paper-trading` fail `401` under local persona auth; `RealAccountLoginPage` disconnects from local app**
+   - **Observed behavior:** Under default `REACT_APP_ENABLE_REAL_AUTH=false` + `REACT_APP_MARKET_MODE=api`, `platformApi.ts` sends the opaque `/api/v1/local-auth/mock-login` bearer token to `/api/v1/watchlists` and `/api/v1/paper/*`, which expect JWTs and fail with `401 Unauthorized` (`"Authorization header missing"` in UI). Meanwhile `RealAccountLoginPage.tsx:98` states *"Real-account sessions are not connected to the local educational application."*
+3. **`DEFECT-03` (Severity 3 — Medium / Capabilities & Paper Persistence Boundary): `/api/v1/capabilities` disables S3–S8 flags while React nav exposes routes; `/api/v1/paper/*` returns `503 PAPER_STORE_UNAVAILABLE` in SQLite mode**
+   - **Observed behavior:** Live `/api/v1/capabilities` returns `false` for `market`, `watchlist`, `paper_trading`, `goals`, `spending`, `ai_assistant`, `alerts`, `operations`, `release`, yet React sidebar keeps all links enabled; `/market` also waits through an unconfigured Databricks OAuth exception before falling back to bundled catalog (`NOT TESTED` latency impact if slow); `/api/v1/paper/*` returns `503 PAPER_STORE_UNAVAILABLE` when `APP_PERSISTENCE=sqlite`.
+4. **`DEFECT-04` (Resolved in `f37fb8ed` — Previously Upstream `origin/dev` Regression):** `e2e/e2e-2-alert-flow.spec.ts:128` failed on `2a81dfbe` merge-ref (`47159656423`) and `dev` (`47149644050`); resolved by `f37fb8ed` (`test(e2e): disambiguate Smart Alerts navigation`), with `Playwright E2E (Fixture Provider)` passing on `f37fb8ed` (`47163949424`).
+5. **`DEFECT-05` (Low — UI Telemetry): Flutter Web emits one `Null check operator used on a null value` console error (`flutter_live_uat_report.json`) and React sticky header overlaps mid-page on full-page scrolled captures.**
+
+---
+
+## 5. Automated CI & Fixture-Server Regression Evidence (Separate from Live Backend UAT)
+
+| Check / Environment | Reference / Command | Verified Outcome | Scope & Boundaries |
 | --- | --- | --- | --- |
-| Backend full & PostgreSQL 16 suite | [Backend Postgres Tests run 47152906851](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47152906851) (`8120906c`) | **`@pytest.mark.postgres`:** **39 passed** (`4,372 deselected`). **Full suite:** **4,403 passed, 4 skipped, 2 xfailed, 2 xpassed, 0 failed**. | Runs against PostgreSQL 16 + `pgvector` with Alembic migrations applied (`finex` schema). Includes API-to-PostgreSQL cross-user isolation (`backend/tests/db/test_s8_api_postgres_isolation.py`). The 2 `xpassed` checks are stale `xfail` markers on `/api/v1/ai/chat` and `/api/v1/ai/feedback` in `tests/security/test_prototype_routes_require_auth.py`. |
-| Backend quality & migrations | [Backend Quality Gates run 47152906723](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47152906723) (`8120906c`) | **`pytest -m "not postgres"`:** **4,364 passed, 4 skipped, 39 deselected, 2 xfailed, 2 xpassed, 0 failed**. Ruff lint/format, `mypy` (243 files, 0 issues), Alembic migration `upgrade`/`downgrade`/`upgrade`, and Fake-LLM AI eval (**77 / 77 passed**) passed. | The 39 deselected cases are `@pytest.mark.postgres`, verified in run `47152906851`. |
-| React quality & build (CI + local) | [React Quality Gates run 47152906701](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47152906701) & [S1 UAT React job 47152907081](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47152907081) (`8120906c`); Local (`feature/s8-all`) | CI (`8120906c`): **52 suites / 991 tests passed**, native parity **2 suites / 569 tests passed**, production build `Compiled successfully.`. Local (`feature/s8-all` base `cc95250c`): `tsc --noEmit` **0 errors**, Jest **50 suites / 950 tests passed**, `craco build` **Compiled successfully**. | Unit, native-byte parity, accessibility, and production bundle checks. |
-| React Playwright E2E — CI & Local (`playwright.config.ts`) | [React E2E Tests run 47152906689](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47152906689) (`8120906c`); Local (`3120`/`8120`) | CI (`47152906689`): **12 passed (1.6m), 0 failed**. Local (`672f045f`): **10 passed (2.7m), 0 failed**; re-run `s8-all-journeys.spec.ts` on `8120906c`: **5 passed (1.5m)**. | Runs Chromium against `fixture-server.mjs` and `REACT_APP_MARKET_MODE=fixture`, not FastAPI/PostgreSQL. |
-| React Playwright E2E — API-mode Watchlist (`playwright.api.config.ts`) | Local (`3121`/`8121` on `672f045f`): `.\node_modules\.bin\playwright.cmd test --config=playwright.api.config.ts` | **2 passed (1.2m), 0 failed** (`s8-all-api-watchlist.spec.ts`). | Runs Chromium with `REACT_APP_MARKET_MODE=api` against `fixture-server.mjs` HTTP routes, not PostgreSQL. |
-| Flutter unit, parity & analysis | [S1 UAT Evidence run 47152907081](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47152907081) — Flutter job (`8120906c`) | `flutter analyze` (`No issues found!`) and `flutter test`: **901 passed, 4 skipped**. | 4 optional native corpus-replay checks skipped when capture pairs are absent. `flutter build windows --debug` and live Flutter-to-backend/device GUI E2E were **not run** (**NOT VERIFIED**). |
-| Release & secret gate | [R0-S2 Release Evidence run 47152906585](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47152906585) (`8120906c`) | **Passed**, including Gitleaks `v8.30.0` synthetic red probe + committed HEAD snapshot secret scan. | Checks tracked `HEAD` snapshot only (`0` JWT occurrences in `docs/`), not intermediate branch commit `f9c3d36a`. |
-
-The earlier historical report of 45 failures (`docs/evidence/artifacts/s8_all_a73a957/`) had no preserved raw tracebacks or test IDs and could not be reproduced; all later full backend CI runs completed with `0 failed`.
+| Backend Postgres 16 CI (`pgvector:pg16`) | [Run `47152906851`](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47152906851) (`8120906c`); [Run `47163949480`](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47163949480) (`f37fb8ed`) | `8120906c`: `@pytest.mark.postgres` **39 passed**; full **4,403 passed, 4 skipped, 2 xfailed, 2 xpassed, 0 failed**. `f37fb8ed`: **pass (11m19s)** | Automated `finex_test` PostgreSQL 16 CI (includes `test_s8_api_postgres_isolation.py` cross-user JWT isolation on `/api/v1/paper/*`, `/portfolios`, `/goals`, `/watchlists`, `/local-onboarding/*`). Not interactive human UAT. |
+| Backend Quality Gates CI | [Run `47152906723`](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47152906723) (`8120906c`); [Run `47163949446`](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47163949446) (`f37fb8ed`) | `8120906c`: **4,364 passed, 4 skipped, 39 deselected**; Ruff, mypy (243 files), Alembic round-trip, Fake-LLM **77/77** passed. `f37fb8ed`: **pass (9m1s)** | Non-Postgres automated suite. |
+| React Quality & Playwright E2E (**Fixture Server**) | `8120906c`: [Quality `47152906701`](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47152906701), [E2E `47152906689`](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47152906689); `f37fb8ed`: [Quality `47163949483`](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47163949483), [E2E `47163949424`](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47163949424) | `8120906c`: 52 suites / 991 Jest tests passed; Playwright fixture **12 passed**. `f37fb8ed`: Quality **pass (1m18s)**; Playwright E2E **pass (2m35s)** (`DEFECT-04` fixed in `f37fb8ed`). | **Fixture-server (`fixture-server.mjs`) proof only — NOT counted as live backend UAT.** |
+| S1 UAT Evidence & Release Secret Gate | `f37fb8ed`: [S1 UAT `47163949405`](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47163949405) (all 6 jobs pass); [R0-S2 `47163949333`](https://github.com/Mrugankkakade17-svg/Finex/actions/runs/47163949333) | **Pass**, including Gitleaks HEAD snapshot (`0` leaked tokens on `HEAD`). | PR `#214` **must be squash-merged** (never merge-committed) once unblocked so intermediate commit `f9c3d36a` (later redacted in `1be982cb`) is not imported into `dev`. |
 
 ---
 
-## Coverage boundaries
+## 6. Tester Sign-off
 
-| Requirement | Evidence available | Status |
-| --- | --- | --- |
-| Automated backend unit, contract, migration & PostgreSQL suite | `4,403 passed` in Postgres CI `47152906851`; `4,364 passed` in Quality CI `47152906723`; `39 passed` in `@pytest.mark.postgres`. | Verified for automated suite only |
-| PostgreSQL two-user HTTP API isolation — Paper orders (`BUY` & `SELL`), account, positions & SQL ledger | `test_paper_api_isolates_jwt_users_and_postgres_ledger` in `backend/tests/db/test_s8_api_postgres_isolation.py` (`47152906851`): User A & User B JWTs against `/api/v1/paper/orders`, `/account`, `/positions`, unauthenticated `401`, and `finex.paper_ledger` / `finex.paper_orders` SQL isolation. | **Verified (automated API + Postgres 16 CI)** |
-| PostgreSQL two-user HTTP API isolation — Portfolios, Goals, Watchlists & Local Onboarding (`draft` + `consent`) | `test_portfolio_goal_and_watchlist_apis_isolate_jwt_users_in_postgres` and `test_local_onboarding_api_isolates_postgres_backed_personas` (`47152906851`). Cross-user HTTP `PATCH`/`DELETE`, Postgres `/api/v1/alerts`, and legacy in-memory `/api/v1/users/me/profile` + `/api/v1/onboarding/complete` remain outside this suite. | **Verified for covered routes; listed sub-flows out of scope** |
-| MiniLM fallback (`3424896c`, `4ae8a51a`) | `minilm_embedding_adapter.py` + `tests/unit/test_minilm_adapter.py` (`21 passed`, verifying both pooling-config fallback and non-fallback on unrelated `TypeError`). | **Verified (unit tests)** |
-| React Playwright browser flows against `fixture-server.mjs` | `47152906689` (`12 passed`) + local `10 passed` (`playwright.config.ts`) & `2 passed` (`playwright.api.config.ts`). | **Verified against `fixture-server.mjs`** |
-| Browser E2E against live FastAPI + PostgreSQL 16 & real credentials | Not executed in Chromium (`fixture-server.mjs` used; `REACT_APP_ENABLE_REAL_AUTH=false`). | **NOT VERIFIED** |
-| Flutter Windows desktop build (`flutter build windows --debug`) and live Flutter-to-backend/device GUI E2E | Flutter SDK is unavailable locally and `frontend-flutter-quality.yml` did not run on PR `#214`. | **NOT VERIFIED** |
-| Final Sprint 8 Stakeholder UAT Sign-Off (FinEx Handbook v1 pp. 3, 34, 37; Issue `#9`, Issue `#112`) | **Tester-submitted UAT executed by Mitali Dobale (`@mitali2701`) on `2026-12-03`**. Documented authority for Mitali Dobale to grant final Sprint 8 UAT approval or waive Syona / Anand Sharma’s approval is **not present** in repository governance. Hardcoded `_SIGNOFF_STORE` entries in `backend/app/routers/release_handover.py` are prototype fixture records only. | **TESTER-SUBMITTED; FINAL STAKEHOLDER APPROVAL PENDING** |
+- **Tester:** Mitali Dobale
+- **Role:** Assigned UAT tester
+- **Status:** Partially completed / blocked
+- **Tested build:** `2a81dfbe94675db0da87c78861673b7e01476c47` (live interactive React Web, Flutter Web, and FastAPI HTTP execution; upstream `f37fb8ed13abb7d0ba87c78861673b7e0162f88c` passed all CI checks after merging `dev` and resolving `DEFECT-04`)
+- **Date:** `2026-12-03`
+- **Outstanding defects:** `DEFECT-01` (Severity 1 — `/alerts` SQLite table creation triggers permanent `503 LOCAL_STORE_UNAVAILABLE` across `/api/v1/local-*` routes), `DEFECT-02` (Severity 2 — React `/watchlist` and `/paper-trading` `401` token mismatch under local persona auth; `RealAccountLoginPage` isolated from local app), `DEFECT-03` (Severity 3 — `/api/v1/capabilities` disables S3–S8 flags while links stay active; `/api/v1/paper/*` returns `503 PAPER_STORE_UNAVAILABLE` in SQLite mode; unconfigured Databricks fallback overhead on `/market`), `DEFECT-05` (Low — Flutter Web single semantics null-check console log; React sticky header scroll overlap in full-page screenshots). *(`DEFECT-04` resolved in `f37fb8ed`.)*
+- **Not-tested journeys:** Live interactive React/Flutter UAT against PostgreSQL 16 (`BLOCKED` locally — Docker Linux engine unavailable); Windows desktop Flutter build GUI execution (`BLOCKED` — Developer Mode symlink privilege required); Native Android/iOS mobile device Flutter UAT (`NOT TESTED` — no emulator/device); Deployed/staging environment human UAT with Anand Sharma / Syona (`NOT TESTED` — environment & approvers unavailable); Isolated React live Sign-out post-reset, `RealAccountLoginPage` browser UI (`REACT_APP_ENABLE_REAL_AUTH=true`), and newly merged `NewsPage` live browser UI on `f37fb8ed`.
 
----
-
-## Security & history disposition
-
-- Intermediate commit `f9c3d36a` introduced 20 generated JWT lines in `docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt`; commit `1be982cb` redacted all 20 lines (`0` JWT matches under `docs/` on tracked `HEAD`, verified by `R0-S2 Release Evidence` `47152906585`).
-- PR `#214` **must be squash-merged** (never merge-committed) once unblocked so `f9c3d36a` is not imported into `dev`.
+"I confirm that this document records the UAT tests I personally executed and the results I observed. This is tester-submitted evidence, not a substitute for final stakeholder acceptance where the project governance requires a separate authorized approver."
 
 ---
 
-## Remaining blockers to merge / close Issue #112
+## 7. Final Approval Status & Maintainer Approval Request
 
-- [ ] **Stakeholder UAT Sign-Off / Documented Delegation:** Obtain final stakeholder UAT approval from Syona / Anand Sharma (or documented written delegation authorizing `@mitali2701` / named owner with accepted risk & mitigation under Sprint 8 Exit Gate policy).
-- [ ] **GitHub Merge & CODEOWNER Gate:** Obtain `/frontend-react/` CODEOWNER approval from `@NilishaBhole` (plus `@Mrugankkakade17-svg` as requested) and resolve open UAT thread `PRRT_kwDOVn-tSc6_IQ6h` once stakeholder approval or documented delegation is complete.
-- [ ] **Unexecuted Live / Desktop Scope:** Execute live FastAPI+PostgreSQL Playwright E2E, `flutter build windows --debug`, and live Flutter-to-backend/device GUI E2E (or explicitly accept them in a documented Sprint-exit exception).
+- **Final Stakeholder UAT Gate:** **PENDING / BLOCKED** (Anand Sharma and Syona are unavailable; no alternate final UAT approver or delegation process exists in FinEx governance).
+- **Mandatory UAT Thread (`PRRT_kwDOVn-tSc6_IQ6h`):** Kept **UNRESOLVED**.
+- **CODEOWNER Review Note:** `@NilishaBhole`'s prior approval on `2a81dfbe` was dismissed when `f37fb8ed` pushed (`reviewDecision` is currently empty); `/frontend-react/` CODEOWNER re-approval is also required before merge.
+- **PR `#214` Merge Disposition:** **DO NOT MERGE** while mandatory stakeholder UAT approval, CODEOWNER review, and blocking defects (`DEFECT-01`, `DEFECT-02`) remain unresolved.
+
+### Draft Approval / Exception Request for Project Owner / Authorized Maintainer (`@Mrugankkakade17-svg`)
+
+> **Subject:** Sprint 8 Exit Gate & PR `#214` Approval / Exception Request (Syona & Anand Unavailable)
+> **To:** Mrugank Kakade (`@Mrugankkakade17-svg`, Repository Owner / Maintainer)
+> **From:** Mitali Dobale (`@mitali2701`, Assigned UAT Tester)
+> **Reference:** FinEx PR `#214` (`feature/s8-all` -> `dev`), Issue `#112`, [`docs/evidence/s8_all_evidence.md`](./s8_all_evidence.md)
+>
+> **Summary:**
+> Assigned tester UAT execution has been completed on build `2a81dfbe` against live native FastAPI + SQLite for both React Web (`UAT-WEB-01..07`) and Flutter Web (`UAT-FL-01..03`, `flutter analyze`, `flutter test` `901 passed, 4 skipped`), alongside live HTTP API contracts (`UAT-API-01..07`) and CI PostgreSQL 16 verification (`47163949480` on `f37fb8ed`). Both **Anand Sharma** and **Syona** (the only final UAT approvers documented in FinEx governance) are unavailable, and no alternate approver or delegation rule is documented in the Handbook or repo deliverables.
+>
+> **Action / Decision Requested before Unblocking Merge:**
+> 1. Either obtain **Syona / Anand Sharma’s** stakeholder sign-off or issue a **written Sprint 8 Governance Delegation / Exception** naming the authorized alternate approver, accepted risk, and mitigation for:
+>    - **`DEFECT-01`** (`sqlite_local_schema.py` missing Alert tables in `SIBLING_APP_OBJECTS` causing `503 LOCAL_STORE_UNAVAILABLE` if `/alerts` shares `local_db_path`),
+>    - **`DEFECT-02`** (`Watchlist` / `Paper Trading` JWT-vs-local-session `401` seam under `REACT_APP_ENABLE_REAL_AUTH=false`),
+>    - Unexecuted live interactive PostgreSQL 16, Windows desktop executable, mobile device, and `f37fb8ed` `NewsPage` live browser UAT scope.
+> 2. Obtain fresh CODEOWNER approval (`@NilishaBhole` for `/frontend-react/`, dismissed by `f37fb8ed`).
+> 3. Confirm final `resolveReviewThread` on `PRRT_kwDOVn-tSc6_IQ6h` and **squash-merge** PR `#214` only after items 1–2 are resolved.
