@@ -1,109 +1,100 @@
-# S8-ALL Evidence: UAT on the Primary Journeys
+# S8-ALL Evidence: Primary Journey UAT Review
 
-## Issue Details
+## Issue and revision
 
 - **Issue:** #112 — `[Sprint 8] [S8-ALL] UAT on the primary journeys`
-- **Task ID:** `S8-ALL`
-- **Sprint:** Sprint 8: Final Release, Anand Handover & Operator Runbooks
-- **Feature Branch:** `feature/s8-all`
-- **Target Base Branch:** `dev`
-- **Evidence Date:** 2026-12-02
+- **Task:** S8-ALL
+- **Branch:** `feature/s8-all`
+- **Target:** `dev`
+- **Reviewed commit:** `a73a957d473961431a57404542772f727f4bca9f`
+- **Evidence run date:** 2026-12-03
+- **Handbook:** FinEx Combined Implementation Handbook v1, Sprint 8 UAT and exit-gate guidance (pp. 34, 37–38)
 
-## Scope
+## Review outcome
 
-This UAT record verifies the existing primary product journeys on the current
-`origin/dev` baseline without changing frozen routes or persistent-storage
-behavior. No application source or database migration was required.
+This record replaces the prior unsupported browser-UAT and failure-root-cause claims. Backend checks were rerun on the reviewed commit. The full suite passed with no failed tests. React browser tests, Flutter checks, PostgreSQL-backed isolation, and human/deployed UAT were not verified in this environment. The Handbook’s Sprint 8 exit gate requires critical UAT/security/data checks to pass and exceptions to have an owner and accepted mitigation; this record does not claim release sign-off.
 
-The primary journey coverage inspected and executed includes:
+## Verification environment
 
-1. Sign-in and onboarding.
-2. Consent/profile and dashboard access.
-3. Market search and watchlist operations.
-4. Paper trading account, order, position, and ledger operations.
-5. Cross-feature user isolation and cross-user access rejection.
-6. Loading, empty, success, and error behavior already covered by the journey
-   and contract suites.
+- Windows PowerShell, Python 3.13.15, project `backend/.venv`.
+- Backend persistence available to tests: temporary SQLite and in-memory test repositories. `DATABASE_URL` and `APP_DATABASE_URL` were unset; no PostgreSQL service was available on localhost:5432.
+- Repository pins Node 24.20.0 (`.nvmrc`). A local Node 24.20.0 runtime was installed in the ignored task artifact directory. The system runtime was Node 22.19.0.
+- React dependencies could not be installed from the lockfile. Online `npm ci` attempts exited 1 with `ERR_SSL_CIPHER_OPERATION_FAILED` (first under Node 22, then under Node 24.20.0). Offline `npm ci` exited 1 because `webpack-manifest-plugin@4.1.1` was not cached (`ENOTCACHED`). A final Node 24 retry with retries and a pre-populated cache also exited 1 with the same TLS cipher error. TLS verification remained enabled; no proxy, certificate, registry, or machine-wide settings were changed. The Playwright and React Scripts launchers were therefore unavailable. The attempted `npm test -- --watchAll=false`, `npm run build`, and `npm run test:e2e` scripts each exited 1 because the corresponding `react-scripts` or `playwright` executable was absent; these were setup failures, not test results.
+- Flutter SDK was not installed. `flutter --version`, `flutter analyze --fatal-infos`, `flutter test`, and `flutter build windows --debug` each exited 1 because `flutter` was not recognized. The React, Flutter, and backend GitHub workflows do not select this evidence-only PR path; no workflow_dispatch trigger is defined in those workflow files.
 
-## Primary Journey Verification
+## Backend verification on the reviewed commit
 
-| Journey | Verification | Result |
+Commands were run from `backend/`:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q --tb=long -rA
+.\.venv\Scripts\python.exe -m ruff check --no-cache .
+.\.venv\Scripts\python.exe -m ruff format --check --no-cache .
+```
+
+Results:
+
+- Full backend suite: **4,103 passed, 35 skipped, 2 xfailed, 2 xpassed**, **0 failed**, exit code **0**, in 1,928.11 seconds. Pytest reported 3,492 warnings. The xfails were the two demo error routes; two AI route authentication checks unexpectedly passed (xpassed).
+- The 35 skipped cases identify missing PostgreSQL `DATABASE_URL` or `APP_DATABASE_URL`; their skip reasons are recorded in the raw output.
+- Ruff lint: **passed**, `All checks passed!`, exit code **0**.
+- Ruff format: **passed**, `483 files already formatted`, exit code **0**.
+
+Focused scope command:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q --no-cov --tb=short tests\integration\test_s1_s2_pilot_journey.py tests\integration\test_cross_feature_contracts.py tests\security\test_s8_li01_auth_matrix.py tests\integration\test_local_s3_foundation_atomicity.py tests\contract\test_paper_api.py tests\unit\test_paper_trading_service.py tests\contract\test_watchlist_api.py tests\integration\test_watchlists_postgres.py
+```
+
+Result: **258 passed, 1 skipped, 0 failed**, exit code **0**, in 64.49 seconds; 685 warnings. The skipped PostgreSQL test requires an application/database URL.
+
+Raw command output:
+
+- `docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt` — complete full-suite output, including test IDs, skip reasons, and summary.
+- `docs/evidence/artifacts/s8_all_a73a957/backend-focused.txt` — focused suite output.
+- `docs/evidence/artifacts/s8_all_a73a957/backend-ruff.txt` — Ruff output and exit codes.
+- `docs/evidence/artifacts/s8_all_a73a957/frontend-commands.txt` — React unit, build, and E2E script launch output and exit codes.
+- `docs/evidence/artifacts/s8_all_a73a957/frontend-environment.txt` — npm setup attempts and Flutter command output.
+
+The two pytest text artifacts contain the complete captured command output. The local absolute worktree prefix is normalized to `<worktree>`, and trailing whitespace is trimmed before publication; test IDs, results, skip reasons, warnings, summaries, and exit codes are preserved.
+
+## Journey coverage and limits
+
+| Journey | Automated evidence on this commit | Status and limit |
 | --- | --- | --- |
-| Sign-in / onboarding | Existing S1-S2 pilot journey and React E2E definitions | Contract suite passed; browser execution unavailable in this host |
-| Consent / profile / dashboard | S1-S2 pilot and cross-feature contract tests | Passed |
-| Market / watchlist | Existing React primary-journey E2E and backend cross-feature contracts | Test definitions inspected; backend contracts passed |
-| Paper trading / ledger | S1-S2 pilot and cross-feature contract tests | Passed |
-| Cross-user isolation | Cross-feature contract and principal-isolation tests | Passed |
-| Empty/loading/error states | Existing frontend and backend state tests | Inspected; automated host execution unavailable for Flutter/React tooling |
+| Sign-in and onboarding | S1–S2 pilot journey backend tests passed; React Playwright spec inspected | Backend contract verified; browser execution not verified |
+| Consent, profile, dashboard | Security matrix and cross-feature contracts passed | Backend fixture coverage passed; deployed/browser UAT not verified |
+| Market search and watchlists | Watchlist contract, cross-feature, and auth matrix tests passed | Backend tests passed; Playwright browser test not executed |
+| Paper account, order, positions, ledger | Paper API/service and local S3 foundation tests passed; React core journey spec inspected | Backend fixture behavior passed; end-to-end browser execution and PostgreSQL persistence not verified |
+| Cross-user isolation | Security auth matrix and cross-feature owner tests passed | Verified against temporary SQLite/in-memory fixtures; PostgreSQL-backed verification not run |
+| Empty, loading, unavailable, unauthorized states | Backend contract/security tests passed; React journey spec contains outage and unauthenticated checks | Browser state behavior not executed in this environment |
+| Flutter client and human UAT | No Flutter SDK or human/deployed session available | Not verified |
 
-## Quality Commands
+The backend ownership tests exercise user A/user B boundaries for profile, consent, goals, portfolios, alerts, and watchlists. Paper API tests exercise account/order/position isolation with `MemoryPaperTradingRepository`; local paper account/ledger tests use test repositories and SQLite. These results establish the exercised test-fixture behavior. They do not establish PostgreSQL behavior or production isolation.
 
-The required backend quality command was run from the repository root:
+The React Playwright source at `frontend-react/e2e/e2e-1-core-journey.spec.ts` describes the browser journey, including login/onboarding, consent/profile, market outage, watchlist, filled paper order, positions, ledger reload, and unauthenticated rejection. Inspection of a test definition is not execution evidence.
 
-```powershell
-cd backend
-python -m ruff check .
-python -m pytest -q
-```
+## Prior full-suite failure claim
 
-### Results
+The previous evidence reported 45 failures and attributed them to PowerShell launcher restrictions, but it did not include the raw failing test IDs or tracebacks. A fresh full run on this exact reviewed commit completed with **0 failed tests**. The earlier 45-failure count and its claimed root cause were not reproduced; this evidence does not invent a retrospective failure inventory for output that was not preserved.
 
-- `python -m ruff check .` — **passed**, `All checks passed!`
-- `python -m pytest -q` — **4055 passed, 45 failed, 38 skipped, 2 xfailed, 2 xpassed**
-- Total coverage: **83.34%**
-- The 45 failures are in Windows PowerShell launcher boundary and acceptance-
-  launcher tests. The host returned `UnauthorizedAccess`/execution-policy errors
-  before the launchers could invoke `run-backend.ps1` or `verify-s1.ps1`.
-- No application assertion failure from the primary S1/S2 journey or
-  cross-feature contract coverage was reported.
+## Review comments
 
-## Targeted Journey Verification
+- **#4779844235 — watchlist marked passed without browser run:** backend watchlist tests now have fresh passing results; the React Playwright run remains unverified because the locked install could not complete.
+- **#4779844241 — paper order/position/ledger test coverage:** backend API, service, and local account/ledger tests ran and passed. The browser journey test was inspected but not executed; PostgreSQL persistence was not tested.
+- **#4779844244 — 45 full-suite failures:** a complete fresh exact-commit output is attached and has zero failures. The old, undocumented failure list cannot be reconstructed from the prior evidence.
+- **#4779844249 — React and Flutter not run:** remains open; npm registry TLS failure prevented React setup and Flutter is unavailable. The workflows are not triggered by this docs-only path.
+- **#4779846992 — temporary SQLite/in-memory fallback and incomplete PostgreSQL owner boundaries:** remains open; test-fixture owner checks passed, but no PostgreSQL environment was available.
 
-The primary pilot and cross-feature contract files were run separately without
-the repository-wide coverage gate:
+## Completion assessment
 
-```powershell
-cd backend
-python -m pytest -q --no-cov tests/integration/test_s1_s2_pilot_journey.py tests/integration/test_cross_feature_contracts.py
-```
+- [x] Current full backend suite rerun with raw output and exit code.
+- [x] Current focused journey, security, watchlist, and paper suites rerun with raw output and exit code.
+- [x] Ruff lint and formatting rerun.
+- [x] Previous 45-failure claim corrected; current run had zero failures.
+- [ ] React unit tests, production build, and Playwright E2E run on this commit.
+- [ ] Flutter analyze, tests, and desktop build on this commit.
+- [ ] PostgreSQL-backed owner isolation and persistence verification.
+- [ ] Human/deployed UAT and independent review approval.
 
-Result:
-
-```text
-20 passed, 84 warnings in 21.13s
-```
-
-## Frontend UAT Limitation
-
-The source-level React Playwright primary journey is
-`frontend-react/e2e/e2e-1-core-journey.spec.ts`. It covers login, onboarding,
-consent, dashboard, market search, outage handling, watchlist, paper trading,
-ledger persistence, and unauthenticated paper-trading rejection.
-
-This authoring host does not expose `node`, `npm`, `flutter`, or the Flutter
-SDK on `PATH`, so the React Playwright and Flutter suites could not be executed
-locally. This evidence does not claim browser, native-device, human, or deployed
-UAT approval.
-
-## Isolation and Security
-
-- Cross-feature contract coverage passed for principal/user isolation.
-- Protected application routes continue to require the authenticated principal.
-- No client-provided user ID or cross-user object ID is accepted as an
-  authorization substitute.
-- No secrets or environment-specific credentials were added.
-- No database migration is included; reversible migration verification is not
-  applicable.
-
-## Definition-of-Done Assessment
-
-- [x] UAT scope and primary journeys documented.
-- [x] Existing frozen routes and persistent storage left unchanged.
-- [x] Backend lint gate passed.
-- [x] Targeted primary journey and cross-feature contracts passed.
-- [x] Cross-user isolation verified by contract coverage.
-- [ ] Full pytest suite green; blocked by 45 host execution-policy launcher
-  failures.
-- [ ] Browser, native-device, and human UAT; unavailable in this environment.
-- [ ] Peer review; no secondary reviewer is assigned.
+Issue #112 remains open. The checked boxes show backend test evidence only; this document is not UAT sign-off and does not claim the Sprint 8 exit gate is complete.
 

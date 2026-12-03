@@ -1,0 +1,25 @@
+Runtime: v24.20.0
+COMMAND: npm npm test -- --watchAll=false
+
+> finex-frontend@1.0.0 test
+> react-scripts test --watchAll=false --watchAll=false
+
+'react-scripts' is not recognized as an internal or external command,
+operable program or batch file.
+EXIT_CODE: 1
+COMMAND: npm npm run build
+
+> finex-frontend@1.0.0 build
+> react-scripts build
+
+'react-scripts' is not recognized as an internal or external command,
+operable program or batch file.
+EXIT_CODE: 1
+COMMAND: npm npm run test:e2e
+
+> finex-frontend@1.0.0 test:e2e
+> playwright test
+
+'playwright' is not recognized as an internal or external command,
+operable program or batch file.
+EXIT_CODE: 1
