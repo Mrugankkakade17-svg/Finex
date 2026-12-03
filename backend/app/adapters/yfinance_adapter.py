@@ -288,6 +288,16 @@ DEFAULT_FIXTURE_QUOTES: dict[str, dict[str, float]] = {
     "SPY": {"price": 560.25, "change": 1.10, "change_pct": 0.20},
     "TSLA": {"price": 242.84, "change": -4.20, "change_pct": -1.70},
     "AMZN": {"price": 186.40, "change": 0.90, "change_pct": 0.49},
+    "VTI": {"price": 284.10, "change": 1.40, "change_pct": 0.49},
+    "RELIANCE": {"price": 1294.50, "change": 12.20, "change_pct": 0.95},
+    "RELIANCE.NS": {"price": 1294.50, "change": 12.20, "change_pct": 0.95},
+    "RELIANCE.BO": {"price": 1294.10, "change": 11.80, "change_pct": 0.92},
+    "TCS": {"price": 4125.50, "change": 18.40, "change_pct": 0.45},
+    "TCS.NS": {"price": 4125.50, "change": 18.40, "change_pct": 0.45},
+    "TCS.BO": {"price": 4124.80, "change": 17.90, "change_pct": 0.44},
+    "INFY": {"price": 1842.75, "change": -6.10, "change_pct": -0.33},
+    "INFY.NS": {"price": 1842.75, "change": -6.10, "change_pct": -0.33},
+    "INFY.BO": {"price": 1842.20, "change": -5.95, "change_pct": -0.32},
 }
 
 

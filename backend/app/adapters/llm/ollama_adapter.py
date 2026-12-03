@@ -20,7 +20,7 @@ from app.adapters.llm.exceptions import (
     ProviderTimeoutError,
     SchemaValidationError,
 )
-from app.adapters.llm.schema_validator import SchemaValidator
+from app.adapters.llm.schema_validator import SchemaValidator, build_compliance_system_prompt
 from app.ports.llm_provider import LLMProvider, LLMRequest, LLMResponse
 
 logger = logging.getLogger(__name__)
@@ -58,14 +58,7 @@ class OllamaLLMAdapter(LLMProvider):
         return httpx.AsyncClient(timeout=timeout)
 
     def _build_system_prompt(self, request: LLMRequest) -> str:
-        return (
-            "You are FinEx educational assistant. Provide clear financial explanations.\n"
-            "STRICT COMPLIANCE RULES:\n"
-            "1. NEVER give personalized investment advice or recommend stocks to buy/sell.\n"
-            "2. NEVER promise guaranteed returns or risk-free profits.\n"
-            f"3. Return ONLY valid JSON matching schema '{request.output_schema_ref}'.\n"
-            "4. Do not wrap output in extra commentary or text outside the JSON structure."
-        )
+        return build_compliance_system_prompt(request.output_schema_ref)
 
     def _build_user_prompt(self, request: LLMRequest) -> str:
         return (

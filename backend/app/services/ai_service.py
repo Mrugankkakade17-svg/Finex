@@ -1127,6 +1127,49 @@ class ClaimGroundingFilter:
         "referencing",
         "source",
         "sources",
+        "educational",
+        "curriculum",
+        "financial",
+        "personal",
+        "investor",
+        "investors",
+        "individual",
+        "individuals",
+        "management",
+        "managing",
+        "manage",
+        "reducing",
+        "reduce",
+        "spreading",
+        "spread",
+        "combining",
+        "combine",
+        "aligning",
+        "align",
+        "building",
+        "build",
+        "evaluating",
+        "evaluate",
+        "understanding",
+        "understand",
+        "explaining",
+        "explain",
+        "strategy",
+        "strategies",
+        "different",
+        "various",
+        "multiple",
+        "important",
+        "essential",
+        "basic",
+        "fundamental",
+        "consistent",
+        "long",
+        "short",
+        "term",
+        "terms",
+        "time",
+        "holdings",
     }
 
     @classmethod
@@ -1368,11 +1411,33 @@ class AIService:
                     )
                     if c.chunk_id == "chunk-edu-001" and any(
                         term in lower_q
-                        for term in ("diversif", "allocat", "portfolio", "asset", "goal")
+                        for term in (
+                            "diversif",
+                            "allocat",
+                            "portfolio",
+                            "asset",
+                            "goal",
+                            "rebalanc",
+                            "balanc",
+                            "horizon",
+                            "toleran",
+                            "etf",
+                            "index",
+                            "mix",
+                        )
                     ):
                         matched.append(chunk)
                     elif c.chunk_id == "chunk-edu-002" and any(
-                        term in lower_q for term in ("volatil", "risk", "fluctuat", "market")
+                        term in lower_q
+                        for term in (
+                            "volatil",
+                            "risk",
+                            "fluctuat",
+                            "market",
+                            "drawdown",
+                            "recover",
+                            "loss",
+                        )
                     ):
                         matched.append(chunk)
                     elif c.chunk_id == "chunk-edu-003" and any(
@@ -1384,6 +1449,11 @@ class AIService:
                             "dollar-cost",
                             "averag",
                             "retire",
+                            "sip",
+                            "saving",
+                            "budget",
+                            "emergency",
+                            "inflation",
                         )
                     ):
                         matched.append(chunk)
@@ -1667,11 +1737,7 @@ class AIService:
         except Exception:
             # If provider generation crashes completely, build safe educational fallback
             primary_chunk = retrieved_chunks[0]
-            candidate_text = (
-                f"Based on FinEx educational curriculum: {primary_chunk.text} "
-                "When evaluating holdings, spreading capital across asset classes "
-                "helps manage fluctuations without relying on market timing."
-            )
+            candidate_text = f"Based on FinEx educational curriculum: {primary_chunk.text}"
             candidate_citations = [primary_chunk.chunk_id]
             safe_fallback_used = True
 

@@ -136,7 +136,13 @@ test.describe('E2E 1: Login, Market Search, Watchlist, and Paper Order against F
     await expect(page).toHaveURL(/\/onboarding$/);
     expect(issuedAccessToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
-    // Intentionally do NOT set finex_access_token in sessionStorage
+    // Simulate missing/expired paper-trading bearer header even after local shell navigation
+    await page.route('**/api/v1/paper/account', async (route) => {
+      const headers = { ...route.request().headers() };
+      delete headers.authorization;
+      await route.continue({ headers });
+    });
+
     await page.getByLabel(/I accept the educational notice/i).check();
     await page.getByRole('button', { name: 'Save consent choice' }).click();
     await expect(page.getByText('Consent choice saved on the local backend.')).toBeVisible();

@@ -29,6 +29,7 @@ from app.adapters.llm.exceptions import (
 )
 from app.adapters.llm.schema_validator import (
     SchemaValidator,
+    build_compliance_system_prompt,
     redact_credential_assignments,
 )
 from app.ports.llm_provider import LLMProvider, LLMRequest, LLMResponse
@@ -196,14 +197,7 @@ class HostedLLMAdapter(LLMProvider):
         return sanitized
 
     def _build_prompts(self, request: LLMRequest) -> tuple[str, str]:
-        system_prompt = (
-            "You are FinEx educational assistant. Provide clear financial explanations.\n"
-            "STRICT COMPLIANCE RULES:\n"
-            "1. NEVER give personalized investment advice or recommend stocks to buy/sell.\n"
-            "2. NEVER promise guaranteed returns or risk-free profits.\n"
-            f"3. Return ONLY valid JSON matching schema '{request.output_schema_ref}'.\n"
-            "4. Do not wrap output in extra commentary or text outside the JSON structure."
-        )
+        system_prompt = build_compliance_system_prompt(request.output_schema_ref)
         # Apply client-side privacy sanitization before serializing context
         sanitized_context = self.sanitize_context_for_external_provider(request.context)
         user_prompt = (

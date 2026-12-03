@@ -235,3 +235,35 @@ class SchemaValidator:
                     f"Output schema '{schema_ref}' must be a non-empty object with explanation",
                     provider=provider,
                 )
+
+
+def build_compliance_system_prompt(schema_ref: str) -> str:
+    """Build shared compliance and schema instructions for live LLM adapters."""
+    normalized_ref = schema_ref.strip().lower()
+    schema_hint = ""
+    if "chat" in normalized_ref or "sprint6" in normalized_ref:
+        schema_hint = (
+            "\n5. For chat responses, return a JSON object with required non-empty keys: "
+            '"intent" ("CONCEPT_EDUCATION", "GENERAL_QUERY", or "REFUSAL_FINANCIAL_ADVICE"), '
+            '"answer_text" (clear explanation grounded in context.chunks without invented '
+            "numbers, timeframes, guarantees, or buy/sell advice), "
+            '"citations" (list of supporting chunk_id strings from context.chunks), and '
+            '"limitations_disclaimer" (brief educational non-advice note).'
+        )
+    elif "risk" in normalized_ref:
+        schema_hint = (
+            '\n5. Return a JSON object with keys: "summary", "willingness_explanation", '
+            '"capacity_explanation", "alignment_analysis", "key_influencing_factors", '
+            'and "limitations_and_disclaimers".'
+        )
+    elif "goal" in normalized_ref:
+        schema_hint = '\n5. Return a JSON object with keys: "explanation", "disclaimer".'
+    return (
+        "You are FinEx educational assistant. Provide clear financial explanations.\n"
+        "STRICT COMPLIANCE RULES:\n"
+        "1. NEVER give personalized investment advice or recommend stocks to buy/sell.\n"
+        "2. NEVER promise guaranteed returns or risk-free profits.\n"
+        f"3. Return ONLY valid JSON matching schema '{schema_ref}'.\n"
+        "4. Do not wrap output in extra commentary or text outside the JSON structure."
+        + schema_hint
+    )
