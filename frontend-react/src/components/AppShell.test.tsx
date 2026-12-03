@@ -1,7 +1,8 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AppShell } from './AppShell';
+import { setLatestUnreadNotificationCount } from '../services/platformApi';
 
 jest.mock('../context/AuthContext', () => ({
   useAuth: () => ({
@@ -46,6 +47,26 @@ test('mobile navigation exposes its state and closes after selecting a route', (
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
 
+test('shows and clears Smart Alerts unread notification indicator', () => {
+  setLatestUnreadNotificationCount(2);
+  render(
+    <MemoryRouter initialEntries={['/dashboard']}>
+      <AppShell>
+        <p>Home</p>
+      </AppShell>
+    </MemoryRouter>,
+  );
+  expect(screen.getByTestId('appshell-alerts-unread-badge')).toHaveTextContent('2');
+
+  act(() => {
+    setLatestUnreadNotificationCount(0);
+  });
+  expect(screen.queryByTestId('appshell-alerts-unread-badge')).not.toBeInTheDocument();
+  act(() => {
+    setLatestUnreadNotificationCount(null);
+  });
+});
+
 test('AppShell navigation exposes /scam-check route link', () => {
   render(
     <MemoryRouter initialEntries={['/dashboard']}>
@@ -56,4 +77,16 @@ test('AppShell navigation exposes /scam-check route link', () => {
   );
   const scamLink = screen.getByRole('link', { name: 'Scam Check' });
   expect(scamLink).toHaveAttribute('href', '/scam-check');
+});
+
+test('AppShell navigation exposes /news route link', () => {
+  render(
+    <MemoryRouter initialEntries={['/dashboard']}>
+      <AppShell>
+        <p>Workspace</p>
+      </AppShell>
+    </MemoryRouter>,
+  );
+  const newsLink = screen.getByRole('link', { name: 'News' });
+  expect(newsLink).toHaveAttribute('href', '/news');
 });
