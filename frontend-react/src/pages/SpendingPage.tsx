@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   CreditCard,
   Edit3,
+  Info,
   RefreshCw,
   Upload,
 } from 'lucide-react';
@@ -70,6 +72,17 @@ export interface SpendingUploadSummaryRecord {
   total_spend_amount: string;
   categories_detected: string[];
   status: string;
+}
+
+export interface SpendingAnomalyRecord {
+  category: string;
+  period: string;
+  observed_amount: string;
+  baseline_median: string;
+  median_absolute_deviation: string;
+  robust_z_score: number | null;
+  is_anomaly: boolean;
+  baseline_months: number;
 }
 
 export interface SpendingApi {
@@ -503,6 +516,165 @@ export function validateCsvFileSelection(file: File | null): string | null {
   return null;
 }
 
+const DEFAULT_ANOMALY_LOOKBACK_MONTHS = 6;
+const DEFAULT_ANOMALY_MIN_BASELINE_MONTHS = 3;
+const DEFAULT_ANOMALY_THRESHOLD = 3.5;
+
+function parseIsoDateYmd(value: string): { year: number; month: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() + 1 !== month ||
+    probe.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return { year, month };
+}
+
+function monthIndex(year: number, month: number): number {
+  return year * 12 + (month - 1);
+}
+
+function formatMonthFromIndex(absMonth: number): string {
+  const year = Math.floor(absMonth / 12);
+  const month = (absMonth % 12) + 1;
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
+}
+
+function medianCents(values: number[]): number {
+  if (values.length === 0) return 0;
+  const ordered = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(ordered.length / 2);
+  if (ordered.length % 2 === 1) {
+    return ordered[mid];
+  }
+  const sum = ordered[mid - 1] + ordered[mid];
+  const half = Math.trunc(sum / 2);
+  if (sum % 2 === 0) {
+    return half;
+  }
+  // Match Python Decimal ROUND_HALF_EVEN to nearest cent
+  return half % 2 === 0 ? half : half + (sum > 0 ? 1 : -1);
+}
+
+function formatCents(cents: number): string {
+  return (cents / 100).toFixed(2);
+}
+
+/**
+ * Deterministic S6-PA03 modified z-score anomaly detector mirrored on
+ * user-scoped spending transactions from ``GET /api/v1/spending/transactions``.
+ */
+export function detectSpendingAnomalies(
+  transactions: readonly SpendingTransactionRecord[],
+  options: {
+    periodMonth?: string;
+    lookbackMonths?: number;
+    minBaselineMonths?: number;
+    threshold?: number;
+  } = {},
+): SpendingAnomalyRecord[] {
+  const lookbackMonths = options.lookbackMonths ?? DEFAULT_ANOMALY_LOOKBACK_MONTHS;
+  const minBaselineMonths = options.minBaselineMonths ?? DEFAULT_ANOMALY_MIN_BASELINE_MONTHS;
+  const threshold = options.threshold ?? DEFAULT_ANOMALY_THRESHOLD;
+
+  const monthlyTotals = new Map<string, number>();
+  const categoriesWithPositiveTarget = new Map<string, Set<string>>();
+  let latestIdx: number | null = null;
+  let earliestIdx: number | null = null;
+
+  for (const tx of transactions) {
+    const parsedDate = parseIsoDateYmd(tx.date);
+    if (!parsedDate) continue;
+    const idx = monthIndex(parsedDate.year, parsedDate.month);
+    latestIdx = latestIdx === null ? idx : Math.max(latestIdx, idx);
+    earliestIdx = earliestIdx === null ? idx : Math.min(earliestIdx, idx);
+
+    const parsedAmount = Number(tx.amount);
+    if (!Number.isFinite(parsedAmount)) continue;
+    const cents = Math.round(parsedAmount * 100);
+    if (cents <= 0) continue;
+
+    const monthKey = formatMonthFromIndex(idx);
+    const category = tx.category.trim() || 'Uncategorized';
+    const mapKey = `${monthKey}\u0000${category}`;
+    monthlyTotals.set(mapKey, (monthlyTotals.get(mapKey) ?? 0) + cents);
+
+    let monthCats = categoriesWithPositiveTarget.get(monthKey);
+    if (!monthCats) {
+      monthCats = new Set<string>();
+      categoriesWithPositiveTarget.set(monthKey, monthCats);
+    }
+    monthCats.add(category);
+  }
+
+  let targetIdx: number;
+  let period: string;
+  if (options.periodMonth) {
+    const parsedPeriod = parseIsoDateYmd(`${options.periodMonth}-01`);
+    if (!parsedPeriod) return [];
+    targetIdx = monthIndex(parsedPeriod.year, parsedPeriod.month);
+    period = options.periodMonth;
+  } else {
+    if (latestIdx === null) return [];
+    targetIdx = latestIdx;
+    period = formatMonthFromIndex(targetIdx);
+  }
+
+  const historyMonthKeys: string[] = [];
+  for (let offset = lookbackMonths; offset >= 1; offset -= 1) {
+    const candidateIdx = targetIdx - offset;
+    if (earliestIdx === null || candidateIdx >= earliestIdx) {
+      historyMonthKeys.push(formatMonthFromIndex(candidateIdx));
+    }
+  }
+
+  const periodCategories = Array.from(categoriesWithPositiveTarget.get(period) ?? []).sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: 'base' }),
+  );
+
+  return periodCategories.map((category) => {
+    const history = historyMonthKeys.map(
+      (monthKey) => monthlyTotals.get(`${monthKey}\u0000${category}`) ?? 0,
+    );
+    const baselineMedian = medianCents(history);
+    const deviations = history.map((val) => Math.abs(val - baselineMedian));
+    const mad = medianCents(deviations);
+    const observed = monthlyTotals.get(`${period}\u0000${category}`) ?? 0;
+
+    let robustZScore: number | null = null;
+    let isAnomaly = false;
+    if (history.length < minBaselineMonths) {
+      robustZScore = null;
+      isAnomaly = false;
+    } else if (mad === 0) {
+      robustZScore = null;
+      isAnomaly = observed !== baselineMedian;
+    } else {
+      const rawZ = (0.6745 * (observed - baselineMedian)) / mad;
+      robustZScore = Number(rawZ.toFixed(4));
+      isAnomaly = Math.abs(robustZScore) > threshold;
+    }
+
+    return {
+      category,
+      period,
+      observed_amount: formatCents(observed),
+      baseline_median: formatCents(baselineMedian),
+      median_absolute_deviation: formatCents(mad),
+      robust_z_score: robustZScore,
+      is_anomaly: isAnomaly,
+      baseline_months: history.length,
+    };
+  });
+}
+
 export const SpendingPage: React.FC<SpendingPageProps> = ({ api = defaultSpendingApi }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -646,6 +818,17 @@ export const SpendingPage: React.FC<SpendingPageProps> = ({ api = defaultSpendin
       })),
     [sortedTrends],
   );
+
+  const anomalies = useMemo(() => detectSpendingAnomalies(transactions), [transactions]);
+  const flaggedAnomalies = useMemo(
+    () => anomalies.filter((item) => item.is_anomaly),
+    [anomalies],
+  );
+  const hasSufficientBaseline = useMemo(
+    () => anomalies.some((item) => item.baseline_months >= DEFAULT_ANOMALY_MIN_BASELINE_MONTHS),
+    [anomalies],
+  );
+  const anomalyPeriod = anomalies[0]?.period ?? null;
 
   return (
     <div>
@@ -1054,6 +1237,148 @@ export const SpendingPage: React.FC<SpendingPageProps> = ({ api = defaultSpendin
               )}
             </section>
           </div>
+
+          {/* Spending Anomaly Insights (S6-PA03) */}
+          <section
+            className="glass-card"
+            data-testid="spending-anomalies-section"
+            aria-label="Spending anomaly insights"
+            style={{ padding: '24px' }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px',
+                marginBottom: '10px',
+              }}
+            >
+              <h3
+                style={{
+                  fontSize: '1.2rem',
+                  color: 'var(--color-text)',
+                  margin: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <AlertTriangle size={18} color="var(--color-accent-coral)" aria-hidden="true" />{' '}
+                Monthly Spending Anomaly Insights
+              </h3>
+              {anomalyPeriod && (
+                <span className="badge badge-info" data-testid="spending-anomalies-period">
+                  Period: {anomalyPeriod} · Threshold |z| &gt; {DEFAULT_ANOMALY_THRESHOLD}
+                </span>
+              )}
+            </div>
+
+            <p
+              data-testid="spending-anomalies-disclaimer"
+              style={{
+                fontSize: '0.84rem',
+                color: 'var(--color-text-muted)',
+                marginBottom: '16px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              <Info size={14} aria-hidden="true" />
+              <span>
+                Deterministic modified z-score analysis on your masked spending debits (up to 6
+                prior months; refunds excluded). Statistical flags are informational only, not fraud
+                findings or financial advice.
+              </span>
+            </p>
+
+            {transactions.length === 0 || anomalies.length === 0 ? (
+              <p
+                data-testid="spending-anomalies-empty"
+                style={{ color: 'var(--color-text-muted)', margin: 0, fontSize: '0.9rem' }}
+              >
+                No positive debit categories available for monthly anomaly comparison yet.
+              </p>
+            ) : !hasSufficientBaseline ? (
+              <div
+                data-testid="spending-anomalies-insufficient-baseline"
+                role="status"
+                style={{
+                  padding: '14px 16px',
+                  borderRadius: '12px',
+                  background: 'var(--color-surface-elevated)',
+                  border: '1px solid var(--color-surface-divider)',
+                  fontSize: '0.88rem',
+                  color: 'var(--color-text-muted)',
+                }}
+              >
+                At least {DEFAULT_ANOMALY_MIN_BASELINE_MONTHS} prior months of transaction history
+                are required before flagging category spending anomalies (currently{' '}
+                {anomalies[0]?.baseline_months ?? 0}{' '}
+                {anomalies[0]?.baseline_months === 1 ? 'month' : 'months'} observed).
+              </div>
+            ) : flaggedAnomalies.length === 0 ? (
+              <div
+                data-testid="spending-anomalies-normal"
+                role="status"
+                style={{
+                  padding: '14px 16px',
+                  borderRadius: '12px',
+                  background: '#ECFDF5',
+                  border: '1px solid #6EE7B7',
+                  color: '#065F46',
+                  fontSize: '0.88rem',
+                  fontWeight: 600,
+                }}
+              >
+                No unusual spending spikes or drops detected for {anomalyPeriod}.
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gap: '12px' }}>
+                {flaggedAnomalies.map((item) => (
+                  <div
+                    key={`${item.period}-${item.category}`}
+                    data-testid={`spending-anomaly-alert-${item.category}`}
+                    style={{
+                      padding: '14px 16px',
+                      borderRadius: '12px',
+                      background: 'rgba(201, 122, 16, 0.08)',
+                      border: '1px solid rgba(201, 122, 16, 0.35)',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <strong style={{ color: 'var(--color-text)', overflowWrap: 'anywhere' }}>
+                          {item.category}
+                        </strong>
+                        <span className="badge badge-warning">Anomaly Flagged</span>
+                      </div>
+                      <div style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', marginTop: '4px' }}>
+                        Observed {formatUsd(item.observed_amount)} vs {item.baseline_months}-month
+                        median {formatUsd(item.baseline_median)} (MAD{' '}
+                        {formatUsd(item.median_absolute_deviation)})
+                      </div>
+                    </div>
+                    <div
+                      data-testid={`spending-anomaly-zscore-${item.category}`}
+                      style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--color-text)' }}
+                    >
+                      {item.robust_z_score === null
+                        ? 'Modified z-score: Undefined (zero baseline variance)'
+                        : `Modified z-score: ${item.robust_z_score.toFixed(4)}`}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
 
           {/* Masked Transactions Table + Category Correction */}
           <section
