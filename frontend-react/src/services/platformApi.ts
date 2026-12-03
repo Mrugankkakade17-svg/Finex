@@ -3,8 +3,37 @@ import { getActiveAuthSession } from './authService';
 
 // Kept in memory only for the active local persona session; never persisted to browser storage.
 let activeLocalSessionToken: string | null = null;
+let latestUnreadNotificationCount: number | null = null;
+const unreadNotificationListeners = new Set<(count: number | null) => void>();
+
+export function getLatestUnreadNotificationCount(): number | null {
+  return latestUnreadNotificationCount;
+}
+
+export function setLatestUnreadNotificationCount(count: number | null): void {
+  const normalized = typeof count === 'number' && Number.isFinite(count) ? Math.max(0, Math.floor(count)) : null;
+  if (latestUnreadNotificationCount === normalized) {
+    return;
+  }
+  latestUnreadNotificationCount = normalized;
+  unreadNotificationListeners.forEach((listener) => {
+    listener(latestUnreadNotificationCount);
+  });
+}
+
+export function subscribeUnreadNotificationCount(
+  listener: (count: number | null) => void
+): () => void {
+  unreadNotificationListeners.add(listener);
+  return () => {
+    unreadNotificationListeners.delete(listener);
+  };
+}
 
 export function setActiveLocalSessionToken(token: string | null): void {
+  if (activeLocalSessionToken !== token) {
+    setLatestUnreadNotificationCount(null);
+  }
   activeLocalSessionToken = token;
 }
 
@@ -60,6 +89,16 @@ export interface AlertRuleCreateInput {
   cooldown_minutes: number;
 }
 
+export interface AlertRulePatchInput {
+  rule_name?: string;
+  condition_type?: AlertConditionType;
+  target_symbol_or_goal?: string;
+  comparison_operator?: ComparisonOperator;
+  threshold_value?: number;
+  cooldown_minutes?: number;
+  is_active?: boolean;
+}
+
 export interface AlertRule {
   rule_id: string;
   rule_name: string;
@@ -85,6 +124,30 @@ export interface NotificationItem {
 export interface NotificationListResult {
   unread_count: number;
   notifications: NotificationItem[];
+}
+
+export interface NotificationPreferences {
+  in_app_enabled: boolean;
+  push_enabled: boolean;
+  email_enabled: boolean;
+  updated_at: string;
+}
+
+export interface NotificationPreferencesPatchInput {
+  in_app_enabled?: boolean;
+  push_enabled?: boolean;
+  email_enabled?: boolean;
+}
+
+export type AlertEventType = 'price' | 'drift' | 'goal' | 'streak';
+
+export interface AlertEvent {
+  event_id: string;
+  rule_id: string;
+  dedupe_key: string;
+  event_type: AlertEventType | string;
+  payload: Record<string, unknown>;
+  created_at: string;
 }
 
 export interface FeatureFlagStatus {
@@ -148,9 +211,23 @@ export interface PlatformApiClient {
   getGoal(goalId: string, signal?: AbortSignal): Promise<GoalRecord>;
   listAlertRules(signal?: AbortSignal): Promise<AlertRule[]>;
   createAlertRule(input: AlertRuleCreateInput, signal?: AbortSignal): Promise<AlertRule>;
+  updateAlertRule?(
+    ruleId: string,
+    patch: AlertRulePatchInput,
+    signal?: AbortSignal
+  ): Promise<AlertRule>;
   deleteAlertRule(ruleId: string, signal?: AbortSignal): Promise<{ rule_id: string; deleted: boolean }>;
   listNotifications(signal?: AbortSignal): Promise<NotificationListResult>;
   markNotificationRead(notifId: string, signal?: AbortSignal): Promise<NotificationItem>;
+  getNotificationPreferences?(signal?: AbortSignal): Promise<NotificationPreferences>;
+  updateNotificationPreferences?(
+    patch: NotificationPreferencesPatchInput,
+    signal?: AbortSignal
+  ): Promise<NotificationPreferences>;
+  listAlertEvents?(
+    options?: { limit?: number; ruleId?: string },
+    signal?: AbortSignal
+  ): Promise<AlertEvent[]>;
   getObservability(signal?: AbortSignal): Promise<SystemObservabilityReport>;
   listFlags(signal?: AbortSignal): Promise<FeatureFlagStatus[]>;
   toggleFlag(flagKey: string, enabled: boolean, signal?: AbortSignal): Promise<FeatureFlagStatus>;
@@ -161,6 +238,7 @@ export interface PlatformApiConfig {
   apiClient?: ApiClient;
   timeoutMs?: number;
   getAuthToken?: () => string | null;
+  syncUnreadIndicator?: boolean;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -207,7 +285,7 @@ export function createPlatformApiClient(config: PlatformApiConfig = {}): Platfor
 
   async function request<T>(
     path: string,
-    method: 'GET' | 'POST' | 'DELETE',
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     body?: unknown,
     signal?: AbortSignal
   ): Promise<T> {
@@ -315,6 +393,13 @@ export function createPlatformApiClient(config: PlatformApiConfig = {}): Platfor
 
     listAlertRules: (signal) => request<AlertRule[]>('/api/v1/alerts/rules', 'GET', undefined, signal),
     createAlertRule: (input, signal) => request<AlertRule>('/api/v1/alerts/rules', 'POST', input, signal),
+    updateAlertRule: (ruleId, patch, signal) =>
+      request<AlertRule>(
+        `/api/v1/alerts/rules/${encodeURIComponent(ruleId)}`,
+        'PATCH',
+        patch,
+        signal
+      ),
     deleteAlertRule: (ruleId, signal) =>
       request<{ rule_id: string; deleted: boolean }>(
         `/api/v1/alerts/rules/${encodeURIComponent(ruleId)}`,
@@ -322,8 +407,18 @@ export function createPlatformApiClient(config: PlatformApiConfig = {}): Platfor
         undefined,
         signal
       ),
-    listNotifications: (signal) =>
-      request<NotificationListResult>('/api/v1/alerts/notifications', 'GET', undefined, signal),
+    listNotifications: async (signal) => {
+      const result = await request<NotificationListResult>(
+        '/api/v1/alerts/notifications',
+        'GET',
+        undefined,
+        signal
+      );
+      if (config.syncUnreadIndicator) {
+        setLatestUnreadNotificationCount(result.unread_count);
+      }
+      return result;
+    },
     markNotificationRead: (notifId, signal) =>
       request<NotificationItem>(
         `/api/v1/alerts/notifications/${encodeURIComponent(notifId)}/read`,
@@ -331,6 +426,31 @@ export function createPlatformApiClient(config: PlatformApiConfig = {}): Platfor
         undefined,
         signal
       ),
+    getNotificationPreferences: (signal) =>
+      request<NotificationPreferences>('/api/v1/alerts/preferences', 'GET', undefined, signal),
+    updateNotificationPreferences: (patch, signal) =>
+      request<NotificationPreferences>(
+        '/api/v1/alerts/preferences',
+        'PATCH',
+        patch,
+        signal
+      ),
+    listAlertEvents: (options, signal) => {
+      const params = new URLSearchParams();
+      if (options?.limit !== undefined) {
+        params.set('limit', String(options.limit));
+      }
+      if (options?.ruleId) {
+        params.set('rule_id', options.ruleId);
+      }
+      const query = params.toString();
+      return request<AlertEvent[]>(
+        query ? `/api/v1/alerts/events?${query}` : '/api/v1/alerts/events',
+        'GET',
+        undefined,
+        signal
+      );
+    },
 
     getObservability: (signal) =>
       request<SystemObservabilityReport>('/api/v1/ops/observability', 'GET', undefined, signal),
@@ -349,4 +469,5 @@ export function createPlatformApiClient(config: PlatformApiConfig = {}): Platfor
 
 export const platformApi: PlatformApiClient = createPlatformApiClient({
   getAuthToken: getActivePlatformBearerToken,
+  syncUnreadIndicator: true,
 });

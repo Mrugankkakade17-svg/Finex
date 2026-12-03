@@ -1,8 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X, Moon, Sun } from 'lucide-react';
+import { Bell, Menu, X, Moon, Sun } from 'lucide-react';
 import { useLocalSession } from '../context/LocalSessionContext';
 import { useAuth } from '../context/AuthContext';
+import {
+  getActivePlatformBearerToken,
+  getLatestUnreadNotificationCount,
+  platformApi,
+  subscribeUnreadNotificationCount,
+} from '../services/platformApi';
 import './LocalApplication.css';
 
 const links = [
@@ -59,9 +65,55 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
     if (isTestEnv) return false;
     return localStorage.getItem('finex_dark_mode') === 'true';
   });
+  const [unreadAlertsCount, setUnreadAlertsCount] = useState<number | null>(() =>
+    getLatestUnreadNotificationCount()
+  );
 
   const pilot = location.pathname.startsWith('/pilot/');
   const theme = darkMode ? 'dark' : 'light';
+  const customAuthActive = !isTestEnv && isAuthenticated && authUser?.displayName;
+  const hasAuthenticatedSession = Boolean(session.user || customAuthActive);
+  const onboardingReady = Boolean(customAuthActive || session.onboarding?.onboarding_completed);
+
+  useEffect(() => {
+    setUnreadAlertsCount(getLatestUnreadNotificationCount());
+    return subscribeUnreadNotificationCount(setUnreadAlertsCount);
+  }, []);
+
+  useEffect(() => {
+    if (!hasAuthenticatedSession) {
+      setUnreadAlertsCount(null);
+      return;
+    }
+    if (
+      isTestEnv ||
+      session.busy ||
+      !onboardingReady ||
+      location.pathname === '/login' ||
+      location.pathname === '/onboarding' ||
+      location.pathname === '/alerts' ||
+      !getActivePlatformBearerToken()
+    ) {
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void platformApi.listNotifications(controller.signal).catch(() => {
+        // Keep shell navigation resilient if alerts capability is unmounted or unauthenticated.
+      });
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    hasAuthenticatedSession,
+    onboardingReady,
+    session.busy,
+    session.user?.id,
+    session.sessionEpoch,
+    location.pathname,
+  ]);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -78,7 +130,6 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
     }
   }, [darkMode, theme]);
 
-  const customAuthActive = !isTestEnv && isAuthenticated && authUser?.displayName;
   const activeUserName =
     session.onboarding?.draft?.display_name?.trim() ||
     (customAuthActive ? authUser?.displayName : null) ||
@@ -156,6 +207,33 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
             {darkMode ? <Moon size={14} aria-hidden="true" /> : <Sun size={14} aria-hidden="true" />}
             <span>Dark Mode</span>
           </button>
+
+          {hasAuthenticatedSession && (
+            <Link
+              to="/alerts"
+              data-testid="nav-notification-indicator"
+              className={`local-alert-indicator${
+                unreadAlertsCount !== null && unreadAlertsCount > 0
+                  ? ' local-alert-indicator--unread'
+                  : ''
+              }`}
+              aria-label={
+                unreadAlertsCount !== null && unreadAlertsCount > 0
+                  ? `Notification indicator: ${unreadAlertsCount} unread`
+                  : 'Notification indicator'
+              }
+            >
+              <Bell size={16} aria-hidden="true" />
+              {unreadAlertsCount !== null && unreadAlertsCount > 0 ? (
+                <>
+                  <span className="local-alert-indicator__dot" aria-hidden="true" />
+                  <span className="local-alert-indicator__count">{unreadAlertsCount}</span>
+                </>
+              ) : (
+                <span>Alerts</span>
+              )}
+            </Link>
+          )}
 
           {session.user && (
             <span data-testid="local-persona" className="local-user-pill">
@@ -294,7 +372,19 @@ export function LocalApplicationShell({ children }: { children: React.ReactNode 
                 }
               >
                 <span>{link.label}</span>
-                <span className="local-nav-dot" aria-hidden="true" />
+                {link.path === '/alerts' &&
+                unreadAlertsCount !== null &&
+                unreadAlertsCount > 0 ? (
+                  <span
+                    className="local-nav-badge"
+                    data-testid="sidebar-alerts-unread-badge"
+                    aria-label={`${unreadAlertsCount} unread`}
+                  >
+                    {unreadAlertsCount}
+                  </span>
+                ) : (
+                  <span className="local-nav-dot" aria-hidden="true" />
+                )}
               </NavLink>
             ))}
           </nav>
