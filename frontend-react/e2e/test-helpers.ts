@@ -9,21 +9,15 @@ export async function resetE2EFixture(request: APIRequestContext): Promise<void>
 }
 
 export async function signInAndCompleteOnboarding(page: Page, displayName: string): Promise<void> {
-  let issuedAccessToken = '';
-  page.on('response', async (response) => {
-    if (
-      response.url().endsWith('/api/v1/local-auth/mock-login') &&
-      response.status() === 200
-    ) {
-      const payload = await response.json().catch(() => null);
-      const token = payload?.data?.access_token;
-      if (typeof token === 'string') issuedAccessToken = token;
-    }
-  });
-
   await page.goto('/login');
   await expect(page.getByRole('heading', { name: 'Choose a local persona' })).toBeVisible();
+  const loginResponsePromise = page.waitForResponse((response) =>
+    response.url().endsWith('/api/v1/local-auth/mock-login') && response.status() === 200,
+  );
   await page.getByRole('button', { name: 'Sign in as learner-a' }).click();
+  const loginResponse = await loginResponsePromise;
+  const loginPayload = await loginResponse.json().catch(() => null);
+  const issuedAccessToken = loginPayload?.data?.access_token;
   await expect(page).toHaveURL(/\/onboarding$/);
   await expect(page.getByRole('heading', { name: 'Your local onboarding' })).toBeVisible();
   expect(issuedAccessToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
