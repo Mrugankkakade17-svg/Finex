@@ -16,6 +16,7 @@ import { LocalPortfolioPage } from './pages/LocalPortfolioPage';
 import { MarketPage } from './pages/MarketPage';
 import { WatchlistPage } from './pages/WatchlistPage';
 import { PaperTradingPage } from './pages/PaperTradingPage';
+import { NewsPage } from './pages/NewsPage';
 import { GoalsPage } from './pages/GoalsPage';
 import { SpendingPage } from './pages/SpendingPage';
 import { ScamCheckPage } from './pages/ScamCheckPage';
@@ -95,6 +96,14 @@ function AppContent() {
         element={
           <LocalApplicationGuard>
             <PaperTradingPage />
+          </LocalApplicationGuard>
+        }
+      />
+      <Route
+        path="/news"
+        element={
+          <LocalApplicationGuard>
+            <NewsPage />
           </LocalApplicationGuard>
         }
       />
@@ -226,4 +235,3 @@ function App({ client }: { client?: LocalApplicationClient } = {}) {
   );
 }
 export default App;
-
