@@ -225,7 +225,7 @@ Run of the full `tests/security/` suite (including `test_google_oauth_security.p
 
 ## 7. Current Security Remediation Follow-up (2026-12-03)
 
-This section records a fresh audit from the remediation branch based on `origin/dev` commit `b34f2e91b3a379e589e414e0417dcb2265853d58`. It supersedes the earlier audit totals and risk statements in sections 5–6. Issue #105 and PR #199 were checked live; #105 is still open and #199 is merged.
+This section records fresh audits started from `origin/dev` commit `b34f2e91b3a379e589e414e0417dcb2265853d58`. Before PR preparation, the feature branch was updated by merging the latest fetched `origin/dev` commit `870f94958f8d5f0e51666982b92ecec5ac06aa87`; the merge was clean with respect to the remediation files. It supersedes the earlier audit totals and risk statements in sections 5–6. Issue #105 and PR #199 were checked live; #105 is still open and #199 is merged.
 
 ### 7.1 Fresh Baseline and After-Audit Results
 
@@ -234,7 +234,7 @@ This section records a fresh audit from the remediation branch based on `origin/
 | Frontend `npm audit --json` | 50 findings: 9 low, 8 moderate, 29 high, 4 critical (exit 1) | 29 findings: 9 low, 6 moderate, 14 high, 0 critical (exit 1) |
 | Frontend `npm audit --omit=dev --json` | Not captured before changes | 28 findings: 9 low, 5 moderate, 14 high, 0 critical (exit 1) |
 | Backend `pip-audit -r backend/requirements.txt --format json` | 37 finding records across 8 packages, representing 21 distinct advisories (exit 1) | 0 findings in the requirements resolution (exit 0) |
-| Backend whole-venv `pip-audit --format json` | Not captured before changes | 0 findings in the synchronized isolated venv (exit 0) |
+| Backend whole-venv `pip-audit --format json` | Not captured before changes | 0 findings across 93 installed distributions in the synchronized isolated venv (exit 0) |
 
 All four critical frontend package findings from the fresh baseline were remediated:
 
@@ -285,7 +285,7 @@ The remaining package groups include `@tootallnate/once` and Jest 27 (low), `pos
 | `pip-audit -r backend/requirements.txt --format json` | Exit 0; no known vulnerabilities; report saved at `artifacts/s8_mr01/pip-audit-after.json` |
 | `pip-audit --format json` on synchronized venv | Exit 0; no known vulnerabilities; environment report retained in the local run output |
 | `pip check` | Exit 0; no broken requirements |
-| Backend targeted auth/security tests (`test_auth_contract.py`, Google OAuth security, token/Google service, S8 dependency audit, S8 CORS review) | 61 passed in 8.80 s, 54 warnings, exit 0 |
+| Backend targeted auth/security tests (`test_auth_contract.py`, Google OAuth security, token/Google service, S8 dependency audit, S8 CORS review) | 61 passed in 8.76 s, 54 warnings, exit 0 |
 | `python -m ruff check .` | Exit 0; all checks passed |
 | `git diff --check` | Exit 0 |
 
