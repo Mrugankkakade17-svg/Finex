@@ -26,9 +26,7 @@ _ARTICLE = {
 
 
 class FakeNewsStore:
-    def __init__(
-        self, rows: list[dict[str, Any]] | None = None, total: int | None = None
-    ) -> None:
+    def __init__(self, rows: list[dict[str, Any]] | None = None, total: int | None = None) -> None:
         self.rows = rows if rows is not None else [_ARTICLE]
         self.total = len(self.rows) if total is None else total
         self.query: dict[str, Any] | None = None
@@ -50,9 +48,7 @@ def client():
 def test_news_route_filters_and_paginates_shared_articles(client) -> None:
     test_client, store = client
 
-    response = test_client.get(
-        "/api/v1/news?ticker=msft&sentiment=positive&page=2&page_size=1"
-    )
+    response = test_client.get("/api/v1/news?ticker=msft&sentiment=positive&page=2&page_size=1")
 
     assert response.status_code == 200
     data = response.json()["data"]

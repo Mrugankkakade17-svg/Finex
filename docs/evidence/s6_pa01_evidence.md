@@ -22,6 +22,7 @@ Commands were run from `backend` unless stated otherwise.
 | Command | Result |
 | --- | --- |
 | `python -m ruff check .` | Passed: `All checks passed!` |
+| `python -m ruff format --check .` | Passed: `501 files already formatted` after formatting the new route tests. |
 | `python -m pytest -q --no-cov tests\test_s6_pa01_news_routes.py` | Passed: `6 passed, 4 warnings` |
 | `python -m pytest -q --no-cov tests\security\test_s8_li01_auth_matrix.py -k "test_every_route and news"` | Passed: `2 passed, 225 deselected` (anonymous, user A, user B, and admin access probes) |
 | `python -m pytest -q --no-cov tests\security\test_s8_li01_auth_matrix.py::test_route_inventory_is_explicit_and_complete tests\test_s6_pa01_news_routes.py` | Passed before the access-matrix case was extended for unavailable PostgreSQL: `7 passed` |
