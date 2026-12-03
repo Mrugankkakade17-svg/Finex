@@ -84,6 +84,14 @@ function AppContent() {
         }
       />
       <Route
+        path="/news"
+        element={
+          <LocalApplicationGuard>
+            <NewsPage />
+          </LocalApplicationGuard>
+        }
+      />
+      <Route
         path="/watchlist"
         element={
           <LocalApplicationGuard>
@@ -96,14 +104,6 @@ function AppContent() {
         element={
           <LocalApplicationGuard>
             <PaperTradingPage />
-          </LocalApplicationGuard>
-        }
-      />
-      <Route
-        path="/news"
-        element={
-          <LocalApplicationGuard>
-            <NewsPage />
           </LocalApplicationGuard>
         }
       />
@@ -235,3 +235,4 @@ function App({ client }: { client?: LocalApplicationClient } = {}) {
   );
 }
 export default App;
+
