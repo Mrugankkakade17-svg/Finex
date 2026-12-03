@@ -78,3 +78,15 @@ test('AppShell navigation exposes /scam-check route link', () => {
   const scamLink = screen.getByRole('link', { name: 'Scam Check' });
   expect(scamLink).toHaveAttribute('href', '/scam-check');
 });
+
+test('AppShell navigation exposes /news route link', () => {
+  render(
+    <MemoryRouter initialEntries={['/dashboard']}>
+      <AppShell>
+        <p>Workspace</p>
+      </AppShell>
+    </MemoryRouter>,
+  );
+  const newsLink = screen.getByRole('link', { name: 'News' });
+  expect(newsLink).toHaveAttribute('href', '/news');
+});

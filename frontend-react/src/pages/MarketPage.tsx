@@ -1,9 +1,32 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Search, TrendingUp, TrendingDown, AlertTriangle, Star, RefreshCw } from 'lucide-react';
 import { getMarketConfig, marketService } from '../services/marketService';
+import {
+  NewsSentiment,
+  PlatformApiClient,
+  PlatformApiError,
+  platformApi,
+} from '../services/platformApi';
 import { MarketQuote, MarketSecurity, getFreshnessBadgeMeta } from '../types/market';
+import { isValidNewsTicker, resolveSentimentBadgeMeta } from './NewsPage';
 
-export const MarketPage: React.FC = () => {
+export interface MarketPageProps {
+  api?: Pick<PlatformApiClient, 'listTickerSentiment'>;
+}
+
+interface TickerSentimentState {
+  status: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  sentiment: NewsSentiment | null;
+  note: string | null;
+}
+
+const INITIAL_SENTIMENT_STATE: TickerSentimentState = {
+  status: 'idle',
+  sentiment: null,
+  note: null,
+};
+
+export const MarketPage: React.FC<MarketPageProps> = ({ api = platformApi }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<MarketSecurity[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -18,6 +41,16 @@ export const MarketPage: React.FC = () => {
   const [watchlistSymbols, setWatchlistSymbols] = useState<string[]>([]);
   const [watchlistBusy, setWatchlistBusy] = useState(false);
   const [watchlistError, setWatchlistError] = useState<string | null>(null);
+  const [sentimentState, setSentimentState] = useState<TickerSentimentState>(INITIAL_SENTIMENT_STATE);
+
+  const sentimentRequestIdRef = useRef(0);
+  const sentimentAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      sentimentAbortRef.current?.abort();
+    };
+  }, []);
 
   const mode = getMarketConfig().mode;
 
@@ -55,6 +88,57 @@ export const MarketPage: React.FC = () => {
     setWatchlistError(null);
     setQuoteLoading(true);
 
+    sentimentAbortRef.current?.abort();
+    const requestId = ++sentimentRequestIdRef.current;
+    const normalizedTicker = security.symbol.trim().toUpperCase();
+
+    if (!api.listTickerSentiment || !isValidNewsTicker(normalizedTicker)) {
+      setSentimentState({
+        status: 'unavailable',
+        sentiment: null,
+        note: 'No informational sentiment score is available for this symbol.',
+      });
+    } else {
+      const controller = new AbortController();
+      sentimentAbortRef.current = controller;
+      setSentimentState({ status: 'loading', sentiment: null, note: null });
+      void api
+        .listTickerSentiment(normalizedTicker, { pageSize: 1 }, controller.signal)
+        .then((pageResult) => {
+          if (controller.signal.aborted || requestId !== sentimentRequestIdRef.current) {
+            return;
+          }
+          const latestSentiment = pageResult.items[0]?.sentiment ?? null;
+          if (!latestSentiment) {
+            setSentimentState({
+              status: 'unavailable',
+              sentiment: null,
+              note: 'No informational sentiment score is available for this symbol.',
+            });
+            return;
+          }
+          setSentimentState({
+            status: 'loaded',
+            sentiment: latestSentiment,
+            note: latestSentiment.disclaimer,
+          });
+        })
+        .catch((err) => {
+          if (
+            controller.signal.aborted ||
+            requestId !== sentimentRequestIdRef.current ||
+            (err instanceof PlatformApiError && err.code === 'REQUEST_CANCELLED')
+          ) {
+            return;
+          }
+          setSentimentState({
+            status: 'unavailable',
+            sentiment: null,
+            note: 'Informational sentiment is currently unavailable from the backend.',
+          });
+        });
+    }
+
     try {
       const result = await marketService.getQuote(security.symbol);
       setQuote(result);
@@ -88,6 +172,7 @@ export const MarketPage: React.FC = () => {
   const effectiveAsOf = quote?.freshness?.as_of ?? quote?.dataAsOf;
   const effectiveReason = quote?.freshness?.reason ?? quote?.reason;
   const isUnavailableQuote = quote?.dataStatus === 'UNAVAILABLE' || quote?.priceAvailable === false;
+  const sentimentBadgeMeta = resolveSentimentBadgeMeta(sentimentState.sentiment);
 
   return (
     <div>
@@ -299,26 +384,101 @@ export const MarketPage: React.FC = () => {
                 Latest Available Quote
               </h3>
               {selectedSecurity && !quoteLoading && quote && !quoteError && badgeMeta && (
-                <span
-                  data-testid="quote-freshness-badge"
-                  data-status={badgeMeta.status}
-                  title={badgeMeta.description}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    padding: '4px 10px',
-                    borderRadius: '999px',
-                    fontSize: '0.75rem',
-                    fontWeight: 700,
-                    color: badgeMeta.color,
-                    background: badgeMeta.background,
-                    border: `1px solid ${badgeMeta.borderColor}`,
-                  }}
-                >
-                  {badgeMeta.label}
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span
+                    data-testid="quote-freshness-badge"
+                    data-status={badgeMeta.status}
+                    title={badgeMeta.description}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      color: badgeMeta.color,
+                      background: badgeMeta.background,
+                      border: `1px solid ${badgeMeta.borderColor}`,
+                    }}
+                  >
+                    {badgeMeta.label}
+                  </span>
+                </div>
               )}
             </div>
+
+            {selectedSecurity && sentimentState.status !== 'idle' && (
+              <div
+                data-testid="market-sentiment-panel"
+                style={{
+                  marginBottom: '14px',
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  border: '1px solid var(--color-border)',
+                  background: 'var(--color-surface)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  {sentimentState.status === 'loading' ? (
+                    <span
+                      role="status"
+                      data-testid="market-sentiment-loading"
+                      style={{
+                        fontSize: '0.78rem',
+                        fontWeight: 600,
+                        color: 'var(--color-text-muted)',
+                      }}
+                    >
+                      Sentiment: Loading…
+                    </span>
+                  ) : (
+                    <span
+                      data-testid="market-sentiment-badge"
+                      data-sentiment-status={sentimentBadgeMeta.status}
+                      aria-label={sentimentBadgeMeta.accessibleText}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                        color: sentimentBadgeMeta.color,
+                        background: sentimentBadgeMeta.background,
+                        border: `1px solid ${sentimentBadgeMeta.borderColor}`,
+                      }}
+                    >
+                      Sentiment: {sentimentBadgeMeta.label}
+                    </span>
+                  )}
+                  {sentimentState.sentiment && (
+                    <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>
+                      {sentimentState.sentiment.model_version}
+                    </span>
+                  )}
+                </div>
+                {sentimentState.note && (
+                  <p
+                    data-testid="market-sentiment-note"
+                    style={{
+                      margin: '6px 0 0',
+                      fontSize: '0.74rem',
+                      color: 'var(--color-text-muted)',
+                    }}
+                  >
+                    {sentimentState.note}
+                  </p>
+                )}
+              </div>
+            )}
 
             {!selectedSecurity && (
               <p style={{ color: 'var(--color-text-muted)', fontSize: '0.88rem' }}>
