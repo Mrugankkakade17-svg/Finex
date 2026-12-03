@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { ApiClient, ApiClientError, finexApiClient } from '../services/apiClient';
 import { getActiveAuthSession } from '../services/authService';
+import { getActivePlatformBearerToken } from '../services/platformApi';
 
 export type PaperSide = 'BUY' | 'SELL';
 export type PaperExchange = 'NASDAQ' | 'NYSE';
@@ -129,7 +130,7 @@ function readSessionStorageToken(): string | null {
 }
 
 function resolveDefaultAuthToken(): string | null {
-  return getActiveAuthSession()?.access_token ?? readSessionStorageToken();
+  return getActivePlatformBearerToken() ?? getActiveAuthSession()?.access_token ?? readSessionStorageToken();
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

@@ -101,12 +101,19 @@ const Map<String, _CachedQuote> _fixtureQuotes = {
 /// Follows the same constructor/dependency injection pattern as
 /// [PaperTradingService] and [GoalService].
 class MarketService extends ChangeNotifier {
+  static final Uri _defaultBaseUri = Uri.parse(
+    const String.fromEnvironment(
+      'FINEX_API_BASE_URL',
+      defaultValue: 'http://127.0.0.1:8000',
+    ),
+  );
+
   final Uri baseUri;
   final http.Client _client;
   final Future<String?> Function()? tokenProvider;
 
   MarketService({Uri? baseUri, http.Client? client, this.tokenProvider})
-    : baseUri = baseUri ?? Uri.parse('http://127.0.0.1:8000'),
+    : baseUri = baseUri ?? _defaultBaseUri,
       _client = client ?? http.Client();
 
   // ── Static singleton kept for backward compatibility with tests that
@@ -115,7 +122,7 @@ class MarketService extends ChangeNotifier {
   static final MarketService _instance = MarketService._internal();
   factory MarketService.fixture() => _instance;
   MarketService._internal()
-    : baseUri = Uri.parse('http://127.0.0.1:8000'),
+    : baseUri = _defaultBaseUri,
       _client = http.Client(),
       tokenProvider = null;
 
@@ -238,13 +245,59 @@ class MarketService extends ChangeNotifier {
         .toList();
   }
 
-  // ── MKT-02: Get quote (fixture-only until backend route exists) ────
+  // ── MKT-02: Get quote (API-backed when tokenProvider configured, fixture otherwise) ──
 
   /// Get the latest available quote for [symbol].
-  /// Returns an explicit UNAVAILABLE status instead of throwing, so the
-  /// client can render a PRICE_UNAVAILABLE state per the handbook.
+  /// Returns an explicit UNAVAILABLE status instead of throwing on outage, so
+  /// the client renders PRICE_UNAVAILABLE per the handbook, and throws
+  /// `SYMBOL_NOT_SUPPORTED` when the symbol does not exist (404).
   Future<MarketQuote> getQuote(String symbol) async {
     final normalized = symbol.trim().toUpperCase();
+    if (normalized.isEmpty) {
+      throw Exception('SYMBOL_NOT_SUPPORTED');
+    }
+
+    if (tokenProvider != null) {
+      final uri = baseUri.replace(
+        path: '/api/v1/market/quotes/${Uri.encodeComponent(normalized)}',
+      );
+      try {
+        final response = await _client.get(uri, headers: await _headers());
+        if (response.statusCode == 404) {
+          throw Exception('SYMBOL_NOT_SUPPORTED');
+        }
+        final data = _unwrapJson(response);
+        return MarketQuote.fromJson(data);
+      } on MarketException catch (exc) {
+        if (exc.statusCode == 404 || exc.code == 'SYMBOL_NOT_SUPPORTED') {
+          throw Exception('SYMBOL_NOT_SUPPORTED');
+        }
+        return MarketQuote(
+          symbol: normalized,
+          price: 0,
+          currency: 'USD',
+          changeValue: 0,
+          changePercent: 0,
+          source: 'market-api',
+          dataAsOf: DateTime.now(),
+          dataStatus: DataStatus.unavailable,
+        );
+      } catch (exc) {
+        if (exc.toString().contains('SYMBOL_NOT_SUPPORTED')) {
+          rethrow;
+        }
+        return MarketQuote(
+          symbol: normalized,
+          price: 0,
+          currency: 'USD',
+          changeValue: 0,
+          changePercent: 0,
+          source: 'market-api',
+          dataAsOf: DateTime.now(),
+          dataStatus: DataStatus.unavailable,
+        );
+      }
+    }
 
     if (normalized == kUnavailableSymbol) {
       return MarketQuote(

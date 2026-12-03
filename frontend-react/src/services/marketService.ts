@@ -1,4 +1,5 @@
 import { ApiClient, createApiClient, finexApiClient, getApiBaseUrl } from './apiClient';
+import { getActivePlatformBearerToken } from './platformApi';
 import {
   DataFreshness,
   DataStatus,
@@ -198,6 +199,10 @@ let watchlist: WatchlistItem[] = createInitialFixtureWatchlist();
 let runtimeOverrides: Partial<MarketServiceConfig> = {};
 
 function defaultAuthToken(): string | null {
+  const platformToken = getActivePlatformBearerToken();
+  if (platformToken) {
+    return platformToken;
+  }
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
       return window.sessionStorage.getItem('finex_access_token');

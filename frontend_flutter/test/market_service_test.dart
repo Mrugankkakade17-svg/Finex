@@ -169,6 +169,52 @@ void main() {
       expect(results.first.currency, 'INR');
     });
 
+    test('getQuote (MKT-02 API mode) calls /api/v1/market/quotes/{symbol} and handles 404',
+        () async {
+      final mockClient = MockClient((request) async {
+        expect(request.headers['Authorization'], 'Bearer test-jwt-token');
+        if (request.url.path == '/api/v1/market/quotes/AAPL') {
+          return http.Response(
+            jsonEncode({
+              'status': 'success',
+              'data': {
+                'symbol': 'AAPL',
+                'price': 227.16,
+                'currency': 'USD',
+                'change': 1.5,
+                'change_pct': 0.75,
+                'source': 'yfinance',
+                'as_of': '2026-11-26T17:00:00Z',
+                'fetched_at': '2026-11-26T17:01:00Z',
+                'freshness': 'DELAYED',
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response(
+          jsonEncode({'error_code': 'SYMBOL_NOT_SUPPORTED', 'message': 'Not supported'}),
+          404,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final service = MarketService(
+        client: mockClient,
+        tokenProvider: () async => 'test-jwt-token',
+      );
+      final quote = await service.getQuote('AAPL');
+      expect(quote.symbol, 'AAPL');
+      expect(quote.price, 227.16);
+      expect(quote.dataStatus, DataStatus.delayed);
+
+      await expectLater(
+        () => service.getQuote('UNKNOWN'),
+        throwsException,
+      );
+    });
+
     test(
         'getWatchlist auto-creates default watchlist when empty and fetches items',
         () async {

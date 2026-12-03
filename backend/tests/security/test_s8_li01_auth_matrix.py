@@ -760,6 +760,7 @@ PUBLIC_ROUTE_KEYS: set[RouteKey] = {
     ("POST", "/api/v1/onboarding-contract/complete"),
     ("POST", "/api/v1/local-auth/mock-login"),
     ("GET", "/api/v1/market/instruments"),
+    ("GET", "/api/v1/market/quotes/{symbol}"),
     ("GET", "/api/v1/market/instruments/{symbol}/ohlcv"),
     ("GET", "/api/v1/market/calendar/{exchange}"),
     ("GET", "/api/v1/news"),

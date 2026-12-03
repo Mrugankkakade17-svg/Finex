@@ -10,11 +10,18 @@ settings = get_settings()
 
 def get_connection():
     """Create and return a Databricks SQL connection."""
+    active_settings = get_settings()
+    if (
+        not active_settings.databricks_host.strip()
+        or not active_settings.databricks_token.strip()
+        or not active_settings.databricks_warehouse_id.strip()
+    ):
+        raise ConnectionError("Databricks SQL warehouse is not configured.")
     try:
         connection = sql.connect(
-            server_hostname=settings.databricks_host.replace("https://", ""),
-            http_path=f"/sql/1.0/warehouses/{settings.databricks_warehouse_id}",
-            access_token=settings.databricks_token,
+            server_hostname=active_settings.databricks_host.replace("https://", ""),
+            http_path=f"/sql/1.0/warehouses/{active_settings.databricks_warehouse_id}",
+            access_token=active_settings.databricks_token,
         )
         return connection
     except Exception as e:
