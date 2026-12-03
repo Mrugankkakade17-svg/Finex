@@ -46,6 +46,7 @@ USER_TABLES: tuple[PrivacyTable, ...] = (
     PrivacyTable("spending_imports", "finex"),
     # Alerts and privacy
     PrivacyTable("alert_rules", "finex"),
+    PrivacyTable("alert_preferences", "finex"),
     PrivacyTable("alerts", "finex"),
     PrivacyTable("alert_events", "finex"),
     PrivacyTable("privacy_requests", "finex"),
