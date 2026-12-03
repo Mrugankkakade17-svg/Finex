@@ -693,10 +693,10 @@ INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/
 _______________ TestSuccessEnvelope.test_refresh_success_shape ________________
 ---------------------------- Captured stderr call -----------------------------
 2026-12-03 14:52:44,609 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
-2026-12-03 14:52:44,640 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjb250cmFjdEBmaW5leC5jb20iLCJ1c2VyX2lkIjoxLCJleHAiOjE3OTY4OTQ1NjQsInR5cGUiOiJyZWZyZXNoIiwianRpIjoiMzQ1YWE3ZjYtMmU5Mi00ZTlhLTllZDMtYWU1OGUyMzE1ZGUxIn0.rzfAVq6B6l-zNOWuyVpvuOJcRrVb98PhrAJ0g7gAO2s "HTTP/1.1 200 OK"
+2026-12-03 14:52:44,640 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 200 OK"
 ------------------------------ Captured log call ------------------------------
 INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
-INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjb250cmFjdEBmaW5leC5jb20iLCJ1c2VyX2lkIjoxLCJleHAiOjE3OTY4OTQ1NjQsInR5cGUiOiJyZWZyZXNoIiwianRpIjoiMzQ1YWE3ZjYtMmU5Mi00ZTlhLTllZDMtYWU1OGUyMzE1ZGUxIn0.rzfAVq6B6l-zNOWuyVpvuOJcRrVb98PhrAJ0g7gAO2s "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 200 OK"
 _______________ TestSuccessEnvelope.test_users_me_success_shape _______________
 ---------------------------- Captured stderr call -----------------------------
 2026-12-03 14:52:44,681 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
@@ -7094,26 +7094,26 @@ INFO     httpx:_client.py:1025 HTTP Request: GET http://testserver/api/v1/users/
 _________ TestRefreshFlow.test_valid_refresh_returns_new_access_token _________
 ---------------------------- Captured stderr call -----------------------------
 2026-12-03 15:02:16,166 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
-2026-12-03 15:02:16,533 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZUBmaW5leC5jb20iLCJ1c2VyX2lkIjoxLCJleHAiOjE3OTY4OTUxMzYsInR5cGUiOiJyZWZyZXNoIiwianRpIjoiNWFlZmM3NDAtZWMwMC00MmVlLWI4N2YtNjIyOGE1MDAyMTliIn0.lwne-ifX3goHX5kbzYYkwtGdMa-FcAPV8r5R9tkJWqo "HTTP/1.1 200 OK"
+2026-12-03 15:02:16,533 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 200 OK"
 ------------------------------ Captured log call ------------------------------
 INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
-INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZUBmaW5leC5jb20iLCJ1c2VyX2lkIjoxLCJleHAiOjE3OTY4OTUxMzYsInR5cGUiOiJyZWZyZXNoIiwianRpIjoiNWFlZmM3NDAtZWMwMC00MmVlLWI4N2YtNjIyOGE1MDAyMTliIn0.lwne-ifX3goHX5kbzYYkwtGdMa-FcAPV8r5R9tkJWqo "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 200 OK"
 _______ TestRefreshFlow.test_new_access_token_works_on_protected_route ________
 ---------------------------- Captured stderr call -----------------------------
 2026-12-03 15:02:16,782 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
-2026-12-03 15:02:16,880 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZUBmaW5leC5jb20iLCJ1c2VyX2lkIjoxLCJleHAiOjE3OTY4OTUxMzYsInR5cGUiOiJyZWZyZXNoIiwianRpIjoiNDQ4Y2IyZDYtMTZkYi00MDIzLWJhOTUtNGFlMTY4MGMyYzQxIn0.b8jh0MNp2aqtpQDYRrx8RK-1RKT-Og75G-gnn1evGVQ "HTTP/1.1 200 OK"
+2026-12-03 15:02:16,880 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 200 OK"
 2026-12-03 15:02:16,979 | INFO | httpx | HTTP Request: GET http://testserver/api/v1/users/me "HTTP/1.1 200 OK"
 ------------------------------ Captured log call ------------------------------
 INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
-INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZUBmaW5leC5jb20iLCJ1c2VyX2lkIjoxLCJleHAiOjE3OTY4OTUxMzYsInR5cGUiOiJyZWZyZXNoIiwianRpIjoiNDQ4Y2IyZDYtMTZkYi00MDIzLWJhOTUtNGFlMTY4MGMyYzQxIn0.b8jh0MNp2aqtpQDYRrx8RK-1RKT-Og75G-gnn1evGVQ "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 200 OK"
 INFO     httpx:_client.py:1025 HTTP Request: GET http://testserver/api/v1/users/me "HTTP/1.1 200 OK"
 __________ TestRefreshFlow.test_access_token_as_refresh_returns_401 ___________
 ---------------------------- Captured stderr call -----------------------------
 2026-12-03 15:02:17,052 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
-2026-12-03 15:02:17,412 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZUBmaW5leC5jb20iLCJ1c2VyX2lkIjoxLCJleHAiOjE3OTYyOTIxMzcsInR5cGUiOiJhY2Nlc3MiLCJqdGkiOiJjMTQ3MTI3Mi1mZDNmLTQ3NTUtOTU5NS00ZjI0NWVjZmI3ZjkifQ.ltMFplOcJIB_cjDISE5ODka9IC2Wl1z6DSmiRPRA1uE "HTTP/1.1 401 Unauthorized"
+2026-12-03 15:02:17,412 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 401 Unauthorized"
 ------------------------------ Captured log call ------------------------------
 INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
-INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZUBmaW5leC5jb20iLCJ1c2VyX2lkIjoxLCJleHAiOjE3OTYyOTIxMzcsInR5cGUiOiJhY2Nlc3MiLCJqdGkiOiJjMTQ3MTI3Mi1mZDNmLTQ3NTUtOTU5NS00ZjI0NWVjZmI3ZjkifQ.ltMFplOcJIB_cjDISE5ODka9IC2Wl1z6DSmiRPRA1uE "HTTP/1.1 401 Unauthorized"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 401 Unauthorized"
 ___________ TestRefreshFlow.test_garbage_refresh_token_returns_401 ____________
 ---------------------------- Captured stderr call -----------------------------
 2026-12-03 15:02:17,515 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=garbage "HTTP/1.1 401 Unauthorized"
@@ -7130,11 +7130,11 @@ _________ TestLogoutRevocation.test_refresh_after_logout_returns_401 __________
 ---------------------------- Captured stderr call -----------------------------
 2026-12-03 15:02:18,000 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
 2026-12-03 15:02:18,148 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/logout "HTTP/1.1 200 OK"
-2026-12-03 15:02:18,288 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZUBmaW5leC5jb20iLCJ1c2VyX2lkIjoxLCJleHAiOjE3OTY4OTUxMzcsInR5cGUiOiJyZWZyZXNoIiwianRpIjoiMjFhOGZmZmMtY2ZjNy00M2FmLTgyYjEtNTY3MWQwODg2ODQxIn0.u3M2SNVAF3iyl0jac44qSDJIJAt-BZMYK2vyZefNU_M "HTTP/1.1 401 Unauthorized"
+2026-12-03 15:02:18,288 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 401 Unauthorized"
 ------------------------------ Captured log call ------------------------------
 INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
 INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/logout "HTTP/1.1 200 OK"
-INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZUBmaW5leC5jb20iLCJ1c2VyX2lkIjoxLCJleHAiOjE3OTY4OTUxMzcsInR5cGUiOiJyZWZyZXNoIiwianRpIjoiMjFhOGZmZmMtY2ZjNy00M2FmLTgyYjEtNTY3MWQwODg2ODQxIn0.u3M2SNVAF3iyl0jac44qSDJIJAt-BZMYK2vyZefNU_M "HTTP/1.1 401 Unauthorized"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 401 Unauthorized"
 ______ TestLogoutRevocation.test_logout_without_auth_header_returns_403 _______
 ---------------------------- Captured stderr call -----------------------------
 2026-12-03 15:02:18,369 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
@@ -7147,27 +7147,27 @@ ___ TestLogoutRevocation.test_two_separate_sessions_independent_revocation ____
 2026-12-03 15:02:18,579 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
 2026-12-03 15:02:18,821 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
 2026-12-03 15:02:18,967 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/logout "HTTP/1.1 200 OK"
-2026-12-03 15:02:19,096 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZUBmaW5leC5jb20iLCJ1c2VyX2lkIjoxLCJleHAiOjE3OTY4OTUxMzgsInR5cGUiOiJyZWZyZXNoIiwianRpIjoiNzdkNGU4MTEtY2RlZS00MGMyLWFkYWUtMDljNzNmZDQ2ZjQ4In0.FZ0mcboBMCw75HIDLCtm-5BsqlrEeuSMPb7O39MMNgY "HTTP/1.1 200 OK"
+2026-12-03 15:02:19,096 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 200 OK"
 ------------------------------ Captured log call ------------------------------
 INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
 INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
 INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/logout "HTTP/1.1 200 OK"
-INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZUBmaW5leC5jb20iLCJ1c2VyX2lkIjoxLCJleHAiOjE3OTY4OTUxMzgsInR5cGUiOiJyZWZyZXNoIiwianRpIjoiNzdkNGU4MTEtY2RlZS00MGMyLWFkYWUtMDljNzNmZDQ2ZjQ4In0.FZ0mcboBMCw75HIDLCtm-5BsqlrEeuSMPb7O39MMNgY "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 200 OK"
 __________________ TestFullGoogleAuthFlow.test_complete_flow __________________
 ---------------------------- Captured stderr call -----------------------------
 2026-12-03 15:02:19,183 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
 2026-12-03 15:02:19,362 | INFO | httpx | HTTP Request: GET http://testserver/api/v1/users/me "HTTP/1.1 200 OK"
-2026-12-03 15:02:19,514 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmbG93QGZpbmV4LmNvbSIsInVzZXJfaWQiOjEsImV4cCI6MTc5Njg5NTEzOSwidHlwZSI6InJlZnJlc2giLCJqdGkiOiIxZTlmN2ZkZi1jNjdhLTQ5NGUtYTcxNC05MGRhNmY0NGFjMjcifQ.zIZPIZJ7ZO5otu750Dh8oI7SuEJB3CNum6U1zrPFsdI "HTTP/1.1 200 OK"
+2026-12-03 15:02:19,514 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 200 OK"
 2026-12-03 15:02:19,637 | INFO | httpx | HTTP Request: GET http://testserver/api/v1/users/me "HTTP/1.1 200 OK"
 2026-12-03 15:02:19,745 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/logout "HTTP/1.1 200 OK"
-2026-12-03 15:02:19,931 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmbG93QGZpbmV4LmNvbSIsInVzZXJfaWQiOjEsImV4cCI6MTc5Njg5NTEzOSwidHlwZSI6InJlZnJlc2giLCJqdGkiOiIxZTlmN2ZkZi1jNjdhLTQ5NGUtYTcxNC05MGRhNmY0NGFjMjcifQ.zIZPIZJ7ZO5otu750Dh8oI7SuEJB3CNum6U1zrPFsdI "HTTP/1.1 401 Unauthorized"
+2026-12-03 15:02:19,931 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 401 Unauthorized"
 ------------------------------ Captured log call ------------------------------
 INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/google/callback "HTTP/1.1 200 OK"
 INFO     httpx:_client.py:1025 HTTP Request: GET http://testserver/api/v1/users/me "HTTP/1.1 200 OK"
-INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmbG93QGZpbmV4LmNvbSIsInVzZXJfaWQiOjEsImV4cCI6MTc5Njg5NTEzOSwidHlwZSI6InJlZnJlc2giLCJqdGkiOiIxZTlmN2ZkZi1jNjdhLTQ5NGUtYTcxNC05MGRhNmY0NGFjMjcifQ.zIZPIZJ7ZO5otu750Dh8oI7SuEJB3CNum6U1zrPFsdI "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 200 OK"
 INFO     httpx:_client.py:1025 HTTP Request: GET http://testserver/api/v1/users/me "HTTP/1.1 200 OK"
 INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/logout "HTTP/1.1 200 OK"
-INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmbG93QGZpbmV4LmNvbSIsInVzZXJfaWQiOjEsImV4cCI6MTc5Njg5NTEzOSwidHlwZSI6InJlZnJlc2giLCJqdGkiOiIxZTlmN2ZkZi1jNjdhLTQ5NGUtYTcxNC05MGRhNmY0NGFjMjcifQ.zIZPIZJ7ZO5otu750Dh8oI7SuEJB3CNum6U1zrPFsdI "HTTP/1.1 401 Unauthorized"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 401 Unauthorized"
 _______ test_restart_preserves_identity_profile_consent_and_revocation ________
 ---------------------------- Captured stderr call -----------------------------
 2026-12-03 15:03:17,723 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/local-auth/mock-login "HTTP/1.1 200 OK"
@@ -11803,11 +11803,11 @@ _____________________________ test_refresh_token ______________________________
 ---------------------------- Captured stderr call -----------------------------
 2026-12-03 15:08:11,960 | INFO | FinEx | User registered successfully user_id=80d27950-f18a-4f5d-b9e3-d7a3cd802b1b
 2026-12-03 15:08:11,969 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/register "HTTP/1.1 200 OK"
-2026-12-03 15:08:12,088 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJyZWZyZXNoQGdtYWlsLmNvbSIsInVzZXJfaWQiOiI4MGQyNzk1MC1mMThhLTRmNWQtYjllMy1kN2EzY2Q4MDJiMWIiLCJleHAiOjE3OTY4OTU0OTEsInR5cGUiOiJyZWZyZXNoIiwianRpIjoiNjRlNzFhNjgtYzdjMC00NzgxLTk0NTktZTAwMjMyNmUwZmNkIn0.gfcSBQLzUGXUW3Ltd9nxZavDLqrQNQS5Pejjy29os7U "HTTP/1.1 200 OK"
+2026-12-03 15:08:12,088 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 200 OK"
 ------------------------------ Captured log call ------------------------------
 INFO     FinEx:auth_service.py:315 User registered successfully user_id=80d27950-f18a-4f5d-b9e3-d7a3cd802b1b
 INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/register "HTTP/1.1 200 OK"
-INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJyZWZyZXNoQGdtYWlsLmNvbSIsInVzZXJfaWQiOiI4MGQyNzk1MC1mMThhLTRmNWQtYjllMy1kN2EzY2Q4MDJiMWIiLCJleHAiOjE3OTY4OTU0OTEsInR5cGUiOiJyZWZyZXNoIiwianRpIjoiNjRlNzFhNjgtYzdjMC00NzgxLTk0NTktZTAwMjMyNmUwZmNkIn0.gfcSBQLzUGXUW3Ltd9nxZavDLqrQNQS5Pejjy29os7U "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 200 OK"
 _________________________________ test_logout _________________________________
 ---------------------------- Captured stderr call -----------------------------
 2026-12-03 15:08:12,989 | INFO | FinEx | User registered successfully user_id=b10b5ffb-32dc-4430-a293-81ab25ecef48
@@ -11824,7 +11824,7 @@ _____________________________ test_full_auth_flow _____________________________
 2026-12-03 15:08:14,937 | INFO | FinEx | User login successful user_id=c82be05d-6733-4850-bdd8-ffcabf0d7a79
 2026-12-03 15:08:14,961 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/login "HTTP/1.1 200 OK"
 2026-12-03 15:08:15,090 | INFO | httpx | HTTP Request: GET http://testserver/api/v1/auth/me "HTTP/1.1 200 OK"
-2026-12-03 15:08:15,189 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmbG93dGVzdEBmaW5leC5jb20iLCJ1c2VyX2lkIjoiYzgyYmUwNWQtNjczMy00ODUwLWJkZDgtZmZjYWJmMGQ3YTc5IiwiZXhwIjoxNzk2ODk1NDk0LCJ0eXBlIjoicmVmcmVzaCIsImp0aSI6IjU4YWVkMzg5LTQwYzctNGQwOC1iZjcwLTNlZDk5YzJiNThiZiJ9.4Hymdz83ngd8Y1WcUs2GeYqv4DlAoeq17X5VZ_dC2uk "HTTP/1.1 200 OK"
+2026-12-03 15:08:15,189 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 200 OK"
 2026-12-03 15:08:15,279 | INFO | httpx | HTTP Request: GET http://testserver/api/v1/auth/me "HTTP/1.1 200 OK"
 2026-12-03 15:08:15,435 | INFO | httpx | HTTP Request: POST http://testserver/api/v1/auth/logout "HTTP/1.1 200 OK"
 ------------------------------ Captured log call ------------------------------
@@ -11833,7 +11833,7 @@ INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/
 INFO     FinEx:auth_service.py:394 User login successful user_id=c82be05d-6733-4850-bdd8-ffcabf0d7a79
 INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/login "HTTP/1.1 200 OK"
 INFO     httpx:_client.py:1025 HTTP Request: GET http://testserver/api/v1/auth/me "HTTP/1.1 200 OK"
-INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmbG93dGVzdEBmaW5leC5jb20iLCJ1c2VyX2lkIjoiYzgyYmUwNWQtNjczMy00ODUwLWJkZDgtZmZjYWJmMGQ3YTc5IiwiZXhwIjoxNzk2ODk1NDk0LCJ0eXBlIjoicmVmcmVzaCIsImp0aSI6IjU4YWVkMzg5LTQwYzctNGQwOC1iZjcwLTNlZDk5YzJiNThiZiJ9.4Hymdz83ngd8Y1WcUs2GeYqv4DlAoeq17X5VZ_dC2uk "HTTP/1.1 200 OK"
+INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/refresh?token=<JWT_REDACTED> "HTTP/1.1 200 OK"
 INFO     httpx:_client.py:1025 HTTP Request: GET http://testserver/api/v1/auth/me "HTTP/1.1 200 OK"
 INFO     httpx:_client.py:1025 HTTP Request: POST http://testserver/api/v1/auth/logout "HTTP/1.1 200 OK"
 ____________________________ test_register_success ____________________________

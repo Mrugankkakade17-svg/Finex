@@ -77,6 +77,11 @@ The React Playwright source at `frontend-react/e2e/e2e-1-core-journey.spec.ts` d
 
 The previous evidence reported 45 failures and attributed them to PowerShell launcher restrictions, but it did not include the raw failing test IDs or tracebacks. A fresh full run on this exact reviewed commit completed with **0 failed tests**. The earlier 45-failure count and its claimed root cause were not reproduced; this evidence does not invent a retrospective failure inventory for output that was not preserved.
 
+## Secret-scan correction
+
+The push and pull-request evidence runs on commit `f9c3d36a8d7135cb9d20236cd45e7a5358a8e53e` failed at the committed-snapshot secret gate. The retained, redacted scanner report identified **20 generic `jwt` matches**, all in `backend-pytest-full.txt` on HTTPX request-log lines for the local `testserver` auth refresh contract. These are test-generated refresh JWTs emitted by the local test run; no deployed host was involved. The generic scanner does not establish whether a token is valid outside that test context, so the values are treated as exposed and redacted. The redacted CI report is saved at `docs/evidence/artifacts/s8_all_a73a957/snapshot-scan-failure-f9c3d36.json`.
+
+The current pytest artifact replaces all 20 token strings with `<JWT_REDACTED>` while preserving the request path/status, test output, and summary. The earlier pushed commit `f9c3d36` still contains the original test output in shared Git history; that history was not rewritten. The next CI snapshot scan must pass before this evidence update is considered CI-clean.
 ## Review comments
 
 - **#4779844235 — watchlist marked passed without browser run:** backend watchlist tests now have fresh passing results; the React Playwright run remains unverified because the locked install could not complete.

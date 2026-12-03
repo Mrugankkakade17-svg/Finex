@@ -1,0 +1,111 @@
+{
+  "schema_version": "r0-secret-snapshot/v1",
+  "status": "FAIL",
+  "tested_commit_sha": "f9c3d36a8d7135cb9d20236cd45e7a5358a8e53e",
+  "scope": "tracked_HEAD_snapshot_not_history_or_ignored_local_secrets",
+  "synthetic_red_probe_detected": true,
+  "probe_report_redacted": true,
+  "snapshot_clean": false,
+  "findings": [
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 696
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 699
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 7097
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 7100
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 7104
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 7108
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 7113
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 7116
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 7133
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 7137
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 7150
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 7155
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 7160
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 7163
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 7167
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 7170
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 11806
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 11810
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 11827
+    },
+    {
+      "rule": "jwt",
+      "file": "/tmp/finex-secret-gate-7hwdr65e/snapshot/docs/evidence/artifacts/s8_all_a73a957/backend-pytest-full.txt",
+      "line": 11836
+    }
+  ]
+}
