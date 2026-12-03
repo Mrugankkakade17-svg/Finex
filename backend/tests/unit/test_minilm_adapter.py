@@ -306,3 +306,39 @@ def test_transformers_fallback_loading_passes_pinned_revision(monkeypatch):
         "sentence-transformers/all-MiniLM-L6-v2",
         revision="custom-pin-789",
     )
+
+
+def test_transformers_fallback_handles_missing_sentence_transformer_pooling_dimension(monkeypatch):
+    """Fall back to the backbone when SentenceTransformer cannot load its pooling config."""
+    import sys
+    from unittest.mock import MagicMock
+
+    mock_st_module = MagicMock()
+    mock_st_module.SentenceTransformer.side_effect = TypeError(
+        "Pooling.__init__() missing 1 required positional argument: 'word_embedding_dimension'"
+    )
+    monkeypatch.setitem(sys.modules, "sentence_transformers", mock_st_module)
+
+    mock_tok_class = MagicMock()
+    mock_tok_class.from_pretrained.return_value = MagicMock()
+    mock_model_class = MagicMock()
+    mock_model_class.from_pretrained.return_value = MagicMock()
+    mock_torch = MagicMock()
+    mock_tf_module = MagicMock()
+    mock_tf_module.AutoTokenizer = mock_tok_class
+    mock_tf_module.AutoModel = mock_model_class
+    monkeypatch.setitem(sys.modules, "torch", mock_torch)
+    monkeypatch.setitem(sys.modules, "transformers", mock_tf_module)
+
+    adapter = MiniLMEmbeddingAdapter(model_version="custom-pin-789")
+    backend = adapter._get_backend()
+
+    assert backend is not None
+    mock_tok_class.from_pretrained.assert_called_once_with(
+        "sentence-transformers/all-MiniLM-L6-v2",
+        revision="custom-pin-789",
+    )
+    mock_model_class.from_pretrained.assert_called_once_with(
+        "sentence-transformers/all-MiniLM-L6-v2",
+        revision="custom-pin-789",
+    )
