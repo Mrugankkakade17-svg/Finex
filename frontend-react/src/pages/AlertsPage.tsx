@@ -208,6 +208,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({ api = platformApi }) => 
 
   const [editingRule, setEditingRule] = useState<RuleEditState | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
+  const [rulePatchUnavailable, setRulePatchUnavailable] = useState(false);
 
   const updateUnreadState = useCallback((nextNotifications: NotificationItem[], nextCount?: number) => {
     const computed =
@@ -283,6 +284,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({ api = platformApi }) => 
       setLoading(true);
       setError(null);
       setActionError(null);
+      setRulePatchUnavailable(false);
       try {
         const [caps, notifData, ruleList] = await Promise.all([
           api.getCapabilities(signal),
@@ -440,7 +442,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({ api = platformApi }) => 
   };
 
   const handleToggleRuleActive = async (rule: AlertRule) => {
-    if (!api.updateAlertRule) return;
+    if (!api.updateAlertRule || rulePatchUnavailable) return;
     setActionError(null);
     setBusyId(rule.rule_id);
     try {
@@ -449,6 +451,11 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({ api = platformApi }) => 
         prev ? prev.map((item) => (item.rule_id === rule.rule_id ? updated : item)) : prev
       );
     } catch (err) {
+      if (isEndpointUnsupportedError(err)) {
+        setRulePatchUnavailable(true);
+        setEditingRule(null);
+        return;
+      }
       setActionError({
         message: err instanceof Error ? err.message : 'Could not update alert rule status.',
         code: err instanceof PlatformApiError ? err.code : undefined,
@@ -459,6 +466,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({ api = platformApi }) => 
   };
 
   const startEditingRule = (rule: AlertRule) => {
+    if (rulePatchUnavailable) return;
     setActionError(null);
     setEditingRule({
       rule_id: rule.rule_id,
@@ -473,7 +481,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({ api = platformApi }) => 
 
   const handleSaveRuleEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingRule || !api.updateAlertRule) return;
+    if (!editingRule || !api.updateAlertRule || rulePatchUnavailable) return;
     setActionError(null);
 
     const validated = validateRuleNumbersAndName({
@@ -502,6 +510,11 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({ api = platformApi }) => 
       );
       setEditingRule(null);
     } catch (err) {
+      if (isEndpointUnsupportedError(err)) {
+        setRulePatchUnavailable(true);
+        setEditingRule(null);
+        return;
+      }
       setActionError({
         message: err instanceof Error ? err.message : 'Could not update alert rule.',
         code: err instanceof PlatformApiError ? err.code : undefined,
@@ -966,6 +979,21 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({ api = platformApi }) => 
               </form>
             )}
 
+            {rulePatchUnavailable && (
+              <div
+                className="glass-card"
+                role="status"
+                aria-live="polite"
+                data-testid="alerts-rule-patch-unavailable"
+                style={{ padding: '14px 18px', marginBottom: '14px' }}
+              >
+                <p style={{ margin: 0, color: 'var(--color-text-muted)', fontSize: '0.9rem' }}>
+                  Alert rule update endpoint unavailable on this backend instance. Pause/Resume and
+                  Edit actions are disabled until rule PATCH updates are supported.
+                </p>
+              </div>
+            )}
+
             {rules && rules.length === 0 ? (
               <EmptyState
                 icon={<ShieldAlert size={28} />}
@@ -1034,7 +1062,13 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({ api = platformApi }) => 
                                 type="button"
                                 className="btn-secondary"
                                 aria-label={`${rule.is_active ? 'Pause' : 'Resume'} rule ${rule.rule_name}`}
-                                disabled={busyId === rule.rule_id}
+                                disabled={busyId === rule.rule_id || rulePatchUnavailable}
+                                aria-disabled={rulePatchUnavailable || undefined}
+                                title={
+                                  rulePatchUnavailable
+                                    ? 'Rule update endpoint unavailable'
+                                    : undefined
+                                }
                                 onClick={() => void handleToggleRuleActive(rule)}
                                 style={{ fontSize: '0.78rem', padding: '6px 12px' }}
                               >
@@ -1049,7 +1083,13 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({ api = platformApi }) => 
                                 type="button"
                                 className="btn-secondary"
                                 aria-label={`Edit rule ${rule.rule_name}`}
-                                disabled={busyId === rule.rule_id}
+                                disabled={busyId === rule.rule_id || rulePatchUnavailable}
+                                aria-disabled={rulePatchUnavailable || undefined}
+                                title={
+                                  rulePatchUnavailable
+                                    ? 'Rule update endpoint unavailable'
+                                    : undefined
+                                }
                                 onClick={() =>
                                   isEditing ? setEditingRule(null) : startEditingRule(rule)
                                 }
