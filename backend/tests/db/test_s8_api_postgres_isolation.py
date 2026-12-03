@@ -173,6 +173,11 @@ async def test_portfolio_goal_and_watchlist_apis_isolate_jwt_users_in_postgres(
     monkeypatch.setattr(goal_repo_module, "get_settings", lambda: settings)
     monkeypatch.setattr(portfolio_repo_module, "get_settings", lambda: settings)
     monkeypatch.setattr(watchlist_repo_module, "get_settings", lambda: settings)
+    application = create_app(settings)
+    assert isinstance(application.state.local_application_store, PostgresLocalApplicationStore)
+    with application.state.local_application_store.transaction():
+        pass
+
     goals_repository = GoalRepository()
     portfolios_repository = PortfolioRepository()
     watchlists_repository = WatchlistRepository()
@@ -182,7 +187,6 @@ async def test_portfolio_goal_and_watchlist_apis_isolate_jwt_users_in_postgres(
     monkeypatch.setattr(goal_service, "repository", goals_repository)
     monkeypatch.setattr(portfolio_service, "repo", portfolios_repository)
 
-    application = create_app(settings)
     application.dependency_overrides[watchlists_router._get_service] = lambda: WatchlistService(
         watchlists_repository
     )
