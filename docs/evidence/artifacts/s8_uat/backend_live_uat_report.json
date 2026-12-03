@@ -1,0 +1,133 @@
+{
+  "startedAt": "2026-12-03T17:53:55.212799+00:00",
+  "baseUrl": "http://127.0.0.1:8010",
+  "cases": [
+    {
+      "id": "UAT-API-01",
+      "journey": "Health & Capabilities Endpoint (Live FastAPI)",
+      "status": "PASS",
+      "details": {
+        "healthStatus": 200,
+        "healthData": {
+          "success": true,
+          "message": "Backend is healthy",
+          "data": {
+            "status": "healthy",
+            "service": "FinEx Backend",
+            "version": "0.1.0",
+            "environment": "local"
+          },
+          "meta": {
+            "correlationId": "0ecc3853-1eca-4734-be5e-1d6367c2d8ca",
+            "apiVersion": "v1",
+            "dataAsOf": null,
+            "dataStatus": "LIVE"
+          }
+        },
+        "capabilities": {
+          "login": true,
+          "onboarding": true,
+          "dashboard": true,
+          "risk": true,
+          "portfolio": true,
+          "market": false,
+          "watchlist": false,
+          "paper_trading": false,
+          "goals": false,
+          "spending": false,
+          "ai_assistant": false,
+          "alerts": false,
+          "operations": false,
+          "release": false
+        }
+      }
+    },
+    {
+      "id": "UAT-API-02",
+      "journey": "Owned Local Auth, Onboarding, Market, Watchlists & Paper Account Open + Cross-Persona Isolation (Live FastAPI)",
+      "status": "PASS",
+      "details": {
+        "loginA": 200,
+        "unknownAliasStatus": 422,
+        "consentA": 200,
+        "draftA": 200,
+        "completeA": 200,
+        "localMarketStatus": 200,
+        "localWatchlistCreate": 201,
+        "localWatchlistItem": 404,
+        "localWatchlistB_uncompleted": 409,
+        "localPaperOpen": 200,
+        "localPaperBody": "{\"success\":true,\"message\":\"Controlled simulated account opened\",\"data\":{\"scope\":\"local_educational_application\",\"contract_version\":\"local.v1\",\"foundation_version\":\"market_foundation.v1\",\"paper_account_version\":\"paper_acc"
+      }
+    },
+    {
+      "id": "UAT-API-03",
+      "journey": "Real Auth Register, Login, Me & Wrong-Password Rejection (Live FastAPI)",
+      "status": "PASS",
+      "details": {
+        "regA": 200,
+        "regB": 200,
+        "loginA": 200,
+        "loginB": 200,
+        "meA": 200,
+        "badPassword": 401,
+        "jwtIssued": true
+      }
+    },
+    {
+      "id": "UAT-API-04",
+      "journey": "Market Instruments & OHLCV with Real JWT (Live FastAPI /api/v1/market/*)",
+      "status": "PASS",
+      "details": {
+        "instrumentsStatus": 200,
+        "instrumentsBody": "{\"success\":true,\"message\":\"Instrument search completed\",\"data\":{\"items\":[{\"symbol\":\"AAPL\",\"name\":\"Apple Inc.\",\"exchange\":\"NASDAQ\",\"asset_class\":\"EQUITY\",\"currency\":\"USD\"}],\"count\":1},\"meta\":{\"correlat",
+        "ohlcvStatus": 503,
+        "ohlcvBody": "{\"success\":false,\"message\":\"Market history is unavailable\",\"error_code\":\"SERVICE_UNAVAILABLE\",\"error\":{\"code\":\"SERVICE_UNAVAILABLE\",\"message\":\"Market history is unavailable\",\"fieldErrors\":[],\"correlat"
+      }
+    },
+    {
+      "id": "UAT-API-05",
+      "journey": "Platform Watchlists CRUD & Cross-User JWT Isolation (Live FastAPI /api/v1/watchlists*)",
+      "status": "PASS",
+      "details": {
+        "createA": 201,
+        "addItemA": 201,
+        "listACount": 1,
+        "crossUserGetB": 404,
+        "listBCount": 0,
+        "deleteItemA": 200,
+        "unauthStatus": 401
+      }
+    },
+    {
+      "id": "UAT-API-06",
+      "journey": "Paper Trading BUY/SELL, Idempotency, Oversell Rejection & JWT Isolation (Live FastAPI /api/v1/paper/*)",
+      "status": "FAIL",
+      "details": {
+        "buy": 422,
+        "buySnippet": "{\"success\":false,\"message\":\"Request validation failed\",\"error_code\":\"VALIDATION_ERROR\",\"error\":{\"code\":\"VALIDATION_ERROR\",\"message\":\"Request validation failed\",\"fieldErrors\":[{\"field\":\"instrument_id\",",
+        "replay": 422,
+        "sell": 422,
+        "oversell": 422,
+        "acctAStatus": 503,
+        "acctASnippet": "{\"success\":false,\"message\":\"Paper trading persistence is not configured.\",\"error_code\":\"PAPER_STORE_UNAVAILABLE\",\"error\":{\"code\":\"PAPER_STORE_UNAVAILABLE\",\"message\":\"Paper trading persistence is not c",
+        "posBEmpty": false
+      }
+    },
+    {
+      "id": "UAT-API-07",
+      "journey": "Goals, Privacy Export & AI Chat (LLM_PROVIDER=none) with JWT Isolation (Live FastAPI)",
+      "status": "PASS",
+      "details": {
+        "goalCreate": 200,
+        "goalBIsolated": true,
+        "aiChat": 200,
+        "aiChatSnippet": "{\"success\":true,\"message\":\"Grounded AI response generated\",\"data\":{\"conversation_id\":\"conv-aeaf39a9f71d4cbc9f433406bda7b46f\",\"message_id\":\"msg-a0bf206353a442d8a8bbc51d52f825d9\",\"intent\":\"CONCEPT_EDUCATION\",\"answer_text\":",
+        "privacyConsent": 200,
+        "privacyExportAction": 200,
+        "privacyExportSnippet": "{\"success\":true,\"message\":\"Privacy action recorded\",\"data\":{\"request_id\":\"priv-11143365\",\"action\":\"EXPORT\",\"status\":\"COMPLETED\",\"requested_at\":\"2026-12-03T17:53:58.854764+00:00\",\"message\":\"Data export"
+      }
+    }
+  ],
+  "finishedAt": "2026-12-03T17:53:58.902558+00:00"
+}

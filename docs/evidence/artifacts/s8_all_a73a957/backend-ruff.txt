@@ -1,0 +1,4 @@
+All checks passed!
+483 files already formatted
+RUFF_CHECK_EXIT=0
+RUFF_FORMAT_EXIT=0

@@ -7,7 +7,8 @@
     "start": "craco start",
     "build": "craco build",
     "test": "react-scripts test --watchAll=false",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:api": "playwright test --config=playwright.api.config.ts"
   },
   "dependencies": {
     "lucide-react": "^0.344.0",

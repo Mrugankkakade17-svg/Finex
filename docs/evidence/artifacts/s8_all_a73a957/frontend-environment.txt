@@ -1,0 +1,23 @@
+React dependency setup attempts (all on the PR worktree, no tracked lockfile changes):
+Node 22.19.0 / npm ci --no-audit --no-fund: exit 1, ERR_SSL_CIPHER_OPERATION_FAILED.
+Node 24.20.0 / npm ci --no-audit --no-fund: exit 1, ERR_SSL_CIPHER_OPERATION_FAILED.
+Node 24.20.0 / npm ci --offline: exit 1, ENOTCACHED for webpack-manifest-plugin@4.1.1.
+Node 24.20.0 / npm ci --prefer-offline with retries: exit 1, ERR_SSL_CIPHER_OPERATION_FAILED. npm strict-ssl=true, registry=https://registry.npmjs.org/, no HTTPS proxy configured. A standard HTTPS HEAD to the registry returned HTTP 200 on the approved route; npm's Node/OpenSSL download remained unsuccessful.
+
+Flutter command checks:
+COMMAND: flutter --version
+The term 'flutter' is not recognized as a name of a cmdlet, function, script file, or executable program.
+Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+EXIT_CODE: 1
+COMMAND: flutter analyze --fatal-infos
+The term 'flutter' is not recognized as a name of a cmdlet, function, script file, or executable program.
+Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+EXIT_CODE: 1
+COMMAND: flutter test
+The term 'flutter' is not recognized as a name of a cmdlet, function, script file, or executable program.
+Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+EXIT_CODE: 1
+COMMAND: flutter build windows --debug
+The term 'flutter' is not recognized as a name of a cmdlet, function, script file, or executable program.
+Check the spelling of the name, or if a path was included, verify that the path is correct and try again.
+EXIT_CODE: 1

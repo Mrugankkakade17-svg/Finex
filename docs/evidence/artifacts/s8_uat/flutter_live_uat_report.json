@@ -1,0 +1,190 @@
+{
+  "startedAt": "2026-12-03T17:56:03.475Z",
+  "baseUrl": "http://127.0.0.1:3012",
+  "apiOrigin": "http://127.0.0.1:8010",
+  "cases": [
+    {
+      "id": "UAT-FL-01",
+      "journey": "Flutter Web Login, Onboarding & Dashboard against Live FastAPI",
+      "status": "PASS",
+      "details": {
+        "finalUrl": "http://127.0.0.1:3012/#/dashboard",
+        "apiCalls": [
+          {
+            "method": "POST",
+            "path": "/api/v1/local-auth/mock-login",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-auth/me",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-onboarding/state",
+            "status": 200
+          },
+          {
+            "method": "POST",
+            "path": "/api/v1/local-onboarding/consent",
+            "status": 200
+          },
+          {
+            "method": "PUT",
+            "path": "/api/v1/local-onboarding/draft",
+            "status": 200
+          },
+          {
+            "method": "POST",
+            "path": "/api/v1/local-onboarding/complete",
+            "status": 200
+          },
+          {
+            "method": "GET",
+            "path": "/api/v1/local-onboarding/state",
+            "status": 200
+          }
+        ]
+      },
+      "screenshot": "flutter-02-dashboard.png"
+    },
+    {
+      "id": "UAT-FL-02",
+      "journey": "Flutter Web Navigation & Live FastAPI Loads (Risk, Portfolio, Market, Watchlists, Account)",
+      "status": "PASS",
+      "details": {
+        "navResults": [
+          {
+            "route": "Saved S2 risk",
+            "url": "http://127.0.0.1:3012/#/risk",
+            "apiCalls": [
+              {
+                "method": "GET",
+                "path": "/api/v1/local-onboarding/state",
+                "status": 200
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/local-risk/questionnaire",
+                "status": 200
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/local-risk/draft",
+                "status": 200
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/local-risk/assessments?limit=2",
+                "status": 200
+              }
+            ],
+            "has200": true
+          },
+          {
+            "route": "Manual S2 portfolios",
+            "url": "http://127.0.0.1:3012/#/portfolio",
+            "apiCalls": [
+              {
+                "method": "GET",
+                "path": "/api/v1/local-onboarding/state",
+                "status": 200
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/local-portfolios",
+                "status": 200
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/local-portfolios/instruments",
+                "status": 200
+              }
+            ],
+            "has200": true
+          },
+          {
+            "route": "S3 synthetic market",
+            "url": "http://127.0.0.1:3012/#/market",
+            "apiCalls": [
+              {
+                "method": "GET",
+                "path": "/api/v1/local-onboarding/state",
+                "status": 200
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/local-market/instruments?query&limit=20",
+                "status": 200
+              }
+            ],
+            "has200": true
+          },
+          {
+            "route": "S3 owned watchlists",
+            "url": "http://127.0.0.1:3012/#/watchlist",
+            "apiCalls": [
+              {
+                "method": "GET",
+                "path": "/api/v1/local-onboarding/state",
+                "status": 200
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/local-watchlists",
+                "status": 200
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/local-market/instruments?query&limit=20",
+                "status": 200
+              }
+            ],
+            "has200": true
+          },
+          {
+            "route": "S3 simulated account",
+            "url": "http://127.0.0.1:3012/#/account",
+            "apiCalls": [
+              {
+                "method": "GET",
+                "path": "/api/v1/local-onboarding/state",
+                "status": 200
+              },
+              {
+                "method": "GET",
+                "path": "/api/v1/local-paper/account",
+                "status": 200
+              }
+            ],
+            "has200": true
+          }
+        ]
+      },
+      "screenshot": "flutter-05-market.png"
+    },
+    {
+      "id": "UAT-FL-03",
+      "journey": "Flutter Web Explicit Sign-Out & Server Session Revocation (Live FastAPI)",
+      "status": "PASS",
+      "details": {
+        "postLogoutUrl": "http://127.0.0.1:3012/#/login",
+        "apiCalls": [
+          {
+            "method": "POST",
+            "path": "/api/v1/local-auth/logout",
+            "status": 200
+          }
+        ]
+      },
+      "screenshot": "flutter-08-signed-out.png"
+    }
+  ],
+  "consoleErrors": [
+    "Null check operator used on a null value",
+    "    at Ot.H (http://127.0.0.1:3012/main.dart.js:93088:65)\n    at Rx.l0 (http://127.0.0.1:3012/main.dart.js:80450:18)\n    at Rx.iV (http://127.0.0.1:3012/main.dart.js:80425:9)\n    at Rx.xT (http://127.0.0.1:3012/main.dart.js:80373:10)\n    at Rx.N6 (http://127.0.0.1:3012/main.dart.js:80374:18)\n    at LF.apY (http://127.0.0.1:3012/main.dart.js:80094:7)\n    at LF.aeS (http://127.0.0.1:3012/main.dart.js:80101:18)\n    at a35.ws (http://127.0.0.1:3012/main.dart.js:80129:29)\n    at xW.amX (http://127.0.0.1:3012/main.dart.js:81661:5)\n    at tear_off.<anonymous> (http://127.0.0.1:3012/main.dart.js:4005:65)"
+  ],
+  "pageErrors": [],
+  "finishedAt": "2026-12-03T17:56:36.195Z"
+}
