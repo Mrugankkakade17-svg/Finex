@@ -145,7 +145,7 @@ class OllamaLLMAdapter(LLMProvider):
                     provider="ollama",
                 )
 
-            data = response.json()
+            data = SchemaValidator.parse_http_json_body(response, provider="ollama")
             # Extract content from /api/chat (message.content) or /api/generate (response)
             if "message" in data and isinstance(data["message"], dict):
                 content = data["message"].get("content", "")
