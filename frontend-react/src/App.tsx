@@ -28,6 +28,7 @@ import { OpsPage } from './pages/OpsPage';
 import { ReleasePage } from './pages/ReleasePage';
 import { SuitabilityPage } from './pages/SuitabilityPage';
 import { DigitalTwinPage } from './pages/DigitalTwinPage';
+import { RetirementPage } from './pages/RetirementPage';
 import { RealAccountLoginPage } from './pages/RealAccountLoginPage';
 
 const isTestEnv = process.env.NODE_ENV === 'test';
@@ -194,6 +195,14 @@ function AppContent() {
           </LocalApplicationGuard>
         }
       />
+      <Route
+        path="/retirement"
+        element={
+          <LocalApplicationGuard>
+            <RetirementPage />
+          </LocalApplicationGuard>
+        }
+      />
       <Route path="/pilot/consent" element={<ConsentPage basePath="/pilot" />} />
       <Route path="/pilot/onboarding" element={<OnboardingPage basePath="/pilot" />} />
       <Route path="/pilot/risk" element={<RiskPage basePath="/pilot" />} />
@@ -226,3 +235,4 @@ function App({ client }: { client?: LocalApplicationClient } = {}) {
   );
 }
 export default App;
+

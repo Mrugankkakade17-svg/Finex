@@ -23,6 +23,7 @@ const links = [
   { path: '/suitability', label: 'Suitability' },
   { path: '/digital-twin', label: 'Digital Twin' },
   { path: '/goals', label: 'Goal Planning' },
+  { path: '/retirement', label: 'Retirement Planning' },
   { path: '/spending', label: 'Spending Trends' },
   { path: '/scam-check', label: 'Scam Check' },
   { path: '/learning', label: 'Learning Hub' },
