@@ -199,7 +199,7 @@ function AppContent() {
 function AppRoutes({ client }: { client?: LocalApplicationClient }) {
   return (
     <LocalSessionProvider client={client}>
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <BrowserRouter>
         <AppContent />
       </BrowserRouter>
     </LocalSessionProvider>

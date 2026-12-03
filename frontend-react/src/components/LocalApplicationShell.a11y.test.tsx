@@ -25,10 +25,7 @@ jest.mock('../context/AuthContext', () => ({
 
 test('route changes close navigation and move focus to the main landmark', () => {
   render(
-    <MemoryRouter
-      initialEntries={['/first']}
-      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-    >
+    <MemoryRouter initialEntries={['/first']}>
       <LocalApplicationShell>
         <Link to="/second">Open second page</Link>
       </LocalApplicationShell>
