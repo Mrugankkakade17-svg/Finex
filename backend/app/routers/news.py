@@ -43,8 +43,9 @@ class NewsItem(BaseModel):
 class NewsReadStore:
     """Read shared news articles and their latest informational sentiment scores."""
 
-    def __init__(self, database_url: str) -> None:
+    def __init__(self, database_url: str, *, connect_timeout: int = 5) -> None:
         self._dsn = postgres_dsn(database_url)
+        self._connect_timeout = connect_timeout
 
     def list_news(
         self,
@@ -55,11 +56,17 @@ class NewsReadStore:
         offset: int,
         require_sentiment: bool = False,
     ) -> tuple[list[dict[str, Any]], int]:
+        normalized_ticker = ticker.strip().upper() if ticker else None
         conditions: list[str] = []
         parameters: list[object] = []
-        if ticker is not None:
-            conditions.append("upper(a.ticker) = %s")
-            parameters.append(ticker)
+        if normalized_ticker is not None:
+            conditions.append(
+                "(a.ticker = %s OR (a.ticker IS NULL AND latest.ticker = %s AND a.article_id IN ("
+                "SELECT st.article_id FROM finex.sentiment_scores AS st "
+                "WHERE st.ticker = %s AND st.is_informational IS TRUE"
+                ")))"
+            )
+            parameters.extend((normalized_ticker, normalized_ticker, normalized_ticker))
         if label is not None:
             conditions.append("latest.label = %s")
             parameters.append(label)
@@ -70,17 +77,21 @@ class NewsReadStore:
         from_clause = """
             FROM finex.news_articles AS a
             LEFT JOIN LATERAL (
-                SELECT s.article_id, s.label, s.model_version, s.scored_at
+                SELECT s.article_id, s.ticker, s.label, s.model_version, s.scored_at
                 FROM finex.sentiment_scores AS s
                 WHERE s.article_id = a.article_id
                   AND s.is_informational IS TRUE
-                ORDER BY s.scored_at DESC, s.model_version DESC
+                ORDER BY s.scored_at DESC,
+                         CASE WHEN left(s.model_version, 8) = 'finbert:' THEN 0 ELSE 1 END ASC,
+                         s.model_version DESC,
+                         s.score_id ASC
                 LIMIT 1
             ) AS latest ON TRUE
         """
         count_statement = f"SELECT count(*) AS total {from_clause} {where_clause}"
         statement = f"""
-            SELECT a.article_id, a.title, a.summary, a.url, a.source, a.ticker,
+            SELECT a.article_id, a.title, a.summary, a.url, a.source,
+                   COALESCE(a.ticker, latest.ticker) AS ticker,
                    a.published_at, latest.label AS sentiment_label,
                    latest.model_version AS sentiment_model_version,
                    latest.scored_at AS sentiment_scored_at
@@ -90,7 +101,11 @@ class NewsReadStore:
             LIMIT %s OFFSET %s
         """
 
-        with psycopg.connect(self._dsn, row_factory=dict_row) as connection:
+        with psycopg.connect(
+            self._dsn,
+            row_factory=dict_row,
+            connect_timeout=self._connect_timeout,
+        ) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(count_statement, tuple(parameters))
                 count_row = cursor.fetchone()

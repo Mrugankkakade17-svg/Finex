@@ -42,6 +42,7 @@ from app.repositories.spending_repository import spending_repository
 from app.repositories.user_repository import user_repository
 from app.repositories.watchlist_repository import WatchlistRepository
 from app.routers import market as market_router
+from app.routers import news as news_router
 from app.routers import users as users_router
 from app.routers import watchlists as watchlists_router
 from app.routers.paper import get_paper_trading_service
@@ -1034,6 +1035,42 @@ def paper_matrix_dependencies(
         WatchlistRepository(tmp_path / "matrix-watchlists.sqlite3")
     )
 
+    class MatrixNewsStore:
+        _rows = [
+            {
+                "article_id": "matrix-news-aapl-1",
+                "title": "Apple quarterly update",
+                "summary": "Educational market coverage.",
+                "url": "https://news.example/aapl-1",
+                "source": "Matrix Wire",
+                "ticker": "AAPL",
+                "published_at": datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc),
+                "sentiment_label": "positive",
+                "sentiment_model_version": "finbert:ProsusAI/finbert",
+                "sentiment_scored_at": datetime(2026, 11, 20, 12, 5, tzinfo=timezone.utc),
+            }
+        ]
+
+        def list_news(
+            self,
+            *,
+            ticker: str | None,
+            label: str | None,
+            limit: int,
+            offset: int,
+            require_sentiment: bool = False,
+        ) -> tuple[list[dict[str, Any]], int]:
+            filtered = [
+                row
+                for row in self._rows
+                if (ticker is None or row["ticker"] == ticker)
+                and (label is None or row["sentiment_label"] == label)
+                and (not require_sentiment or row["sentiment_label"] is not None)
+            ]
+            return filtered[offset : offset + limit], len(filtered)
+
+    matrix_app.dependency_overrides[news_router.get_news_store] = lambda: MatrixNewsStore()
+
     def execute_matrix_query(query: str, _params: dict[str, Any]) -> list[dict[str, Any]]:
         if "finex_dev.market.prices" in query:
             return [
@@ -1055,6 +1092,7 @@ def paper_matrix_dependencies(
         matrix_app.dependency_overrides.pop(get_paper_trading_service, None)
         matrix_app.dependency_overrides.pop(get_twin_service, None)
         matrix_app.dependency_overrides.pop(watchlists_router._get_service, None)
+        matrix_app.dependency_overrides.pop(news_router.get_news_store, None)
 
 
 def _fresh_local_headers(local_client: TestClient, alias: str) -> dict[str, str]:
@@ -1192,6 +1230,7 @@ def _route_path(path: str) -> str:
         "holding_id": "45c9ad29-e83f-4aa9-93cf-5e76e71f814c",
         "assessment_id": "290cb6fa-cf49-4c79-8eac-9b79211c401e",
         "instrument_id": "AAPL",
+        "ticker": "AAPL",
     }
 
     def replace(match: re.Match[str]) -> str:
@@ -1583,14 +1622,6 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
 
     expected_success = _success_status(operation)
     expected_public_errors = {
-        ("GET", "/api/v1/news"): {
-            status.HTTP_200_OK,
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-        },
-        ("GET", "/api/v1/news/tickers/{ticker}/sentiment"): {
-            status.HTTP_200_OK,
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-        },
         ("POST", "/api/v1/auth/login"): {status.HTTP_401_UNAUTHORIZED},
         ("POST", "/api/v1/auth/refresh"): {
             status.HTTP_401_UNAUTHORIZED,
@@ -1821,3 +1852,29 @@ def test_every_route_against_anonymous_user_a_user_b_and_admin(
                     headers=actor_headers["user_b"],
                 )
                 assert cross_user_feedback.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_news_public_routes_return_identical_200_data_across_all_actors(
+    token_a: str,
+    token_b: str,
+    token_admin: str,
+    paper_matrix_dependencies: TestClient,
+) -> None:
+    """Public S6-PA01 news endpoints must return HTTP 200 and identical data for all actors."""
+    actor_headers: dict[str, dict[str, str]] = {
+        "anonymous": {},
+        "user_a": _auth(token_a),
+        "user_b": _auth(token_b),
+        "admin": _auth(token_admin),
+    }
+    for url in ("/api/v1/news", "/api/v1/news/tickers/AAPL/sentiment"):
+        payloads: dict[str, Any] = {}
+        for actor, headers in actor_headers.items():
+            response = paper_matrix_dependencies.get(url, headers=headers)
+            assert response.status_code == status.HTTP_200_OK, (
+                f"{url} returned {response.status_code} for {actor}: {response.text}"
+            )
+            payloads[actor] = response.json()["data"]
+        baseline = payloads["anonymous"]
+        assert len(baseline["items"]) == 1
+        assert all(payload == baseline for payload in payloads.values())
