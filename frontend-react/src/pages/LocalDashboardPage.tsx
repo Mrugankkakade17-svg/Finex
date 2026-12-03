@@ -114,14 +114,59 @@ function asNonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
-function asAmountString(value: unknown, fallback = '0.00'): string {
+function asAmountString(value: unknown): string | null {
   if (typeof value === 'number' && Number.isFinite(value)) {
     return value.toFixed(2);
   }
   if (typeof value === 'string' && value.trim().length > 0 && Number.isFinite(Number(value))) {
     return value.trim();
   }
-  return fallback;
+  return null;
+}
+
+function invalidDashboardResponse(section: string): never {
+  throw new DashboardApiError(`Received malformed ${section} data from the FinEx API.`, 'RESPONSE_INVALID');
+}
+
+function requiredAmount(value: unknown, section: string): string {
+  const amount = asAmountString(value);
+  if (amount === null) invalidDashboardResponse(section);
+  return amount;
+}
+
+function requiredString(value: unknown, section: string): string {
+  const result = asNonEmptyString(value);
+  if (!result) invalidDashboardResponse(section);
+  return result;
+}
+
+function requiredDate(value: unknown, section: string): string {
+  const result = requiredString(value, section);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(result) || !Number.isFinite(Date.parse(`${result}T00:00:00Z`))) {
+    invalidDashboardResponse(section);
+  }
+  return result;
+}
+
+function validFigure(value: unknown): DashboardTwinFigure {
+  const f = asRecord(value);
+  if (!f) invalidDashboardResponse('digital twin snapshot');
+  const currency = requiredString(f.currency, 'digital twin snapshot');
+  const source = requiredString(f.source, 'digital twin snapshot');
+  if (!/^[A-Za-z]{3}$/.test(currency) || !['manual_portfolios', 'paper_account'].includes(source)) {
+    invalidDashboardResponse('digital twin snapshot');
+  }
+  return {
+    label: requiredString(f.label, 'digital twin snapshot'),
+    source,
+    currency: currency.toUpperCase(),
+    amount: requiredAmount(f.amount, 'digital twin snapshot'),
+    kind: requiredString(f.kind, 'digital twin snapshot'),
+  };
+}
+
+function isRecordArray(value: unknown): value is Record<string, unknown>[] {
+  return Array.isArray(value) && value.every((item) => asRecord(item) !== null);
 }
 
 function asFiniteNumber(value: unknown, fallback = 0): number {
@@ -311,55 +356,61 @@ export function createDefaultDashboardApi(config?: {
       if (!rec) {
         throw new DashboardApiError('Malformed digital twin snapshot.', 'RESPONSE_INVALID');
       }
-      const rawFigures = Array.isArray(rec.figures) ? rec.figures : [];
-      const figures: DashboardTwinFigure[] = rawFigures
-        .map((item) => {
-          const f = asRecord(item);
-          if (!f) return null;
-          return {
-            label: asNonEmptyString(f.label) ?? 'labelled balance',
-            source: asNonEmptyString(f.source) ?? 'unknown_source',
-            currency: (asNonEmptyString(f.currency) ?? 'USD').toUpperCase(),
-            amount: asAmountString(f.amount, '0.00'),
-            kind: asNonEmptyString(f.kind) ?? 'assets',
-          };
-        })
-        .filter((item): item is DashboardTwinFigure => item !== null);
+      if (!Array.isArray(rec.figures)) invalidDashboardResponse('digital twin snapshot');
+      const figures = rec.figures.map(validFigure);
 
-      const runwayRec = asRecord(rec.runway) ?? {};
+      const runwayRec = asRecord(rec.runway);
+      if (!runwayRec) invalidDashboardResponse('digital twin snapshot');
       const estMonths = runwayRec.estimated_months;
-      const liabRec = asRecord(rec.liabilities) ?? {};
+      const liabRec = asRecord(rec.liabilities);
+      if (!liabRec) invalidDashboardResponse('digital twin snapshot');
       const reportedLiab = liabRec.reported_amount;
+      const asOfDate = requiredDate(rec.as_of_date, 'digital twin snapshot');
+      const cashLabel = requiredString(runwayRec.cash_label, 'digital twin snapshot');
+      const runwayAsOfDate = requiredDate(runwayRec.as_of_date, 'digital twin snapshot');
+      const runwayStatus = requiredString(runwayRec.status, 'digital twin snapshot');
+      if (!['ESTIMATE', 'INSUFFICIENT_SPENDING_HISTORY'].includes(runwayStatus)) {
+        invalidDashboardResponse('digital twin snapshot');
+      }
+      if (typeof runwayRec.monthly_expenses_period_days !== 'number' || !Number.isInteger(runwayRec.monthly_expenses_period_days) || runwayRec.monthly_expenses_period_days < 1) {
+        invalidDashboardResponse('digital twin snapshot');
+      }
+      const estimatedMonths = estMonths === null ? null : requiredAmount(estMonths, 'digital twin snapshot');
+      if (estimatedMonths !== null && Number(estimatedMonths) < 0) invalidDashboardResponse('digital twin snapshot');
+      const combinedValue =
+        rec.combined_net_worth === null ? null : requiredAmount(rec.combined_net_worth, 'digital twin snapshot');
+      const combinedNote = requiredString(rec.combined_net_worth_note, 'digital twin snapshot');
+      const reportedLiability =
+        reportedLiab === null ? null : requiredAmount(reportedLiab, 'digital twin snapshot');
+      const liabilityCurrency =
+        liabRec.currency === null ? null : requiredString(liabRec.currency, 'digital twin snapshot');
+      if (liabilityCurrency !== null && !/^[A-Za-z]{3}$/.test(liabilityCurrency)) {
+        invalidDashboardResponse('digital twin snapshot');
+      }
+      if (reportedLiability !== null && liabilityCurrency === null) invalidDashboardResponse('digital twin snapshot');
+      if (typeof liabRec.complete !== 'boolean') invalidDashboardResponse('digital twin snapshot');
 
       return {
-        as_of_date: asNonEmptyString(rec.as_of_date) ?? '',
+        as_of_date: asOfDate,
         figures,
-        combined_net_worth:
-          rec.combined_net_worth === null || rec.combined_net_worth === undefined
-            ? null
-            : String(rec.combined_net_worth),
-        combined_net_worth_note:
-          asNonEmptyString(rec.combined_net_worth_note) ??
-          'Not calculated: source figures are separate, currencies may differ, and liabilities are not recorded.',
+        combined_net_worth: combinedValue,
+        combined_net_worth_note: combinedNote,
         runway: {
-          cash_amount: asAmountString(runwayRec.cash_amount, '0.00'),
-          cash_label: asNonEmptyString(runwayRec.cash_label) ?? 'persistent paper account cash',
-          monthly_expenses_estimate: asAmountString(runwayRec.monthly_expenses_estimate, '0.00'),
-          monthly_expenses_period_days: asFiniteNumber(runwayRec.monthly_expenses_period_days, 90),
-          estimated_months: estMonths === null || estMonths === undefined ? null : String(estMonths),
-          as_of_date: asNonEmptyString(runwayRec.as_of_date) ?? asNonEmptyString(rec.as_of_date) ?? '',
-          status: asNonEmptyString(runwayRec.status) ?? 'INSUFFICIENT_SPENDING_HISTORY',
+          cash_amount: requiredAmount(runwayRec.cash_amount, 'digital twin snapshot'),
+          cash_label: cashLabel,
+          monthly_expenses_estimate: requiredAmount(runwayRec.monthly_expenses_estimate, 'digital twin snapshot'),
+          monthly_expenses_period_days: runwayRec.monthly_expenses_period_days,
+          estimated_months: estimatedMonths,
+          as_of_date: runwayAsOfDate,
+          status: runwayStatus,
         },
         liabilities: {
-          reported_amount:
-            reportedLiab === null || reportedLiab === undefined ? null : String(reportedLiab),
-          currency: asNonEmptyString(liabRec.currency),
-          complete: Boolean(liabRec.complete),
-          note:
-            asNonEmptyString(liabRec.note) ??
-            'Liability records are not available in the current data model.',
+          reported_amount: reportedLiability,
+          currency: liabilityCurrency?.toUpperCase() ?? null,
+          complete: liabRec.complete,
+          note: requiredString(liabRec.note, 'digital twin snapshot'),
         },
-        data_status: asNonEmptyString(meta?.dataStatus) ?? 'CACHED',
+        data_status: requiredString(meta?.dataStatus, 'digital twin snapshot'),
       };
     },
 
@@ -369,11 +420,17 @@ export function createDefaultDashboardApi(config?: {
     },
 
     async getAlertsSummary(signal?: AbortSignal): Promise<DashboardAlertsSummary> {
-      const eventsPromise = requestEnvelope<DashboardAlertEvent[]>('/api/v1/alerts/events?limit=5', signal)
-        .then((res) => ({
-          events: Array.isArray(res.data) ? res.data : [],
-          supported: true,
-        }))
+      const eventsPromise = requestEnvelope<unknown>('/api/v1/alerts/events?limit=5', signal)
+        .then((res) => {
+          if (!isRecordArray(res.data)) invalidDashboardResponse('alerts events');
+          const validEvents = res.data.every((event) =>
+            ['event_id', 'rule_id', 'dedupe_key', 'event_type', 'created_at'].every(
+              (key) => asNonEmptyString(event[key]) !== null
+            ) && asRecord(event.payload) !== null
+          );
+          if (!validEvents) invalidDashboardResponse('alerts events');
+          return { events: res.data as unknown as DashboardAlertEvent[], supported: true };
+        })
         .catch((err) => {
           if (err instanceof DashboardApiError && (err.status === 404 || err.status === 405)) {
             return { events: [] as DashboardAlertEvent[], supported: false };
@@ -387,10 +444,37 @@ export function createDefaultDashboardApi(config?: {
         eventsPromise,
       ]);
 
+      const notificationData = asRecord(notifRes.data);
+      if (!notificationData) invalidDashboardResponse('alerts notifications');
+      const unreadCount = notificationData.unread_count;
+      if (typeof unreadCount !== 'number' || !Number.isInteger(unreadCount) || unreadCount < 0) {
+        invalidDashboardResponse('alerts notifications');
+      }
+      if (!isRecordArray(notificationData.notifications)) invalidDashboardResponse('alerts notifications');
+      const validNotifications = notificationData.notifications.every((n) =>
+        ['notification_id', 'title', 'body', 'severity', 'created_at'].every(
+          (key) => asNonEmptyString(n[key]) !== null
+        ) && typeof n.is_read === 'boolean' &&
+        ['INFO', 'WARNING', 'CRITICAL'].includes(String(n.severity)) &&
+        Object.prototype.hasOwnProperty.call(n, 'rule_id') &&
+        (n.rule_id === null || asNonEmptyString(n.rule_id) !== null)
+      );
+      if (!validNotifications) invalidDashboardResponse('alerts notifications');
+      const rawRules: unknown = rulesRes.data;
+      if (!isRecordArray(rawRules)) invalidDashboardResponse('alerts rules');
+      const validRules = rawRules.every((rule) =>
+        ['rule_id', 'rule_name', 'condition_type', 'target_symbol_or_goal', 'comparison_operator', 'created_at'].every(
+          (key) => asNonEmptyString(rule[key]) !== null
+        ) && typeof rule.threshold_value === 'number' && Number.isFinite(rule.threshold_value) &&
+        typeof rule.cooldown_minutes === 'number' && Number.isInteger(rule.cooldown_minutes) &&
+        typeof rule.is_active === 'boolean'
+      );
+      if (!validRules) invalidDashboardResponse('alerts rules');
+
       return {
-        unread_count: asFiniteNumber(notifRes.data?.unread_count, 0),
-        notifications: Array.isArray(notifRes.data?.notifications) ? notifRes.data.notifications : [],
-        rules: Array.isArray(rulesRes.data) ? rulesRes.data : [],
+        unread_count: unreadCount,
+        notifications: notificationData.notifications as unknown as NotificationItem[],
+        rules: rawRules as unknown as AlertRule[],
         events: eventsRes.events,
         events_supported: eventsRes.supported,
       };

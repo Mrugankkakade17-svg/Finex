@@ -208,6 +208,42 @@ function makeEnvelopeResponse(data: unknown, status = 200, meta: Record<string, 
   );
 }
 
+function makeDefaultDashboardHttpApi(
+  overrides: Partial<Record<'twin' | 'notifications' | 'rules' | 'events', { data?: unknown; status?: number }>> = {}
+) {
+  const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/api/v1/twin')) {
+      const result = overrides.twin ?? { data: makeTwinSnapshot() };
+      return makeEnvelopeResponse(result.data, result.status ?? 200);
+    }
+    if (url.endsWith('/api/v1/goals')) return makeEnvelopeResponse(makeGoals());
+    if (url.endsWith('/api/v1/alerts/notifications')) {
+      const defaultAlerts = makeAlertsSummary();
+      const result = overrides.notifications ?? {
+        data: { unread_count: defaultAlerts.unread_count, notifications: defaultAlerts.notifications },
+      };
+      return makeEnvelopeResponse(result.data, result.status ?? 200);
+    }
+    if (url.endsWith('/api/v1/alerts/rules')) {
+      const result = overrides.rules ?? { data: makeAlertsSummary().rules };
+      return makeEnvelopeResponse(result.data, result.status ?? 200);
+    }
+    if (url.includes('/api/v1/alerts/events')) {
+      const result = overrides.events ?? { data: makeAlertsSummary().events };
+      return makeEnvelopeResponse(result.data, result.status ?? 200);
+    }
+    if (url.endsWith('/api/v1/learning/progress')) return makeEnvelopeResponse(makeLearningProgress());
+    return makeEnvelopeResponse(null, 404);
+  });
+  return createDefaultDashboardApi({
+    apiClient: createApiClient({
+      baseUrl: 'http://127.0.0.1:8000',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    }),
+  });
+}
+
 beforeEach(() => {
   sessionStorage.clear();
   setActiveLocalSessionToken(null);
@@ -338,6 +374,162 @@ describe('createDefaultDashboardApi HTTP contracts', () => {
       name: 'DashboardApiError',
       status: 403,
     });
+  });
+
+  test('shows twin section error for malformed financial figures and retries corrected data', async () => {
+    const valid = makeTwinSnapshot();
+    const cases: Array<[string, (figure: Record<string, unknown>) => void]> = [
+      ['missing amount', (f) => delete f.amount],
+      ['null amount', (f) => { f.amount = null; }],
+      ['empty amount', (f) => { f.amount = ''; }],
+      ['nonnumeric amount', (f) => { f.amount = 'not-money'; }],
+      ['string NaN', (f) => { f.amount = 'NaN'; }],
+      ['positive infinity', (f) => { f.amount = 'Infinity'; }],
+      ['negative infinity', (f) => { f.amount = '-Infinity'; }],
+      ['missing currency', (f) => delete f.currency],
+      ['empty currency', (f) => { f.currency = ''; }],
+      ['invalid currency', (f) => { f.currency = 'US dollars'; }],
+      ['missing source', (f) => delete f.source],
+      ['invalid source', (f) => { f.source = 'unknown source'; }],
+      ['unknown source sentinel', (f) => { f.source = 'unknown_source'; }],
+    ];
+
+    for (const [label, mutate] of cases) {
+      const malformed = makeTwinSnapshot();
+      const figure = { ...malformed.figures[0] } as unknown as Record<string, unknown>;
+      mutate(figure);
+      malformed.figures[0] = figure as unknown as DashboardTwinSnapshot['figures'][number];
+      const api = makeDefaultDashboardHttpApi({ twin: { data: malformed } });
+      const { unmount } = render(
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <LocalDashboardPage api={api} />
+        </MemoryRouter>
+      );
+      const error = await screen.findByTestId('dashboard-twin-error');
+      expect(error).toHaveTextContent('malformed digital twin snapshot');
+      expect(screen.queryByText(/unknown_source|labelled balance|\$0\.00 USD/)).not.toBeInTheDocument();
+      unmount();
+    }
+
+    let twinCalls = 0;
+    const retryApi = createDefaultDashboardApi({
+      apiClient: createApiClient({
+        baseUrl: 'http://127.0.0.1:8000',
+        fetchImpl: (async (input: RequestInfo | URL) => {
+          if (String(input).endsWith('/api/v1/twin')) {
+            twinCalls += 1;
+            if (twinCalls === 1) {
+              const bad = makeTwinSnapshot();
+              (bad.figures[0] as unknown as Record<string, unknown>).amount = null;
+              return makeEnvelopeResponse(bad);
+            }
+            return makeEnvelopeResponse(makeTwinSnapshot({ figures: [{
+              label: 'manual investment assets', source: 'manual_portfolios', currency: 'USD', amount: 0 as unknown as string, kind: 'assets',
+            }] }));
+          }
+          if (String(input).endsWith('/api/v1/goals')) return makeEnvelopeResponse(makeGoals());
+          if (String(input).endsWith('/api/v1/alerts/notifications')) return makeEnvelopeResponse({ unread_count: 0, notifications: [] });
+          if (String(input).endsWith('/api/v1/alerts/rules')) return makeEnvelopeResponse([]);
+          if (String(input).includes('/api/v1/alerts/events')) return makeEnvelopeResponse([], 404);
+          return makeEnvelopeResponse(makeLearningProgress());
+        }) as typeof fetch,
+      }),
+    });
+    const { unmount } = render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LocalDashboardPage api={retryApi} />
+      </MemoryRouter>
+    );
+    const twinError = await screen.findByTestId('dashboard-twin-error');
+    fireEvent.click(within(twinError).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('dashboard-twin-figure-manual_portfolios-USD')).toHaveTextContent('$0.00 USD');
+    unmount();
+  });
+
+  test('shows alerts section error for malformed envelopes, while preserving valid zero and empty arrays', async () => {
+    const malformedCases = [
+      { kind: 'missing unread count', notifications: { notifications: [] } },
+      { kind: 'null unread count', notifications: { unread_count: null, notifications: [] } },
+      { kind: 'nonnumeric unread count', notifications: { unread_count: 'zero', notifications: [] } },
+      { kind: 'negative unread count', notifications: { unread_count: -1, notifications: [] } },
+      { kind: 'fractional unread count', notifications: { unread_count: 0.5, notifications: [] } },
+      { kind: 'NaN unread count', notifications: { unread_count: 'NaN', notifications: [] } },
+      { kind: 'infinite unread count', notifications: { unread_count: 'Infinity', notifications: [] } },
+      { kind: 'missing notifications', notifications: { unread_count: 0 } },
+      { kind: 'wrong notifications type', notifications: { unread_count: 0, notifications: {} } },
+      { kind: 'malformed notification item', notifications: { unread_count: 0, notifications: [{}] } },
+      { kind: 'missing rules', rules: undefined, omitRules: true },
+      { kind: 'wrong rules type', rules: {} },
+      { kind: 'malformed rule item', rules: [{}] },
+      { kind: 'malformed events payload', events: { event_id: 'evt' } },
+      { kind: 'malformed event item', events: [{ event_id: 'evt' }] },
+    ];
+
+    for (const testCase of malformedCases) {
+      const overrides: Parameters<typeof makeDefaultDashboardHttpApi>[0] = {};
+      if ('notifications' in testCase) overrides.notifications = { data: testCase.notifications };
+      if (testCase.omitRules) overrides.rules = { data: undefined };
+      else if ('rules' in testCase) overrides.rules = { data: testCase.rules };
+      if ('events' in testCase) overrides.events = { data: testCase.events };
+      const api = makeDefaultDashboardHttpApi(overrides);
+      const { unmount } = render(
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <LocalDashboardPage api={api} />
+        </MemoryRouter>
+      );
+      expect(await screen.findByTestId('dashboard-alerts-error')).toHaveTextContent(/unavailable/i);
+      unmount();
+    }
+
+    const api = makeDefaultDashboardHttpApi({
+      notifications: { data: { unread_count: 0, notifications: [] } },
+      rules: { data: [] },
+      events: { data: [], status: 405 },
+    });
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LocalDashboardPage api={api} />
+      </MemoryRouter>
+    );
+    expect(await screen.findByTestId('dashboard-alerts-empty')).toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-alerts-card')).toHaveTextContent('No alerts or rules configured');
+  });
+
+  test('alerts section Retry recovers after a malformed response is corrected', async () => {
+    let notificationCalls = 0;
+    const api = createDefaultDashboardApi({
+      apiClient: createApiClient({
+        baseUrl: 'http://127.0.0.1:8000',
+        fetchImpl: (async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.endsWith('/api/v1/twin')) return makeEnvelopeResponse(makeTwinSnapshot());
+          if (url.endsWith('/api/v1/goals')) return makeEnvelopeResponse(makeGoals());
+          if (url.endsWith('/api/v1/alerts/notifications')) {
+            notificationCalls += 1;
+            return makeEnvelopeResponse(notificationCalls === 1
+              ? { notifications: [] }
+              : { unread_count: 0, notifications: [] });
+          }
+          if (url.endsWith('/api/v1/alerts/rules')) return makeEnvelopeResponse([]);
+          if (url.includes('/api/v1/alerts/events')) return makeEnvelopeResponse([], 404);
+          return makeEnvelopeResponse(makeLearningProgress());
+        }) as typeof fetch,
+      }),
+    });
+    const { unmount } = render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LocalDashboardPage api={api} />
+      </MemoryRouter>
+    );
+    const alertError = await screen.findByTestId('dashboard-alerts-error');
+    fireEvent.click(within(alertError).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('dashboard-alerts-empty')).toHaveTextContent('No alerts or rules configured');
+    unmount();
+  });
+
+  test.each([401, 403, 500])('does not treat events HTTP %s as a compatibility fallback', async (status) => {
+    const api = makeDefaultDashboardHttpApi({ events: { data: null, status } });
+    await expect(api.getAlertsSummary()).rejects.toMatchObject({ status });
   });
 });
 

@@ -22,7 +22,7 @@
   - **Resilience & Isolation:** Independent per-section `LoadingState`, `EmptyState`, and `ErrorState` with per-section `Retry`, global `Refresh summary` action, `Authorization: Bearer` token forwarding, `AbortController` cleanup, and request-sequence/session-epoch guards to discard stale previous-user responses on user switch.
 
 ### Created
-- `frontend-react/src/pages/LocalDashboardPage.test.tsx` — 7 unit, HTTP contract, and component integration tests verifying currency/percentage/source-label helpers, `Authorization: Bearer` headers across all 6 backend endpoints, `404` fallback on `/api/v1/alerts/events` + `403` rejection, separate source-labelled net worth rendering without unlabelled summation, empty states, isolated section error + retry/refresh recovery, and cross-session stale-response rejection.
+- `frontend-react/src/pages/LocalDashboardPage.test.tsx` — 13 unit, HTTP contract, and component integration tests, including regression cases for malformed financial figures and alerts response envelopes, legitimate zero/empty values, retry recovery, HTTP fallback rules, and existing dashboard behavior.
 - `docs/evidence/s7_ni02_evidence.md` — Verification and contract evidence document.
 
 ---
@@ -37,20 +37,31 @@
 
 ## 3. Verification Commands & Observed Results
 
-Executed from `frontend-react/` after final edits to `LocalDashboardPage.tsx`:
+Original implementation verification is retained above as historical context. Review-fix verification was run from `frontend-react/` on 2026-12-03:
 
 ```powershell
 node node_modules/typescript/bin/tsc --noEmit
 $env:CI="true"
-npm.cmd test -- --watchAll=false
-npm.cmd test -- --watchAll=false src/pages/LocalDashboardPage.test.tsx --verbose
+npm.cmd test -- --watchAll=false --testMatch '**/src/pages/LocalDashboardPage.test.tsx' --verbose
+npm.cmd test -- --watchAll=false --testMatch '**/src/**/*.{spec,test}.{js,jsx,ts,tsx}'
 npm.cmd run build
+npx.cmd playwright test
+git diff --check
 ```
 
 | Check | Command | Outcome | Notes |
 |---|---|---|---|
 | **TypeScript Type Check** | `node node_modules/typescript/bin/tsc --noEmit` | **PASS** (`exit 0`) | 0 type errors |
-| **Full React Test Suite** | `npm.cmd test -- --watchAll=false` | **PASS** (`48/48` suites, `940/940` tests, `51.162 s`) | All existing local/S2/S3/S4/S5/S6/S7 suites + `LocalDashboardPage.test.tsx` |
-| **Focused S7-NI02 Suite** | `npm.cmd test -- --watchAll=false src/pages/LocalDashboardPage.test.tsx --verbose` | **PASS** (`1/1` suite, `7/7` tests, `4.75 s`) | Covers helpers, HTTP Bearer contracts, `404`/`403` handling, source labels, empty/error/retry, user switch isolation |
-| **Production Build & Lint** | `npm.cmd run build` | **PASS** (`exit 0`) | `Compiled successfully.` (`281.46 kB` JS, `7.18 kB` CSS gzip) |
-| **Diff Hygiene** | `git diff --check` | **PASS** (`exit 0`) | Checked prior to commit |
+| **Focused S7-NI02 Suite** | `npm.cmd test -- --watchAll=false --testMatch '**/src/pages/LocalDashboardPage.test.tsx' --verbose` | **PASS** (`1/1` suite, `13/13` tests, `11.601 s`) | Exercises invalid financial fields and alerts envelopes in the user-visible dashboard, valid zero/empty data, retry, and 401/403/500 event failures. |
+| **Full React Test Suite** | `npm.cmd test -- --watchAll=false --testMatch '**/src/**/*.{spec,test}.{js,jsx,ts,tsx}'` | **PASS** (`48/48` suites, `946/946` tests, `81.353 s`) | Full frontend suite. Existing React Router deprecation and jsdom/network console warnings were emitted; tests passed. |
+| **Production Build** | `npm.cmd run build` | **PASS** (`exit 0`) | `Compiled successfully.` JS `281.91 kB` gzip; CSS `7.18 kB` gzip. |
+| **Playwright E2E** | `npx.cmd playwright test` | **PASS** (`2/2` tests, `38.3 s`) | Chromium fixture-provider workflow. Required elevated execution because sandbox blocked Node's `AppData` temp-path lookup. |
+| **Diff Hygiene** | `git diff --check` | **PASS** (`exit 0`) | No whitespace errors. |
+
+### Mitali Review Findings Addressed
+
+- **HIGH — malformed financial data:** `/api/v1/twin` figures must be an array of valid records. Each record must have a finite numeric amount (number or numeric string, including explicit zero), a three-letter alphabetic currency, a non-empty label and kind, and one of the backend's supported sources (`manual_portfolios` or `paper_account`). Any malformed figure rejects the entire twin section; records are not silently dropped and no amount/currency/source fallback is supplied. Runway financial values and required snapshot labels are also validated so malformed cash fields cannot appear as a fabricated zero. Manual and paper-account values remain separately labelled.
+- **MEDIUM — malformed alerts data:** notifications must include a finite, non-negative integer `unread_count` and a notifications array with valid record shapes; rules must be a valid array of records; successful events responses must be arrays of valid event records. Malformed success responses fail the alerts section and preserve its retry state. Only events HTTP 404/405 are treated as the documented optional-endpoint fallback. HTTP 401/403/500 and network errors propagate as failures.
+- **Backend contract sources inspected:** `backend/app/services/twin_service.py`, `backend/app/routers/twin.py`, `backend/app/routers/alerts.py`, and `backend/app/schemas/sprint6_ai_alerts.py`.
+- **Local runner note:** CRA generated a `testMatch` path containing the Windows `.codex` directory and discovered zero tests with its default pattern. The equivalent focused and full test runs used explicit Jest `--testMatch` patterns. The React Quality Gates GitHub workflow uses a normal Linux checkout path and runs the standard command. The first local Playwright attempt was blocked at Node's AppData lookup; the retry with required system-path access completed both tests.
+- **CI/review state:** These local results are not GitHub Actions results. Fresh PR checks, Mitali thread replies, independent review, and merge are pending the authorized commit and push.
